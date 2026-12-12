@@ -1,5 +1,5 @@
 {
-  self,
+  selfLib,
   lib,
   config,
   ...
@@ -51,7 +51,7 @@
             "test-${name}" = makeTest {
               imports = [
                 module
-                self.lib.submodules.test
+                selfLib.cryl.submodules.test
               ];
 
               name = "test-${name}";

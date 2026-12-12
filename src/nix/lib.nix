@@ -1,14 +1,14 @@
 {
-  self,
   inputs,
   lib,
+  selfLib,
   ...
 }:
 
 {
   # TODO: add extra args and sandbox stuff here too
   # TODO: generate from schema
-  flake.lib.submodules.specification =
+  self.lib.cryl.submodules.specification =
     { lib, ... }:
     {
       options = {
@@ -38,14 +38,14 @@
       };
     };
 
-  flake.lib.submodules.nixosOrHome =
+  self.lib.cryl.submodules.nixosOrHome =
     { lib, config, ... }:
     {
       options = {
         enable = lib.mkEnableOption "cryl";
 
         specification = lib.mkOption {
-          type = lib.types.submodule self.lib.submodules.specification;
+          type = lib.types.submodule selfLib.cryl.submodules.specification;
           default = { };
           description = ''
             Cryl specification for this nixos configuration or home configuration.
@@ -80,12 +80,12 @@
           secrets = lib.mkOption {
             type = lib.types.attrTag {
               flat = lib.mkOption {
-                type = self.lib.types.literal null;
+                type = selfLib.cryl.types.literal null;
                 default = null;
                 description = "Flat listing type";
               };
               deep = lib.mkOption {
-                type = self.lib.types.literal null;
+                type = selfLib.cryl.types.literal null;
                 default = null;
                 description = "Deep listing type";
               };
@@ -161,7 +161,7 @@
       };
     };
 
-  flake.lib.submodules.flakeOrTest =
+  self.lib.cryl.submodules.flakeOrTest =
     { lib, config, ... }:
     let
       nixosConfigurations = config.nixosConfigurations;
@@ -315,7 +315,7 @@
         enable = lib.mkEnableOption "cryl";
 
         specifications = lib.mkOption {
-          type = lib.types.attrsOf (lib.types.submodule self.lib.submodules.specification);
+          type = lib.types.attrsOf (lib.types.submodule selfLib.cryl.submodules.specification);
           default = { };
           description = "Cryl specification attrset";
         };
@@ -379,12 +379,12 @@
       };
     };
 
-  flake.lib.submodules.test =
+  self.lib.cryl.submodules.test =
     let
-      stateVersion = "25.11";
+      stateVersion = "26.11";
     in
     {
-      imports = [ self.testModules.default ];
+      imports = [ selfLib.cryl.modules.test ];
 
       node.pkgsReadOnly = false;
 
@@ -411,7 +411,7 @@
       };
     };
 
-  flake.lib.types.literal =
+  self.lib.cryl.types.literal =
     value:
     lib.types.mkOptionType {
       name = "literal";

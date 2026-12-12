@@ -222,7 +222,6 @@
           pkgs.marksman
           pkgs.release-plz
           pkgs.cargo-edit
-          pkgs.diffutils
         ];
       in
       {
@@ -443,15 +442,15 @@
           };
 
           lint = {
-            description = "Run clippy and check that the committed schema is current.";
-            packages = [
-              rust
-              pkgs.diffutils
-            ];
-            commands = ''
-              cargo clippy -- -D warnings
-              cargo run --quiet --bin cryl -- schema | diff assets/schema.json -
-            '';
+            description = "Run clippy.";
+            packages = [ rust ];
+            commands = "cargo clippy -- -D warnings";
+          };
+
+          schema = {
+            description = "Regenerate the committed specification schema.";
+            packages = [ rust ];
+            commands = "cargo run --quiet --bin cryl -- schema > assets/schema.json";
           };
 
           docs = {

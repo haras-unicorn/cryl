@@ -26,7 +26,9 @@
 
       toolPackages = builtins.attrValues tools;
 
-      cargoToml = builtins.fromTOML (builtins.readFile "${self}/src/cryl/Cargo.toml");
+      cratePath = "src/crates/cryl";
+
+      cargoToml = builtins.fromTOML (builtins.readFile "${self}/${cratePath}/Cargo.toml");
 
       staticTarget = "${pkgs.stdenv.hostPlatform.parsed.cpu.name}-unknown-linux-musl";
 
@@ -50,7 +52,7 @@
         lib.mapAttrsToList (name: tool: ''
           sed -i 's|versions.insert("${name}", "dev")|versions.insert("${name}", "${
             tool.version or "unknown"
-          }")|' src/cryl/src/versions.rs
+          }")|' ${cratePath}/src/versions.rs
         '') tools
       );
 

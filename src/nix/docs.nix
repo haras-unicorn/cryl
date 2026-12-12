@@ -1,4 +1,4 @@
-{ self, ... }:
+{ self, selfLib, ... }:
 
 {
   perSystem =
@@ -43,8 +43,8 @@
               ${name} = packages.optionsCommonMark;
             };
         in
-        (makeModuleOptionsMarkdownPackages "docs-flake-or-test-submodule" self.lib.submodules.flakeOrTest)
-        // (makeModuleOptionsMarkdownPackages "docs-nixos-or-home-submodule" self.lib.submodules.nixosOrHome)
+        (makeModuleOptionsMarkdownPackages "docs-flake-or-test-submodule" selfLib.cryl.submodules.flakeOrTest)
+        // (makeModuleOptionsMarkdownPackages "docs-nixos-or-home-submodule" selfLib.cryl.submodules.nixosOrHome)
         // {
           inherit docs;
         };

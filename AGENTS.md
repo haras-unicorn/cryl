@@ -2,8 +2,11 @@
 
 ## 1. Core Architecture
 
-- **Workspace Structure**: `cryl/src/main.rs` (entry point), `cryl/src/lib.rs`
-  (common utilities), and `cryl/src/{importers,generators,exporters}/*.rs`.
+- **Workspace Structure**: the crates are in `src/crates/*`. The `cryl` crate
+  has `src/crates/cryl/src/main.rs` (entry point),
+  `src/crates/cryl/src/lib.rs` (common utilities), and
+  `src/crates/cryl/src/{importers,generators,exporters}/*.rs`. The Nix code is
+  in `src/nix`.
 - **Manifest Layout**: Omit script-source embedding. Focus on:
   - `version`: SemVer of `cryl`.
   - `environment`: Map of `{ tool_name: version_or_hash }`.
@@ -15,7 +18,7 @@
 ## 2. Directory Layout
 
 ```text
-src/
+src/crates/cryl/src/
 ├── main.rs            # CLI Entry & Command Router
 ├── lib.rs             # Common traits, Error types, Bwrap logic
 ├── generators/        # tls.rs, sops.rs, ssh.rs, wireguard.rs, etc.
@@ -67,7 +70,9 @@ Assume you are already running inside the default nix development shell.
 - test: `dev test`
 - format: `dev format`
 - check (spelling, markdown, Nix, formatting, generated files): `dev check`
-- lint (clippy and the committed schema): `dev lint`
+- lint (clippy): `dev lint`
+- regenerate `assets/schema.json`: `dev schema` (`nix flake check` fails when it
+  is out of date)
 
 The shell is declared in `src/nix/dev/shell.nix`. It generates `.gitignore`,
 `.gitattributes`, `.envrc`, `.release-plz.toml`, `LICENSE.md`,
