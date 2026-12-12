@@ -3,8 +3,8 @@
 ## 1. Core Architecture
 
 - **Workspace Structure**: the crates are in `src/crates/*`. The `cryl` crate
-  has `src/crates/cryl/src/main.rs` (entry point),
-  `src/crates/cryl/src/lib.rs` (common utilities), and
+  has `src/crates/cryl/src/main.rs` (entry point), `src/crates/cryl/src/lib.rs`
+  (common utilities), and
   `src/crates/cryl/src/{importers,generators,exporters}/*.rs`. The Nix code is
   in `src/nix`.
 - **Manifest Layout**: Omit script-source embedding. Focus on:
