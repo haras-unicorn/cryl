@@ -498,11 +498,7 @@ arguments.length = 8
   use sha2::{Digest, Sha256};
   let mut hasher = Sha256::new();
   hasher.update(actual_content.as_bytes());
-  let expected_hash = hasher
-    .finalize()
-    .iter()
-    .map(|byte| format!("{:x}", byte))
-    .collect::<String>();
+  let expected_hash = hex::encode(hasher.finalize());
   assert_eq!(
     file_hash, expected_hash,
     "Hash should match actual file content"
