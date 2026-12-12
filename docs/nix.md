@@ -4,10 +4,9 @@
 modules are mostly interchangeable so you can use the same NixOS modules for
 defining NixOS configurations and NixOS tests.
 
-The flake module is built for flakes made with
-[haraspkgs](https://github.com/haras-unicorn/haraspkgs): the packages it adds
-use `pkgs.harasPackages`, so the `pkgs` of your flake needs the haraspkgs
-overlays, which `haraspkgs.lib.makeFlake` provides.
+The examples below use [haraspkgs](https://github.com/haras-unicorn/haraspkgs)
+to make the flake, but the flake module only needs a flake-parts flake with
+`pkgs` in `perSystem`.
 
 For example, the following flake uses the same NixOS module to configure a NixOS
 configuration and a NixOS test:

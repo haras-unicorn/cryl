@@ -1,4 +1,5 @@
 {
+  inputs,
   self,
   config,
   selfLib,
@@ -120,7 +121,7 @@ let
                     name = "cryl-${name}";
                     runtimeInputs = [
                       config.cryl.packages.${system}
-                      pkgs.harasPackages.flake-root
+                      inputs.haraspkgs.packages.${system}.flake-root
                     ];
                     text = ''
                       export out="$(flake-root)"
