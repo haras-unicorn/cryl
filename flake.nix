@@ -7,16 +7,9 @@
     haraspkgs.url = "github:haras-unicorn/haraspkgs/v2.0.0";
     haraspkgs.inputs.nixpkgs.follows = "nixpkgs";
     haraspkgs.inputs.home-manager.follows = "home-manager";
-    haraspkgs.inputs.rust-overlay.follows = "rust-overlay";
 
     home-manager.url = "github:nix-community/home-manager/release-26.11";
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
-
-    naersk.url = "github:nix-community/naersk";
-    naersk.inputs.nixpkgs.follows = "nixpkgs";
-
-    rust-overlay.url = "github:oxalica/rust-overlay";
-    rust-overlay.inputs.nixpkgs.follows = "nixpkgs";
 
     sops-nix.url = "github:Mic92/sops-nix";
     sops-nix.inputs.nixpkgs.follows = "nixpkgs";

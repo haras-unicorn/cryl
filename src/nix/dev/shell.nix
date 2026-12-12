@@ -15,6 +15,8 @@
 
         rust = self.packages.${system}.rust;
 
+        tools = self.packages.${system}.tools;
+
         yaml = pkgs.formats.yaml { };
 
         toml = pkgs.formats.toml { };
@@ -76,7 +78,6 @@
             "markdownignore"
             "mdbook"
             "mkpasswd"
-            "naersk"
             "nixfmt"
             "nixos"
             "nixpkgs"
@@ -229,6 +230,7 @@
 
         packages = [
           rust
+          tools
           nixfmtWrapped
           prettierWrapped
           taploWrapped
@@ -236,10 +238,6 @@
           hxWrapped
         ]
         ++ external;
-
-        # NOTE: the runtime tools of cryl are the build inputs of its package,
-        # so the shell inherits them instead of listing them a second time
-        inputsFrom = [ self.packages.${system}.unwrapped ];
 
         bwrap.files = {
           "cspell.yaml".source = cspellConfig;
