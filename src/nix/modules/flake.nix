@@ -18,9 +18,12 @@ let
       options,
       ...
     }:
+    let
+      flakeConfig = config;
+    in
     {
       options = {
-        flake.cryl = lib.mkOption {
+        cryl = lib.mkOption {
           type = lib.types.submodule (
             { lib, config, ... }:
             {
@@ -50,9 +53,9 @@ let
               };
 
               config = {
-                nixosConfigurations = builtins.mapAttrs (
-                  _: nixos: nixos.config
-                ) self.nixosConfigurations;
+                nixosConfigurations = builtins.mapAttrs (_: nixos: nixos.config) (
+                  flakeConfig.flake.nixosConfigurations or { }
+                );
                 defaultSandboxed = true;
               };
             }
@@ -63,6 +66,7 @@ let
       };
 
       config = lib.mkMerge [
+        { flake.cryl = config.cryl; }
         (lib.mkIf config.cryl.enable {
           flake.nixosModules.cryl =
             {
@@ -115,16 +119,16 @@ let
                   value = pkgs.writeShellApplication {
                     name = "cryl-${name}";
                     runtimeInputs = [
-                      config.flake.cryl.packages.${system}
+                      config.cryl.packages.${system}
                       pkgs.harasPackages.flake-root
                     ];
                     text = ''
                       export out="$(flake-root)"
-                      ${config.flake.cryl.shellInvocationForPath} "$@" ${specification}
+                      ${config.cryl.shellInvocationForPath} "$@" ${specification}
                     '';
                   };
                 }
-              ) config.flake.cyrl.specifications;
+              ) config.cryl.specifications;
             };
         })
         (
@@ -181,6 +185,8 @@ let
     };
 in
 {
+  self.lib.cryl.modules.flake = flakeModule;
+
   self.flakeModules.cryl = {
     self = false;
     flake = true;

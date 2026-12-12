@@ -95,12 +95,12 @@
                 description = "Deep listing type";
               };
               list = lib.mkOption {
-                type = lib.types.listOf lib.types.path;
+                type = lib.types.listOf lib.types.str;
                 default = [ ];
                 description = "List listing type";
               };
               map = lib.mkOption {
-                type = lib.types.attrsOf lib.types.path;
+                type = lib.types.attrsOf lib.types.str;
                 default = { };
                 description = "Map listing type";
               };
