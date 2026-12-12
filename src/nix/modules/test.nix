@@ -4,6 +4,7 @@ let
   testModule =
     {
       nodes,
+      containers,
       lib,
       config,
       pkgs,
@@ -58,7 +59,7 @@ let
               };
 
               config = {
-                nixosConfigurations = nodes;
+                nixosConfigurations = nodes // containers;
                 defaultSandboxed = false;
               };
             }

@@ -22,6 +22,7 @@ mod test {
     let container = GenericImage::new("hashicorp/vault", "1.14")
       .with_exposed_port(8200.tcp())
       .with_env_var("VAULT_DEV_ROOT_TOKEN_ID", root_token)
+      .with_env_var("SKIP_SETCAP", "true")
       .start()
       .await?;
 
@@ -40,8 +41,9 @@ mod test {
         }
         Err(e) => {
           return Err(anyhow::anyhow!(
-            "Vault port never became reachable: {}",
-            e
+            "Vault port never became reachable: {}\n{}",
+            e,
+            container_logs(&container).await
           ));
         }
       }
@@ -63,7 +65,12 @@ mod test {
           tokio::time::sleep(Duration::from_millis(500)).await;
           continue;
         }
-        _ => return Err(anyhow::anyhow!("Vault health check never passed")),
+        _ => {
+          return Err(anyhow::anyhow!(
+            "Vault health check never passed\n{}",
+            container_logs(&container).await
+          ));
+        }
       }
     }
 
@@ -79,6 +86,18 @@ mod test {
       .output()?;
 
     Ok(container)
+  }
+
+  async fn container_logs(
+    container: &ContainerAsync<GenericImage>,
+  ) -> String {
+    let stdout = container.stdout_to_vec().await.unwrap_or_default();
+    let stderr = container.stderr_to_vec().await.unwrap_or_default();
+    format!(
+      "container stdout:\n{}\ncontainer stderr:\n{}",
+      String::from_utf8_lossy(&stdout),
+      String::from_utf8_lossy(&stderr)
+    )
   }
 
   pub struct TempCurrentDir {

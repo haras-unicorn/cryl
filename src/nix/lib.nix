@@ -425,13 +425,13 @@
 
       node.pkgsReadOnly = false;
 
+      nodeDefaults.virtualisation.graphics = false;
+
       defaults = {
         imports = [
           inputs.home-manager.nixosModules.default
           inputs.sops-nix.nixosModules.sops
         ];
-
-        virtualisation.graphics = false;
 
         nixpkgs.config = {
           allowUnfree = true;
