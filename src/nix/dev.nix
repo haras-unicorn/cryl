@@ -13,9 +13,9 @@
       let
         system = pkgs.stdenv.hostPlatform.system;
 
-        rust = self.packages.${system}.rust;
+        rust = self.packages.${system}.cryl-toolchain;
 
-        tools = self.packages.${system}.tools;
+        tools = self.packages.${system}.cryl-tools;
 
         yaml = pkgs.formats.yaml { };
 
@@ -456,7 +456,7 @@
           docs = {
             description = "Build the documentation.";
             packages = [ pkgs.nix ];
-            commands = ''nix build ".#docs" --no-link --print-out-paths'';
+            commands = ''nix build ".#cryl-docs" --no-link --print-out-paths'';
           };
 
           check-links = {
@@ -491,7 +491,7 @@
               "id-token" = "write";
               pages = "write";
             };
-            installable = ".#docs";
+            installable = ".#cryl-docs";
             steps = [
               {
                 uses = "actions/upload-pages-artifact@v3";
@@ -501,14 +501,14 @@
             ];
           };
 
-          release = {
+          build = {
             on.push.tags = [ "v[0-9]+.*" ];
             permissions.contents = "write";
             matrix.os = [
               "ubuntu-latest"
               "ubuntu-24.04-arm"
             ];
-            installable = ".#unwrapped";
+            installable = ".#cryl-unwrapped";
             steps = [
               {
                 run = ''
@@ -528,7 +528,7 @@
             ];
           };
 
-          release-plz = {
+          release = {
             on.push.branches = [ "main" ];
             permissions = {
               contents = "write";
@@ -544,36 +544,6 @@
                 env = {
                   GITHUB_TOKEN = "\${{ secrets.RELEASE_PLZ_TOKEN }}";
                   CARGO_REGISTRY_TOKEN = "\${{ secrets.CARGO_REGISTRY_TOKEN }}";
-                };
-              }
-            ];
-          };
-
-          update = {
-            on = {
-              schedule = [ { cron = "0 6 * * 1"; } ];
-              workflow_dispatch = { };
-            };
-            permissions = {
-              contents = "write";
-              "pull-requests" = "write";
-            };
-            installable = null;
-            steps = [
-              {
-                run = ''
-                  nix flake update
-                  cargo update
-                '';
-              }
-              {
-                uses = "peter-evans/create-pull-request@v6";
-                "with" = {
-                  token = "\${{ secrets.UPDATE_TOKEN }}";
-                  body = "Automated flake.lock update.";
-                  branch = "ci/update-flake-lock";
-                  commit-message = "chore: update flake.lock";
-                  title = "chore: update flake.lock";
                 };
               }
             ];

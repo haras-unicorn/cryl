@@ -8,7 +8,7 @@
         pkgs.runCommand "cryl-schema-check"
           {
             nativeBuildInputs = [
-              self.packages.${system}.unwrapped
+              self.packages.${system}.cryl-unwrapped
               pkgs.diffutils
             ];
           }

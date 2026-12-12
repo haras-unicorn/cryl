@@ -1,119 +1,129 @@
 { inputs, self, ... }:
 
 {
-  perSystem =
-    { lib, pkgs, ... }:
-    let
-      tools = {
-        inherit (pkgs)
-          age
-          sops
-          nebula
-          openssl
-          mkpasswd
-          openssh
-          wireguard-tools
-          vault
-          vault-medusa
-          libargon2
-          ssss
-          cockroachdb
-          bubblewrap
-          nushell
-          ceph
-          ;
-      };
+  self.overlays.overlays.cryl = {
+    flake = true;
 
-      toolPackages = builtins.attrValues tools;
+    value =
+      final: _prev:
+      let
+        lib = final.lib;
 
-      cratePath = "src/crates/cryl";
-
-      cargoToml = builtins.fromTOML (builtins.readFile "${self}/${cratePath}/Cargo.toml");
-
-      staticTarget = "${pkgs.stdenv.hostPlatform.parsed.cpu.name}-unknown-linux-musl";
-
-      rust = pkgs.harasPackages.rust.mkRustToolchain {
-        rustOverlay = inputs.haraspkgs.inputs.rust-overlay;
-        targets = [ staticTarget ];
-        components = [
-          "rustfmt"
-          "clippy"
-          "rust-analyzer"
-          "rust-src"
-        ];
-      };
-
-      craneLib = pkgs.harasPackages.rust.mkCraneLib {
-        crane = inputs.haraspkgs.inputs.crane;
-        toolchain = rust;
-      };
-
-      versionPatches = lib.concatStringsSep "\n" (
-        lib.mapAttrsToList (name: tool: ''
-          sed -i 's|versions.insert("${name}", "dev")|versions.insert("${name}", "${
-            tool.version or "unknown"
-          }")|' ${cratePath}/src/versions.rs
-        '') tools
-      );
-
-      compiled = pkgs.harasPackages.rust.mkRustPackage {
-        inherit craneLib;
-        src = self;
-        pname = cargoToml.package.name;
-        version = cargoToml.package.version;
-        crate = cargoToml.package.name;
-        env = {
-          CARGO_BUILD_TARGET = staticTarget;
-          CARGO_BUILD_RUSTFLAGS = "-C target-feature=+crt-static";
+        tools = {
+          inherit (final)
+            age
+            sops
+            nebula
+            openssl
+            mkpasswd
+            openssh
+            wireguard-tools
+            vault
+            vault-medusa
+            libargon2
+            ssss
+            cockroachdb
+            bubblewrap
+            nushell
+            ceph
+            ;
         };
-        meta.description = cargoToml.package.description;
-      };
 
-      unwrapped = compiled.unwrapped.overrideAttrs {
-        # NOTE: the tests need containers and every external tool at run time
-        doCheck = false;
-        postPatch = versionPatches;
-      };
+        toolPackages = builtins.attrValues tools;
 
-      toolbox = pkgs.symlinkJoin {
-        name = "cryl-tools";
-        paths = toolPackages;
-      };
+        cratePath = "src/crates/cryl";
 
-      wrapped = pkgs.symlinkJoin {
-        name = "cryl-wrapped";
-        paths = [ unwrapped ];
-        nativeBuildInputs = [ pkgs.makeWrapper ];
-        postBuild = ''
-          wrapProgram $out/bin/cryl \
-            --prefix PATH : ${lib.makeBinPath toolPackages}
+        cargoToml = builtins.fromTOML (builtins.readFile "${self}/${cratePath}/Cargo.toml");
+
+        staticTarget = "${final.stdenv.hostPlatform.parsed.cpu.name}-unknown-linux-musl";
+
+        rust = final.harasPackages.rust.mkRustToolchain {
+          rustOverlay = inputs.haraspkgs.inputs.rust-overlay;
+          targets = [ staticTarget ];
+          components = [
+            "rustfmt"
+            "clippy"
+            "rust-analyzer"
+            "rust-src"
+          ];
+        };
+
+        craneLib = final.harasPackages.rust.mkCraneLib {
+          crane = inputs.haraspkgs.inputs.crane;
+          toolchain = rust;
+        };
+
+        versionPatches = lib.concatStringsSep "\n" (
+          lib.mapAttrsToList (name: tool: ''
+            sed -i 's|versions.insert("${name}", "dev")|versions.insert("${name}", "${
+              tool.version or "unknown"
+            }")|' ${cratePath}/src/versions.rs
+          '') tools
+        );
+
+        compiled = final.harasPackages.rust.mkRustPackage {
+          inherit craneLib;
+          src = self;
+          pname = cargoToml.package.name;
+          version = cargoToml.package.version;
+          crate = cargoToml.package.name;
+          env = {
+            CARGO_BUILD_TARGET = staticTarget;
+            CARGO_BUILD_RUSTFLAGS = "-C target-feature=+crt-static";
+          };
+          meta.description = cargoToml.package.description;
+        };
+
+        unwrapped = compiled.unwrapped.overrideAttrs {
+          # NOTE: the tests need containers and every external tool at run time
+          doCheck = false;
+          postPatch = versionPatches;
+        };
+
+        toolbox = final.symlinkJoin {
+          name = "cryl-tools";
+          paths = toolPackages;
+        };
+
+        wrapped = final.symlinkJoin {
+          name = "cryl-wrapped";
+          paths = [ unwrapped ];
+          nativeBuildInputs = [ final.makeWrapper ];
+          postBuild = ''
+            wrapProgram $out/bin/cryl \
+              --prefix PATH : ${lib.makeBinPath toolPackages}
+          '';
+          meta = {
+            description = cargoToml.package.description;
+            mainProgram = "cryl";
+          };
+        };
+
+        # TODO: find a way to bundle the whole thing
+        bundled = final.runCommand "cryl-bundled" { buildInputs = [ final.makeself ]; } ''
+          mkdir -p bundle_dir/bin
+
+          cp ${unwrapped}/bin/cryl bundle_dir/bin/
+          cp ${toolbox}/bin/* bundle_dir/bin/
+
+          makeself bundle_dir cryl.run "Secret generation tool" \
+            'export PATH=$PATH:$1/bin; exec ./bin/cryl'
+
+          mv cryl.run $out
         '';
-        meta = {
-          description = cargoToml.package.description;
-          mainProgram = "cryl";
-        };
-      };
-
-      # TODO: find a way to bundle the whole thing
-      bundled = pkgs.runCommand "cryl-bundled" { buildInputs = [ pkgs.makeself ]; } ''
-        mkdir -p bundle_dir/bin
-
-        cp ${unwrapped}/bin/cryl bundle_dir/bin/
-        cp ${toolbox}/bin/* bundle_dir/bin/
-
-        makeself bundle_dir cryl.run "Secret generation tool" \
-          'export PATH=$PATH:$1/bin; exec ./bin/cryl'
-
-        mv cryl.run $out
-      '';
-    in
-    {
-      packages = {
-        inherit rust unwrapped;
-        tools = toolbox;
-        default = wrapped;
+      in
+      {
+        # NOTE: the names are prefixed because overlay attributes are composed
+        # un-namespaced and could shadow nixpkgs attributes
+        cryl-toolchain = rust;
+        cryl-tools = toolbox;
+        cryl-unwrapped = unwrapped;
+        cryl-standalone = bundled;
         cryl = wrapped;
-        standalone = bundled;
+
+        # NOTE: haraspkgs derives packages and apps from the overlay names, so
+        # this is how a flake gets a default package and a default app
+        default = wrapped;
       };
-    };
+  };
 }

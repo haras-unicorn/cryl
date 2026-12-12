@@ -3,56 +3,24 @@
     {
       "build":
         {
-          "runs-on": "${{ matrix.os }}",
+          "runs-on": "ubuntu-latest",
           "steps":
             [
               { "uses": "actions/checkout@v4", "with": { "fetch-depth": 0 } },
+              { "uses": "dtolnay/rust-toolchain@stable" },
               {
-                "uses": "cachix/install-nix-action@v31",
-                "with":
+                "env":
                   {
-                    "extra_nix_config":
-                      "experimental-features = nix-command flakes
-                      auto-allocate-uids cgroups\nauto-allocate-uids = true\n",
+                    "CARGO_REGISTRY_TOKEN":
+                      "${{ secrets.CARGO_REGISTRY_TOKEN }}",
+                    "GITHUB_TOKEN": "${{ secrets.RELEASE_PLZ_TOKEN }}",
                   },
-              },
-              {
-                "uses": "cachix/cachix-action@v15",
-                "with":
-                  {
-                    "authToken": "${{ secrets.CACHIX_AUTH_TOKEN }}",
-                    "extraPullNames": "haras-releases",
-                    "name": "haras",
-                  },
-              },
-              {
-                "if": "runner.os == 'Linux'",
-                "name": "Allow unprivileged user namespaces",
-                "run":
-                  "if [ -e
-                  /proc/sys/kernel/apparmor_restrict_unprivileged_userns ];
-                  then\n  sudo sysctl -w
-                  kernel.apparmor_restrict_unprivileged_userns=0\nfi\n",
-              },
-              { "run": "nix build --show-trace .#unwrapped" },
-              {
-                "run":
-                  "asset=\"cryl-$(uname -m)-linux\"\nmkdir -p release\ncp -L
-                  result/bin/cryl \"release/$asset\"\ntar -czf \"$asset.tar.gz\"
-                  -C release \"$asset\"\n",
-              },
-              {
-                "env": { "GH_TOKEN": "${{ secrets.GITHUB_TOKEN }}" },
-                "run":
-                  "gh release upload \"$GITHUB_REF_NAME\" \\\n  \"cryl-$(uname
-                  -m)-linux.tar.gz\" --clobber\n",
+                "uses": "MarcoIeni/release-plz-action@v0.5",
               },
             ],
-          "strategy":
-            { "matrix": { "os": ["ubuntu-latest", "ubuntu-24.04-arm"] } },
         },
     },
   "name": "release",
-  "on": { "push": { "tags": ["v[0-9]+.*"] } },
-  "permissions": { "contents": "write" },
+  "on": { "push": { "branches": ["main"] } },
+  "permissions": { "contents": "write", "pull-requests": "write" },
 }

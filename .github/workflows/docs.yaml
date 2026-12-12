@@ -34,7 +34,7 @@
                   then\n  sudo sysctl -w
                   kernel.apparmor_restrict_unprivileged_userns=0\nfi\n",
               },
-              { "run": "nix build --show-trace .#docs" },
+              { "run": "nix build --show-trace .#cryl-docs" },
               {
                 "uses": "actions/upload-pages-artifact@v3",
                 "with": { "path": "./result" },

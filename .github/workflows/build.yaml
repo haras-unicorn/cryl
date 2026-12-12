@@ -3,7 +3,7 @@
     {
       "build":
         {
-          "runs-on": "ubuntu-latest",
+          "runs-on": "${{ matrix.os }}",
           "steps":
             [
               { "uses": "actions/checkout@v4", "with": { "fetch-depth": 0 } },
@@ -34,22 +34,25 @@
                   then\n  sudo sysctl -w
                   kernel.apparmor_restrict_unprivileged_userns=0\nfi\n",
               },
-              { "run": "nix flake update\ncargo update\n" },
+              { "run": "nix build --show-trace .#cryl-unwrapped" },
               {
-                "uses": "peter-evans/create-pull-request@v6",
-                "with":
-                  {
-                    "body": "Automated flake.lock update.",
-                    "branch": "ci/update-flake-lock",
-                    "commit-message": "chore: update flake.lock",
-                    "title": "chore: update flake.lock",
-                    "token": "${{ secrets.UPDATE_TOKEN }}",
-                  },
+                "run":
+                  "asset=\"cryl-$(uname -m)-linux\"\nmkdir -p release\ncp -L
+                  result/bin/cryl \"release/$asset\"\ntar -czf \"$asset.tar.gz\"
+                  -C release \"$asset\"\n",
+              },
+              {
+                "env": { "GH_TOKEN": "${{ secrets.GITHUB_TOKEN }}" },
+                "run":
+                  "gh release upload \"$GITHUB_REF_NAME\" \\\n  \"cryl-$(uname
+                  -m)-linux.tar.gz\" --clobber\n",
               },
             ],
+          "strategy":
+            { "matrix": { "os": ["ubuntu-latest", "ubuntu-24.04-arm"] } },
         },
     },
-  "name": "update",
-  "on": { "schedule": [{ "cron": "0 6 * * 1" }], "workflow_dispatch": {} },
-  "permissions": { "contents": "write", "pull-requests": "write" },
+  "name": "build",
+  "on": { "push": { "tags": ["v[0-9]+.*"] } },
+  "permissions": { "contents": "write" },
 }

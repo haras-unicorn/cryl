@@ -3,7 +3,7 @@ use crate::common::{CrylError, CrylResult, Format, deserialize};
 use crate::dispatch::*;
 use crate::manifest::Manifest;
 use crate::schema::*;
-use crate::versions::tool_versions;
+use crate::versions::tool_names;
 use itertools::Itertools;
 use schemars::schema_for;
 use std::collections::HashMap;
@@ -193,7 +193,7 @@ fn run(
   // Save manifest on successful completion
   if let Some(mut manifest) = manifest {
     // Record all tools that are available
-    for tool in tool_versions().keys() {
+    for tool in tool_names() {
       manifest.record_tool(tool);
     }
 

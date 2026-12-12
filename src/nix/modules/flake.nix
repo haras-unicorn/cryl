@@ -114,7 +114,7 @@ let
                     name = "cryl-${name}";
                     runtimeInputs = [
                       config.flake.cryl.packages.${system}
-                      crylSelf.packages.${system}.flake-root
+                      pkgs.harasPackages.flake-root
                     ];
                     text = ''
                       export out="$(flake-root)"

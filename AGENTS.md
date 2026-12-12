@@ -74,7 +74,7 @@ Assume you are already running inside the default nix development shell.
 - regenerate `assets/schema.json`: `dev schema` (`nix flake check` fails when it
   is out of date)
 
-The shell is declared in `src/nix/dev/shell.nix`. It generates `.gitignore`,
+The shell is declared in `src/nix/dev.nix`. It generates `.gitignore`,
 `.gitattributes`, `.envrc`, `.release-plz.toml`, `LICENSE.md`,
 `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md` and `.github/workflows/*.yaml` when it
 starts, so edit the declaration and not those files.
