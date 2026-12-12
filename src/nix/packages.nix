@@ -33,7 +33,9 @@
 
         cratePath = "src/crates/cryl";
 
-        cargoToml = builtins.fromTOML (builtins.readFile "${self}/${cratePath}/Cargo.toml");
+        cargoToml = builtins.fromTOML (
+          builtins.readFile "${self}/${cratePath}/Cargo.toml"
+        );
 
         staticTarget = "${final.stdenv.hostPlatform.parsed.cpu.name}-unknown-linux-musl";
 
@@ -77,9 +79,7 @@
 
         versionPatches = lib.concatStringsSep "\n" (
           lib.mapAttrsToList (name: tool: ''
-            sed -i 's|versions.insert("${name}", "dev")|versions.insert("${name}", "${
-              tool.version or "unknown"
-            }")|' ${cratePath}/src/versions.rs
+            sed -i 's|versions.insert("${name}", "dev")|versions.insert("${name}", "${tool.version or "unknown"}")|' ${cratePath}/src/versions.rs
           '') tools
         );
 
@@ -122,17 +122,19 @@
         };
 
         # TODO: find a way to bundle the whole thing
-        bundled = final.runCommand "cryl-bundled" { buildInputs = [ final.makeself ]; } ''
-          mkdir -p bundle_dir/bin
+        bundled =
+          final.runCommand "cryl-bundled" { buildInputs = [ final.makeself ]; }
+            ''
+              mkdir -p bundle_dir/bin
 
-          cp ${unwrapped}/bin/cryl bundle_dir/bin/
-          cp ${toolbox}/bin/* bundle_dir/bin/
+              cp ${unwrapped}/bin/cryl bundle_dir/bin/
+              cp ${toolbox}/bin/* bundle_dir/bin/
 
-          makeself bundle_dir cryl.run "Secret generation tool" \
-            'export PATH=$PATH:$1/bin; exec ./bin/cryl'
+              makeself bundle_dir cryl.run "Secret generation tool" \
+                'export PATH=$PATH:$1/bin; exec ./bin/cryl'
 
-          mv cryl.run $out
-        '';
+              mv cryl.run $out
+            '';
       in
       {
         # NOTE: the names are prefixed because overlay attributes are composed

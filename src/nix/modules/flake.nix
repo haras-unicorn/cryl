@@ -50,7 +50,9 @@ let
               };
 
               config = {
-                nixosConfigurations = builtins.mapAttrs (_: nixos: nixos.config) self.nixosConfigurations;
+                nixosConfigurations = builtins.mapAttrs (
+                  _: nixos: nixos.config
+                ) self.nixosConfigurations;
                 defaultSandboxed = true;
               };
             }
