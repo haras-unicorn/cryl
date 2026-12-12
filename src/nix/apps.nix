@@ -1,7 +1,6 @@
 { self, ... }:
 
 {
-  systems = self.lib.systems;
   perSystem =
     {
       lib,

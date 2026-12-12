@@ -1,9 +1,10 @@
-{ self, ... }:
+{ self, config, ... }:
 
 # TODO: convert all test to flake tests
 
 let
   crylSelf = self;
+  crylSystems = config.systems;
 in
 {
   flake.flakeModules = rec {
@@ -33,14 +34,14 @@ in
                       builtins.map (system: {
                         name = system;
                         value = crylSelf.packages.${system}.cryl;
-                      }) crylSelf.lib.systems
+                      }) crylSystems
                     );
                     defaultText = lib.literalExpression ''
                       builtins.listToAttrs (
                         builtins.map (system: {
                           name = system;
                           value = crylSelf.packages.''${system}.cryl;
-                        }) crylSelf.lib.systems
+                        }) crylSystems
                       )
                     '';
                     description = "Cryl packages to use per system to run specifications";
@@ -93,7 +94,6 @@ in
                 );
               };
 
-            systems = crylSelf.lib.systems;
             perSystem =
               {
                 lib,

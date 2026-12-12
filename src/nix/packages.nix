@@ -1,7 +1,6 @@
 { inputs, self, ... }:
 
 {
-  systems = self.lib.systems;
   perSystem =
     {
       lib,
@@ -10,7 +9,15 @@
       ...
     }:
     let
-      rust = self.packages.${system}.external-rust;
+      rust = pkgs.harasPackages.rust.mkRustToolchain {
+        rustOverlay = inputs.rust-overlay;
+        components = [
+          "rustfmt"
+          "clippy"
+          "rust-analyzer"
+          "rust-src"
+        ];
+      };
 
       rustc = rust;
       cargo = rust;

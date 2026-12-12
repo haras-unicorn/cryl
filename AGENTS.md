@@ -64,9 +64,15 @@ src/
 
 Assume you are already running inside the default nix development shell.
 
-- test: `dev-test`
-- format: `dev-format`
-- lint: `dev-lint`
+- test: `dev test`
+- format: `dev format`
+- check (spelling, markdown, Nix, formatting, generated files): `dev check`
+- lint (clippy and the committed schema): `dev lint`
+
+The shell is declared in `src/nix/dev/shell.nix`. It generates `.gitignore`,
+`.gitattributes`, `.envrc`, `.release-plz.toml`, `LICENSE.md`,
+`CODE_OF_CONDUCT.md`, `CONTRIBUTING.md` and `.github/workflows/*.yaml` when it
+starts, so edit the declaration and not those files.
 
 You can also use `cargo` commands when you need something more specific (ie.
 testing a specific function with `cargo test`).

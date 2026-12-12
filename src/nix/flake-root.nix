@@ -1,7 +1,4 @@
-{ self, ... }:
-
 {
-  systems = self.lib.systems;
   perSystem =
     { pkgs, ... }:
     {

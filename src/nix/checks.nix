@@ -20,7 +20,6 @@
   };
 
   config = {
-    systems = self.lib.systems;
     perSystem =
       {
         lib,
