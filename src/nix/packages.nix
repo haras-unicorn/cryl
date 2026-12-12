@@ -53,6 +53,10 @@
           toolchain = rust;
         };
 
+        vendor = craneLib.vendorCargoDeps {
+          src = craneLib.cleanCargoSource self;
+        };
+
         versionPatches = lib.concatStringsSep "\n" (
           lib.mapAttrsToList (name: tool: ''
             sed -i 's|versions.insert("${name}", "dev")|versions.insert("${name}", "${
@@ -117,6 +121,7 @@
         # un-namespaced and could shadow nixpkgs attributes
         cryl-toolchain = rust;
         cryl-tools = toolbox;
+        cryl-vendor = vendor;
         cryl-unwrapped = unwrapped;
         cryl-standalone = bundled;
         cryl = wrapped;

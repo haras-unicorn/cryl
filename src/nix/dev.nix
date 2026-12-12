@@ -17,6 +17,19 @@
 
         tools = self.packages.${system}.cryl-tools;
 
+        vendor = self.packages.${system}.cryl-vendor;
+
+        staticTarget = "${pkgs.stdenv.hostPlatform.parsed.cpu.name}-unknown-linux-musl";
+
+        # NOTE: the generated link in `.cargo` is ignored by git, so a check that
+        # runs on a clean copy of the repository has to create it itself, and
+        # the sandbox has no writable home for cargo
+        cargoSetup = ''
+          export CARGO_HOME="$PWD/target/cargo-home"
+          mkdir -p "$CARGO_HOME" .cargo
+          ln -sf ${vendor}/config.toml .cargo/config.toml
+        '';
+
         yaml = pkgs.formats.yaml { };
 
         toml = pkgs.formats.toml { };
@@ -120,6 +133,8 @@
             "ieni"
             "rustflags"
             "diffutils"
+            "musl"
+            "ldd"
           ];
         };
 
@@ -427,8 +442,10 @@
             with the crates in `src`. The Nix flake module, the test module and
             the packaging are in `src/nix`, and the documentation is in `docs`.
 
-            Run `dev format`, `dev check`, `dev lint` and `dev test` before
-            opening a PR. See [AGENTS.md](AGENTS.md) for the repository
+            Run `dev format` and `dev check` before opening a PR. `dev check`
+            runs clippy, the tests, the schema check and the static linking
+            check, and `dev check-links` checks the Markdown links because it
+            needs the network. See [AGENTS.md](AGENTS.md) for the repository
             conventions.
 
             [Rust]: https://rust-lang.org
@@ -441,19 +458,9 @@
           changelog_path = "./CHANGELOG.md"
         '';
 
+        file.".cargo/config.toml".source = "${vendor}/config.toml";
+
         cli.commands = {
-          test = {
-            description = "Run the Rust tests.";
-            packages = [ rust ];
-            commands = "cargo test";
-          };
-
-          lint = {
-            description = "Run clippy.";
-            packages = [ rust ];
-            commands = "cargo clippy -- -D warnings";
-          };
-
           schema = {
             description = "Regenerate the committed specification schema.";
             packages = [ rust ];
@@ -486,8 +493,6 @@
             installable = null;
             steps = [
               { run = "nix flake check --show-trace --print-build-logs --keep-going"; }
-              { run = "nix develop --command dev lint"; }
-              { run = "nix develop --command dev test"; }
             ];
           };
 
@@ -567,6 +572,63 @@
             packages = [ pkgs.markdownlint-cli ];
             commands = ''
               markdownlint --config ${markdownlintConfig} --ignore-path .gitignore --ignore CHANGELOG.md --ignore LICENSE.md .
+            '';
+          };
+
+          lint = {
+            packages = [
+              rust
+              pkgs.stdenv.cc
+            ];
+            commands = ''
+              ${cargoSetup}
+              cargo clippy -- -D warnings
+            '';
+          };
+
+          test = {
+            packages = [
+              rust
+              tools
+              pkgs.stdenv.cc
+            ];
+            commands = ''
+              ${cargoSetup}
+              cargo test
+            '';
+          };
+
+          schema = {
+            packages = [
+              rust
+              pkgs.stdenv.cc
+              pkgs.diffutils
+            ];
+            commands = ''
+              ${cargoSetup}
+              cargo run --quiet --bin cryl -- schema | diff assets/schema.json -
+            '';
+          };
+
+          static = {
+            packages = [
+              rust
+              pkgs.stdenv.cc
+              pkgs.file
+            ];
+            commands = ''
+              ${cargoSetup}
+              CARGO_BUILD_RUSTFLAGS="-C target-feature=+crt-static" \
+                cargo build --bin cryl --target ${staticTarget}
+              bin="target/${staticTarget}/debug/cryl"
+              file -b "$bin"
+              status=0
+              file -b "$bin" \
+                | grep -qE "statically linked|static-pie linked" || status=1
+              if ${lib.getBin pkgs.glibc}/bin/ldd "$bin" 2>&1 | grep -q '=>'; then
+                status=1
+              fi
+              test "$status" -eq 0
             '';
           };
 

@@ -38,8 +38,6 @@
                 "run":
                   "nix flake check --show-trace --print-build-logs --keep-going",
               },
-              { "run": "nix develop --command dev lint" },
-              { "run": "nix develop --command dev test" },
             ],
         },
     },

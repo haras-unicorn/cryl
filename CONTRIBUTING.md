@@ -12,7 +12,9 @@ direnv allow
 crates in `src`. The Nix flake module, the test module and the packaging are in
 `src/nix`, and the documentation is in `docs`.
 
-Run `dev format`, `dev check`, `dev lint` and `dev test` before opening a PR.
-See [AGENTS.md](AGENTS.md) for the repository conventions.
+Run `dev format` and `dev check` before opening a PR. `dev check` runs clippy,
+the tests, the schema check and the static linking check, and `dev check-links`
+checks the Markdown links because it needs the network. See
+[AGENTS.md](AGENTS.md) for the repository conventions.
 
 [Rust]: https://rust-lang.org

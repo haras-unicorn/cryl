@@ -67,17 +67,22 @@ src/crates/cryl/src/
 
 Assume you are already running inside the default nix development shell.
 
-- test: `dev test`
 - format: `dev format`
-- check (spelling, markdown, Nix, formatting, generated files): `dev check`
-- lint (clippy): `dev lint`
-- regenerate `assets/schema.json`: `dev schema` (`nix flake check` fails when it
+- check: `dev check`. It runs clippy, the tests, the schema check, the static
+  linking check, spelling, Markdown, Nix and formatting, and the generated
+  files. The same checks are in `nix flake check`.
+- check Markdown links: `dev check-links` (separate because it needs the
+  network)
+- regenerate `assets/schema.json`: `dev schema` (the schema check fails when it
   is out of date)
 
 The shell is declared in `src/nix/dev.nix`. It generates `.gitignore`,
 `.gitattributes`, `.envrc`, `.release-plz.toml`, `LICENSE.md`,
-`CODE_OF_CONDUCT.md`, `CONTRIBUTING.md` and `.github/workflows/*.yaml` when it
-starts, so edit the declaration and not those files.
+`CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`, `.github/workflows/*.yaml` and
+`.cargo/config.toml` when it starts, so edit the declaration and not those
+files. `.cargo/config.toml` is a link to the vendored Cargo dependencies
+(`cryl-vendor`), so `cargo` works offline in the shell and in the checks. The
+binary itself is not in the shell: use `cargo run`.
 
 You can also use `cargo` commands when you need something more specific (ie.
 testing a specific function with `cargo test`).
