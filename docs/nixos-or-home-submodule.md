@@ -130,7 +130,7 @@ null
 
 List listing type
 
-_Type:_ list of absolute path
+_Type:_ list of string
 
 _Default:_
 
@@ -142,7 +142,7 @@ _Default:_
 
 Map listing type
 
-_Type:_ attribute set of absolute path
+_Type:_ attribute set of string
 
 _Default:_
 

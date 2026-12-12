@@ -132,7 +132,7 @@ let
             };
         })
         (
-          if !(options.flake ? homeModules) then
+          if !((options.flake.type.getSubOptions [ "flake" ]) ? homeModules) then
             { }
           else
             {
@@ -160,7 +160,7 @@ let
 
                       sops.age.defaultPath =
                         if osConfig ? cryl && osConfig.cryl.enable then
-                          osConfig.cryl.sops.path
+                          osConfig.cryl.sops.age.path
                         else
                           "age/${osConfig.networking.hostName}-${config.home.username}.txt";
 

@@ -466,6 +466,14 @@
 
         file.".cargo/config.toml".source = "${vendor}/config.toml";
 
+        file."docs/flake-or-test-submodule.md".text =
+          builtins.readFile
+            self.packages.${system}.cryl-docs-flake-or-test-submodule;
+
+        file."docs/nixos-or-home-submodule.md".text =
+          builtins.readFile
+            self.packages.${system}.cryl-docs-nixos-or-home-submodule;
+
         cli.commands = {
           schema = {
             description = "Regenerate the committed specification schema.";
