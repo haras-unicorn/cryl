@@ -1,19 +1,18 @@
-# Prerequisites
+# Contributing
 
-[Nix] is used for managing the development shell.
+Enter the dev shell:
 
-## Development
+```sh
+nix develop
+# or
+direnv allow
+```
 
-To start developing, install [Nix] and run `nix develop .` in the root of the
-repository to enter the default development shell of the repository flake.
+`cryl` is written in [Rust] and the repository is a Cargo workspace with the
+crates in `src`. The Nix flake module, the test module and the packaging are in
+`src/nix`, and the documentation is in `docs`.
 
-## Organization
+Run `dev format`, `dev check`, `dev lint` and `dev test` before opening a PR.
+See [AGENTS.md](AGENTS.md) for the repository conventions.
 
-The source code is in the `src` directory while the old `rumor` script resides
-in `assets/rumor.nu` as an implementation reference.
-
-`cryl` is written in [Rust] and thus the flake is organized as a Cargo workspace
-containing crates inside the `src` directory.
-
-[Nix]: https://nixos.org
 [Rust]: https://rust-lang.org
