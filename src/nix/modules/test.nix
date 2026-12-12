@@ -58,9 +58,7 @@ let
               };
 
               config = {
-                # NOTE: a node is already its own config, and `.config` on it is
-                # the deprecated alias, so the node is wrapped
-                nixosConfigurations = lib.mapAttrs (_: node: { config = node; }) nodes;
+                nixosConfigurations = nodes;
                 defaultSandboxed = false;
               };
             }

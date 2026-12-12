@@ -204,7 +204,7 @@
       ) nixosConfigurations;
 
       nixosConfigurationCrylConfig = builtins.mapAttrs (
-        _: nixosConfiguration: nixosConfiguration.config.cryl
+        _: nixosConfiguration: nixosConfiguration.cryl
       ) nixosConfigurationsWithCryl;
 
       userCrylConfigsPerNixosConfigurationName = builtins.mapAttrs (
@@ -216,8 +216,8 @@
               userHomeManagerConfig ? cryl && userHomeManagerConfig.cryl.enable
             )
             (
-              if nixosConfiguration.config ? home-manager then
-                nixosConfiguration.config.home-manager.users
+              if nixosConfiguration ? home-manager then
+                nixosConfiguration.home-manager.users
               else
                 { }
             )
