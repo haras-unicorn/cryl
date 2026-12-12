@@ -21,13 +21,16 @@
 
         staticTarget = "${pkgs.stdenv.hostPlatform.parsed.cpu.name}-unknown-linux-musl";
 
-        # NOTE: the generated link in `.cargo` is ignored by git, so a check that
-        # runs on a clean copy of the repository has to create it itself, and
-        # the sandbox has no writable home for cargo
+        # NOTE: only the Nix build sandbox needs this, and it is the only place
+        # where the home is not writable. The shell already has the generated
+        # link in `.cargo`, and there cargo keeps using the cache in the home. A
+        # clean copy of the repository has no generated link.
         cargoSetup = ''
-          export CARGO_HOME="$PWD/target/cargo-home"
-          mkdir -p "$CARGO_HOME" .cargo
-          ln -sf ${vendor}/config.toml .cargo/config.toml
+          if [ ! -w "$HOME" ]; then
+            export CARGO_HOME="$PWD/target/cargo-home"
+            mkdir -p "$CARGO_HOME" .cargo
+            ln -sf ${vendor}/config.toml .cargo/config.toml
+          fi
         '';
 
         yaml = pkgs.formats.yaml { };
@@ -135,6 +138,8 @@
             "diffutils"
             "musl"
             "ldd"
+            "hashicorp"
+            "goarch"
           ];
         };
 
@@ -587,6 +592,10 @@
           };
 
           test = {
+            podman = {
+              enable = true;
+              images = [ self.packages.${system}.cryl-image-vault ];
+            };
             packages = [
               rust
               tools

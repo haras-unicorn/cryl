@@ -11,7 +11,8 @@ mod test {
   };
   use tempfile::TempDir;
   use testcontainers::{
-    ContainerAsync, GenericImage, ImageExt, runners::AsyncRunner,
+    ContainerAsync, GenericImage, ImageExt, core::IntoContainerPort,
+    runners::AsyncRunner,
   };
   use tokio::net::TcpStream;
 
@@ -19,12 +20,12 @@ mod test {
     root_token: &str,
   ) -> anyhow::Result<ContainerAsync<GenericImage>> {
     let container = GenericImage::new("hashicorp/vault", "1.14")
+      .with_exposed_port(8200.tcp())
       .with_env_var("VAULT_DEV_ROOT_TOKEN_ID", root_token)
-      .with_exposed_host_port(8200)
       .start()
       .await?;
 
-    let host_port = container.get_host_port_ipv4(8200).await?;
+    let host_port = container.get_host_port_ipv4(8200.tcp()).await?;
     let addr = format!("127.0.0.1:{}", host_port);
 
     let start = Instant::now();

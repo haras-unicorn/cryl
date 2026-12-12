@@ -56,7 +56,9 @@ let
               };
 
               config = {
-                nixosConfigurations = nodes;
+                # NOTE: a node is already its own config, and `.config` on it is
+                # the deprecated alias, so the node is wrapped
+                nixosConfigurations = lib.mapAttrs (_: node: { config = node; }) nodes;
                 defaultSandboxed = false;
               };
             }
@@ -117,6 +119,7 @@ let
                   { }
                 else
                   {
+                    sops.validateSopsFiles = false;
                     sops.defaultSopsFile = "${sopsPackage}/${cfg.sops.path}";
                     sops.age.keyFile = "/etc/sops/age.txt";
                     environment.etc."sops/age.txt".source = "${sopsPackage}/${cfg.sops.age.path}";
@@ -167,6 +170,7 @@ let
                               { }
                             else
                               {
+                                sops.validateSopsFiles = false;
                                 sops.defaultSopsFile = "${sopsPackage}/${cfg.sops.path}";
                                 sops.age.keyFile = "${config.xdg.dataHome}/sops/age.txt";
                                 xdg.dataFile."sops/age.txt".source = "${sopsPackage}/${cfg.sops.age.path}";
