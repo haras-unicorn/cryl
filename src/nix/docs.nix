@@ -1,53 +1,38 @@
-{ self, ... }:
+{ self, config, ... }:
 
 {
-  systems = self.lib.systems;
-  perSystem =
-    { lib, pkgs, ... }:
-    {
-      packages =
-        let
-          docs =
-            pkgs.runCommand "cryl-docs"
-              {
-                src = self;
-                nativeBuildInputs = [ pkgs.mdbook ];
-              }
-              ''
-                mdbook build -d "$out" "$src/docs"
-              '';
+  self.overlays.overlays.cryl-docs = {
+    flake = true;
 
-          makeModuleOptionsMarkdownPackages =
-            name: module:
-            let
-              packages = pkgs.nixosOptionsDoc {
-                transformOptions =
-                  opt:
-                  opt
-                  // {
-                    visible = opt.visible or true && (builtins.head opt.loc) != "_module";
-                    declarations = [ ];
-                  };
-                options =
-                  let
-                    eval = lib.evalModules {
-                      modules = [
-                        lib.types.noCheckForDocsModule
-                        module
-                      ];
-                    };
-                  in
-                  eval.options;
+    value =
+      final: _prev:
+      let
+        makeOptionsDocs =
+          name: module:
+          (final.harasPackages.mkOptionsDocs {
+            inherit name;
+            modules = [
+              final.lib.types.noCheckForDocsModule
+              module
+            ];
+            transformOptions =
+              opt:
+              opt
+              // {
+                visible = opt.visible or true && (builtins.head opt.loc) != "_module";
+                declarations = [ ];
               };
-            in
-            {
-              ${name} = packages.optionsCommonMark;
-            };
-        in
-        (makeModuleOptionsMarkdownPackages "docs-flake-or-test-submodule" self.lib.submodules.flakeOrTest)
-        // (makeModuleOptionsMarkdownPackages "docs-nixos-or-home-submodule" self.lib.submodules.nixosOrHome)
-        // {
-          inherit docs;
+          }).optionsCommonMark;
+      in
+      {
+        cryl-docs = final.harasPackages.mkMdbook {
+          name = "cryl-docs";
+          src = self;
         };
-    };
+
+        cryl-docs-flake-or-test-submodule = makeOptionsDocs "flake-or-test-submodule" config.self.lib.cryl.submodules.flakeOrTest;
+
+        cryl-docs-nixos-or-home-submodule = makeOptionsDocs "nixos-or-home-submodule" config.self.lib.cryl.submodules.nixosOrHome;
+      };
+  };
 }

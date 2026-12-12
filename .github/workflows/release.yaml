@@ -1,33 +1,26 @@
-name: release
-on:
-  push:
-    tags:
-      - "v[0-9]+.*"
-jobs:
-  release:
-    permissions:
-      contents: write
-    strategy:
-      matrix:
-        include:
-          - arch: x86_64-linux
-            runner: ubuntu-latest
-          - arch: aarch64-linux
-            runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: cachix/install-nix-action@v31
-      - uses: cachix/cachix-action@v15
-        with:
-          name: haras
-          authToken: "${{ secrets.CACHIX_AUTH_TOKEN }}"
-      - run: |
-          nix build --show-trace '.#unwrapped'
-          mkdir -p release
-          cp -L result/bin/cryl release/cryl-${{ matrix.arch }}
-          tar -czf cryl-${{ matrix.arch }}.tar.gz -C release cryl-${{ matrix.arch }}
-      - env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release upload "$GITHUB_REF_NAME" cryl-${{ matrix.arch }}.tar.gz --clobber
+{
+  "jobs":
+    {
+      "build":
+        {
+          "runs-on": "ubuntu-latest",
+          "steps":
+            [
+              { "uses": "actions/checkout@v4", "with": { "fetch-depth": 0 } },
+              { "uses": "dtolnay/rust-toolchain@stable" },
+              {
+                "env":
+                  {
+                    "CARGO_REGISTRY_TOKEN":
+                      "${{ secrets.CARGO_REGISTRY_TOKEN }}",
+                    "GITHUB_TOKEN": "${{ secrets.RELEASE_PLZ_TOKEN }}",
+                  },
+                "uses": "MarcoIeni/release-plz-action@v0.5",
+              },
+            ],
+        },
+    },
+  "name": "release",
+  "on": { "push": { "branches": ["main"] } },
+  "permissions": { "contents": "write", "pull-requests": "write" },
+}

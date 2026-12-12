@@ -1,0 +1,58 @@
+{
+  "jobs":
+    {
+      "build":
+        {
+          "runs-on": "${{ matrix.os }}",
+          "steps":
+            [
+              { "uses": "actions/checkout@v4", "with": { "fetch-depth": 0 } },
+              {
+                "uses": "cachix/install-nix-action@v31",
+                "with":
+                  {
+                    "extra_nix_config":
+                      "max-jobs = 1\nexperimental-features = nix-command flakes
+                      auto-allocate-uids cgroups\nauto-allocate-uids = true\n",
+                  },
+              },
+              {
+                "uses": "cachix/cachix-action@v15",
+                "with":
+                  {
+                    "authToken": "${{ secrets.CACHIX_AUTH_TOKEN }}",
+                    "extraPullNames": "haras-releases",
+                    "name": "haras",
+                  },
+              },
+              {
+                "if": "runner.os == 'Linux'",
+                "name": "Allow unprivileged user namespaces",
+                "run":
+                  "if [ -e
+                  /proc/sys/kernel/apparmor_restrict_unprivileged_userns ];
+                  then\n  sudo sysctl -w
+                  kernel.apparmor_restrict_unprivileged_userns=0\nfi\n",
+              },
+              { "run": "nix build --show-trace .#cryl-unwrapped" },
+              {
+                "run":
+                  "asset=\"cryl-$(uname -m)-linux\"\nmkdir -p release\ncp -L
+                  result/bin/cryl \"release/$asset\"\ntar -czf \"$asset.tar.gz\"
+                  -C release \"$asset\"\n",
+              },
+              {
+                "env": { "GH_TOKEN": "${{ secrets.GITHUB_TOKEN }}" },
+                "run":
+                  "gh release upload \"$GITHUB_REF_NAME\" \\\n  \"cryl-$(uname
+                  -m)-linux.tar.gz\" --clobber\n",
+              },
+            ],
+          "strategy":
+            { "matrix": { "os": ["ubuntu-latest", "ubuntu-24.04-arm"] } },
+        },
+    },
+  "name": "build",
+  "on": { "push": { "tags": ["v[0-9]+.*"] } },
+  "permissions": { "contents": "write" },
+}

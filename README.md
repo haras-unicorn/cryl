@@ -44,8 +44,8 @@ this behavior for local testing.
 
 The specification defines the sequence of operations. Every specification is
 validated against a formal JSON
-[schema](https://github.com/haras-unicorn/cryl/blob/main/src/cryl/schema.json)
-to ensure correctness before execution.
+[schema](https://github.com/haras-unicorn/cryl/blob/main/assets/schema.json) to
+ensure correctness before execution.
 
 ```toml
 [[imports]]

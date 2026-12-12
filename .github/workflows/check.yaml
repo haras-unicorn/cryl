@@ -1,15 +1,47 @@
-name: check
-on:
-  pull_request: {}
-jobs:
-  check:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: cachix/install-nix-action@v31
-      - uses: cachix/cachix-action@v15
-        with:
-          name: haras
-          authToken: "${{ secrets.CACHIX_AUTH_TOKEN }}"
-      - run: nix develop . --command bash -c "NIX_BUILD_TOP='' dev-lint"
-      - run: nix flake check --show-trace
+{
+  "jobs":
+    {
+      "build":
+        {
+          "runs-on": "ubuntu-latest",
+          "steps":
+            [
+              { "uses": "actions/checkout@v4", "with": { "fetch-depth": 0 } },
+              {
+                "uses": "cachix/install-nix-action@v31",
+                "with":
+                  {
+                    "extra_nix_config":
+                      "max-jobs = 1\nexperimental-features = nix-command flakes
+                      auto-allocate-uids cgroups\nauto-allocate-uids = true\n",
+                  },
+              },
+              {
+                "uses": "cachix/cachix-action@v15",
+                "with":
+                  {
+                    "authToken": "${{ secrets.CACHIX_AUTH_TOKEN }}",
+                    "extraPullNames": "haras-releases",
+                    "name": "haras",
+                  },
+              },
+              {
+                "if": "runner.os == 'Linux'",
+                "name": "Allow unprivileged user namespaces",
+                "run":
+                  "if [ -e
+                  /proc/sys/kernel/apparmor_restrict_unprivileged_userns ];
+                  then\n  sudo sysctl -w
+                  kernel.apparmor_restrict_unprivileged_userns=0\nfi\n",
+              },
+              {
+                "run":
+                  "nix flake check --show-trace --print-build-logs --keep-going",
+              },
+            ],
+        },
+    },
+  "name": "check",
+  "on": { "pull_request": {} },
+  "permissions": { "contents": "read" },
+}
