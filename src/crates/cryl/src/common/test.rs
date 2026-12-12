@@ -88,9 +88,7 @@ mod test {
     Ok(container)
   }
 
-  async fn container_logs(
-    container: &ContainerAsync<GenericImage>,
-  ) -> String {
+  async fn container_logs(container: &ContainerAsync<GenericImage>) -> String {
     let stdout = container.stdout_to_vec().await.unwrap_or_default();
     let stderr = container.stderr_to_vec().await.unwrap_or_default();
     format!(
