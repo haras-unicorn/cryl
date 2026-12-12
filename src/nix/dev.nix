@@ -140,6 +140,7 @@
             "ldd"
             "hashicorp"
             "goarch"
+            "setcap"
           ];
         };
 
