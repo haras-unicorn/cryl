@@ -113,6 +113,13 @@
             "virtualisation"
             "vsock"
             "yescrypt"
+            "nixpak"
+            "pgid"
+            "fieldless"
+            "dtolnay"
+            "ieni"
+            "rustflags"
+            "diffutils"
           ];
         };
 
