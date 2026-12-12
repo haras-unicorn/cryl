@@ -43,6 +43,11 @@ src/crates/cryl/src/
 - **Unit Tests**: Every generator/importer must have tests verifying the
   arguments passed to the underlying binary (mock the `Command` runner if
   necessary).
+- **Nix Tests**: the flake module and the NixOS test module are tested with
+  `self.nixosTests` in `src/nix/tests`, one file per test, and each one is the
+  check `nixos-test-<name>`. `nixos`, `multi` and `shared` run as containers.
+  `home`, `inherited` and `separate` run as VM nodes, because they log in over
+  ssh and start a systemd user service.
 - **E2E Tests**:
   - `sandbox_test`: Run a simple generation task with `bwrap` enabled.
   - `native_test`: Run the same task without `bwrap`.
