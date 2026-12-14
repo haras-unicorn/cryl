@@ -19,8 +19,8 @@ use crate::steps::Step;
 /// Subdirectories become KV paths under `path`, and files become keys of the
 /// secret at their directory. Files are read and written with `medusa`, and
 /// on import the secret at `path` itself is read with `bao kv get`, because
-/// `medusa` only reads secrets below it. Both find OpenBao through
-/// `VAULT_ADDR` and `VAULT_TOKEN`.
+/// `medusa` only reads secrets below it; the listing is read from both
+/// together. Both find OpenBao through `VAULT_ADDR` and `VAULT_TOKEN`.
 #[derive(
   Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
@@ -122,20 +122,29 @@ impl Openbao {
       .run()
       .and_then(|output| yaml_at(&output, &["data", "data"]));
 
-    for secrets in [&below, &at].into_iter().flatten() {
-      for (key, content) in list_directory(secrets, listing, *allow_fail, "/")?
-      {
-        let relative = relative_inside(Path::new(&key))?;
-        context.write(&relative, &content, Access::Private, true)?;
+    let mut secrets = serde_yaml::Mapping::new();
+    match (below, at) {
+      (Err(below), Err(at)) => {
+        if *allow_fail {
+          return Ok(());
+        }
+        return Err(CrylError::multiple([below, at]));
+      }
+      (below, at) => {
+        for found in [below, at].into_iter().flatten() {
+          if let serde_yaml::Value::Mapping(found) = found {
+            secrets.extend(found);
+          }
+        }
       }
     }
 
-    match (below, at) {
-      (Err(below), Err(at)) if !allow_fail => {
-        Err(CrylError::multiple([below, at]))
-      }
-      _ => Ok(()),
+    let secrets = serde_yaml::Value::Mapping(secrets);
+    for (key, content) in list_directory(&secrets, listing, *allow_fail, "/")? {
+      let relative = relative_inside(Path::new(&key))?;
+      context.write(&relative, &content, Access::Private, true)?;
     }
+    Ok(())
   }
 
   fn export<C: Context>(&self, context: &C) -> CrylResult<()> {

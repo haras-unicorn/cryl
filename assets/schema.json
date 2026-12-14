@@ -409,7 +409,7 @@
       ]
     },
     "OpenbaoArguments": {
-      "description": "Copy listed files between the working directory and an OpenBao KV path,\noverwriting what is on the side they go to.\n\nSubdirectories become KV paths under `path`, and files become keys of the\nsecret at their directory. Files are read and written with `medusa`, and\non import the secret at `path` itself is read with `bao kv get`, because\n`medusa` only reads secrets below it. Both find OpenBao through\n`VAULT_ADDR` and `VAULT_TOKEN`.",
+      "description": "Copy listed files between the working directory and an OpenBao KV path,\noverwriting what is on the side they go to.\n\nSubdirectories become KV paths under `path`, and files become keys of the\nsecret at their directory. Files are read and written with `medusa`, and\non import the secret at `path` itself is read with `bao kv get`, because\n`medusa` only reads secrets below it; the listing is read from both\ntogether. Both find OpenBao through `VAULT_ADDR` and `VAULT_TOKEN`.",
       "type": "object",
       "properties": {
         "allow_fail": {
