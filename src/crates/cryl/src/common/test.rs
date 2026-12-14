@@ -1,6 +1,5 @@
 #[cfg(test)]
 mod test {
-  use crate::generators::{generate_tls_root, generate_tls_rsa_root};
   use std::{
     path::{Path, PathBuf},
     process::Command,
@@ -118,48 +117,6 @@ mod test {
         eprintln!("Failed to restore cwd: {error}");
       }
     }
-  }
-
-  pub fn mock_tls_ca(
-    temp: &TempDir,
-  ) -> anyhow::Result<(std::path::PathBuf, std::path::PathBuf)> {
-    let ca_config = temp.path().join("ca.conf");
-    let ca_private = temp.path().join("ca.key");
-    let ca_public = temp.path().join("ca.crt");
-
-    generate_tls_root(
-      "Test Root CA",
-      "Test Org",
-      &ca_config,
-      &ca_private,
-      &ca_public,
-      -1,
-      3650,
-      true,
-    )?;
-
-    Ok((ca_public, ca_private))
-  }
-
-  pub fn mock_tls_rsa_ca(
-    temp: &TempDir,
-  ) -> anyhow::Result<(std::path::PathBuf, std::path::PathBuf)> {
-    let ca_config = temp.path().join("ca.conf");
-    let ca_private = temp.path().join("ca.key");
-    let ca_public = temp.path().join("ca.crt");
-
-    generate_tls_rsa_root(
-      "Test Root CA",
-      "Test Org",
-      &ca_config,
-      &ca_private,
-      &ca_public,
-      -1,
-      3650,
-      true,
-    )?;
-
-    Ok((ca_public, ca_private))
   }
 }
 

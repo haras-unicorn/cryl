@@ -20,7 +20,11 @@ pub mod script;
 pub mod sops;
 pub mod ssh_key;
 pub mod text;
+mod tls;
 pub mod tls_dhparam;
+pub mod tls_intermediary;
+pub mod tls_leaf;
+pub mod tls_root;
 pub mod wireguard_key;
 pub mod working_directory;
 
@@ -137,6 +141,9 @@ steps! {
   "key-split" => KeySplit(key_split::KeySplit),
   "key-combine" => KeyCombine(key_combine::KeyCombine),
   "sops" => Sops(sops::Sops),
+  "tls-root" => TlsRoot(tls_root::TlsRoot),
+  "tls-intermediary" => TlsIntermediary(tls_intermediary::TlsIntermediary),
+  "tls-leaf" => TlsLeaf(tls_leaf::TlsLeaf),
   "tls-dhparam" => TlsDhparam(tls_dhparam::TlsDhparam),
 }
 

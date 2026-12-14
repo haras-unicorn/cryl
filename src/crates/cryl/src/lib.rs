@@ -13,17 +13,11 @@
 #![deny(clippy::arithmetic_side_effects)]
 #![deny(clippy::todo)]
 #![deny(clippy::allow_attributes_without_reason)]
-#![allow(
-  clippy::too_many_arguments,
-  reason = "Leaving for a future refactor with importer/exporter/generator traits"
-)]
 
 mod common;
 pub mod context;
-mod generators;
 mod manifest;
 pub mod steps;
 mod versions;
 
 pub use common::*;
-pub use generators::*;

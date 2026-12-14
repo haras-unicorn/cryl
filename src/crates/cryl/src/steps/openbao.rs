@@ -1,7 +1,7 @@
 //! The `openbao` step: copy listed files between the working directory and
 //! an OpenBao KV path
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use clap_stdin::FileOrStdin;
 
@@ -197,6 +197,7 @@ mod tests {
   use crate::context::DiskContext;
   use serial_test::serial;
   use std::collections::HashMap;
+  use std::path::PathBuf;
   use std::process::Command as Process;
 
   fn openbao(

@@ -50,17 +50,6 @@ pub fn save_atomic<P: AsRef<Path>>(
   Ok(())
 }
 
-/// Read file content if it exists, otherwise return None
-pub fn read_file_if_exists<P: AsRef<Path>>(
-  path: P,
-) -> CrylResult<Option<String>> {
-  match std::fs::read_to_string(path) {
-    Ok(content) => Ok(Some(content)),
-    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-    Err(e) => Err(e.into()),
-  }
-}
-
 #[derive(
   Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
@@ -580,25 +569,6 @@ mod tests {
 
     let content = std::fs::read_to_string(&path).unwrap();
     assert_eq!(content, "new");
-  }
-
-  #[test]
-  fn test_read_file_if_exists_found() {
-    let temp = TempDir::new().unwrap();
-    let path = temp.path().join("test");
-    std::fs::write(&path, "content").unwrap();
-
-    let result = read_file_if_exists(&path).unwrap();
-    assert_eq!(result, Some("content".to_string()));
-  }
-
-  #[test]
-  fn test_read_file_if_exists_not_found() {
-    let temp = TempDir::new().unwrap();
-    let path = temp.path().join("nonexistent");
-
-    let result = read_file_if_exists(&path).unwrap();
-    assert_eq!(result, None);
   }
 
   #[test]
