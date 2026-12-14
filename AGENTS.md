@@ -108,14 +108,16 @@ work for something more specific, for example `cargo test <name>`.
 
 The shell is declared in `src/nix/dev.nix`. It generates `.gitignore`,
 `.gitattributes`, `.envrc`, `.release-plz.toml`, `LICENSE.md`,
-`CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`, `rustfmt.toml`,
-`.github/workflows/*.yaml` and `.cargo/config.toml` when it starts, and also the
-two option docs in `docs/` (`flake-or-test-submodule.md` and
-`nixos-or-home-submodule.md`), so edit the declaration and the options, and not
-those files. `.cargo/config.toml` is a link to the vendored Cargo dependencies
-(`cryl-vendor`), so `cargo` works offline in the shell and in the checks.
-`Cargo.lock` is changed with `cargo`, and `assets/schema.json` with
-`dev schema`.
+`CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`, `.github/workflows/*.yaml` and
+`.cargo/config.toml` when it starts, and also the two option docs in `docs/`
+(`flake-or-test-submodule.md` and `nixos-or-home-submodule.md`), so edit the
+declaration and the options, and not those files. `.cargo/config.toml` is a link
+to the vendored Cargo dependencies (`cryl-vendor`), so `cargo` works offline in
+the shell and in the checks. `Cargo.lock` is changed with `cargo`, and
+`assets/schema.json` with `dev schema`.
+
+The repository has no `rustfmt.toml`. The `rustfmt` in the shell is a wrapper
+that has the settings at the root, and `cargo fmt` and rust-analyzer run it.
 
 ## Notes
 

@@ -223,6 +223,25 @@
           package = pkgs.taplo;
         };
 
+        rustfmtConfig = toml.generate "rustfmt.toml" {
+          max_width = 80;
+          tab_spaces = 2;
+        };
+
+        # NOTE: `cargo fmt` and rust-analyzer both run the `rustfmt` they find
+        # on the path, so wrapping it gives them the settings at the root
+        # without a file in the repository
+        rustfmtWrapped = pkgs.harasPackages.makeBubblewrapWrapper {
+          name = "rustfmt";
+          package = rust.overrideAttrs ({ meta.mainProgram = "rustfmt"; });
+          files = {
+            "rustfmt.toml" = {
+              mode = "ro";
+              source = rustfmtConfig;
+            };
+          };
+        };
+
         cspellWrapped = pkgs.harasPackages.makeBubblewrapWrapper {
           name = "cspell";
           package = pkgs.cspell;
@@ -262,6 +281,7 @@
         name = "cryl-dev-shell";
 
         packages = [
+          rustfmtWrapped
           rust
           tools
           nixfmtWrapped
@@ -468,13 +488,6 @@
           [[package]]
           name = "cryl"
           changelog_path = "./CHANGELOG.md"
-        '';
-
-        # NOTE: a file in the repository and not an option of the formatter,
-        # so `cargo fmt` and rust-analyzer find the same settings
-        file."rustfmt.toml".text = ''
-          max_width = 80
-          tab_spaces = 2
         '';
 
         file.".cargo/config.toml".source = "${vendor}/config.toml";
@@ -700,7 +713,7 @@
           };
 
           rustfmt = {
-            packages = [ rust ];
+            packages = [ rustfmtWrapped ];
             command = "rustfmt";
             options = [
               "--edition"
