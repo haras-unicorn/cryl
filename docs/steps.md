@@ -1,7 +1,7 @@
 # Steps
 
-A specification is a list of steps, and `cryl` runs them in order. Every step
-is a table with its name in the `step` field and its arguments next to it:
+A specification is a list of steps, and `cryl` runs them in order. Every step is
+a table with its name in the `step` field and its arguments next to it:
 
 ```toml
 [[steps]]
@@ -10,24 +10,23 @@ name = "greeting"
 text = "Hello from cryl!"
 ```
 
-This chapter lists all the steps. The same arguments are in the
-[schema.json] file, and `cryl step <name> --help` shows them as command line
-arguments.
+This chapter lists all the steps. The same arguments are in the [schema.json]
+file, and `cryl step <name> --help` shows them as command line arguments.
 
 Some things hold for many steps:
 
 - Paths are relative to the working directory, which the `working-directory`
   step changes.
 - `renew` (`boolean`, `= false`) overwrites what the step makes if it exists.
-  Without it, an existing file is kept. Steps that make two matching files,
-  like a private and a public key, keep the existing private file and make the
+  Without it, an existing file is kept. Steps that make two matching files, like
+  a private and a public key, keep the existing private file and make the
   missing public file from it, so the two always match.
 - Files with a `private` name are readable only by their owner.
 
 ## Directory listing
 
-Some steps take a listing. It tells `cryl` which files to read, and it is one
-of the following:
+Some steps take a listing. It tells `cryl` which files to read, and it is one of
+the following:
 
 - `flat`: all files of the directory, without its subdirectories.
 
@@ -101,8 +100,8 @@ Makes a directory, with its parents, and makes it the working directory of the
 steps that follow. Use it to keep the files of different parts of a
 specification apart.
 
-- `path` (`path`): The new working directory. A relative path is relative to
-  the current working directory.
+- `path` (`path`): The new working directory. A relative path is relative to the
+  current working directory.
 
 ### manifest
 
@@ -271,9 +270,9 @@ Splits a key into [Shamir] shares and rebuilds it from them.
 ### key-split
 
 Saves the shares as `<prefix>-0`, `<prefix>-1` and so on. Any `threshold` of
-them rebuild the key. The key is trimmed before it is split. Shares of
-different splits do not combine, so without `renew` the shares are kept only
-when all of them exist, and some missing is an error.
+them rebuild the key. The key is trimmed before it is split. Shares of different
+splits do not combine, so without `renew` the shares are kept only when all of
+them exist, and some missing is an error.
 
 - `key` (`path`): The key to split.
 - `prefix` (`path`): The path prefix of the shares.
@@ -283,8 +282,8 @@ when all of them exist, and some missing is an error.
 
 ### key-combine
 
-Rebuilds a key from the shares `key-split` made. The key ends with a newline,
-so SSH keys keep working.
+Rebuilds a key from the shares `key-split` made. The key ends with a newline, so
+SSH keys keep working.
 
 - `key` (`path`): The rebuilt key.
 - `shares` (`list<path>`): The share files, at least `threshold` of them.
@@ -312,8 +311,8 @@ The `private` file contains the secrets in plain text, so handle it with care.
 
 ## TLS
 
-The TLS steps make a chain of certificates. All of them write the private key
-to `private` and the certificate to `public`, and all of them write the OpenSSL
+The TLS steps make a chain of certificates. All of them write the private key to
+`private` and the certificate to `public`, and all of them write the OpenSSL
 configuration they used to `config`. Without `renew`, an existing private key is
 kept and a missing certificate is made from it.
 
@@ -348,8 +347,8 @@ Generates an intermediary CA, signed by another CA.
 
 ### tls-leaf
 
-Generates a certificate that is not a CA, for servers and clients, signed by
-a CA.
+Generates a certificate that is not a CA, for servers and clients, signed by a
+CA.
 
 - `request`, `request_config`, `ca_public`, `ca_private` and `serial`: As in
   `tls-intermediary`.

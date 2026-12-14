@@ -32,8 +32,8 @@ after the other.
 
 1. **File Input**: `cryl path <path>`
 2. **Standard Input**: `cat spec.toml | cryl stdin toml`
-3. **One step**: `cryl step <step> [args]`, in the current directory and
-   without the sandbox
+3. **One step**: `cryl step <step> [args]`, in the current directory and without
+   the sandbox
 
 ### Sandbox Security
 

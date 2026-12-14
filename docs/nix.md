@@ -138,9 +138,9 @@ Explanation for key lines of code going from top to bottom:
 
 - `sops.secrets.cryl-secret = { ...`: All files that are present in the
   directory of the NixOS configuration or test node are placed inside the
-  generated SOPS file which is achieved by placing a "sops" step after the
-  steps of each NixOS configuration or test node with the "deep" directory
-  listing argument. The `cryl.sops.secrets` option can instead list the files to
+  generated SOPS file which is achieved by placing a "sops" step after the steps
+  of each NixOS configuration or test node with the "deep" directory listing
+  argument. The `cryl.sops.secrets` option can instead list the files to
   include, relative to that directory, as a list or a map of strings.
 
 - `cryl.enable = true;` (inside NixOS module): This signals to the flake-parts

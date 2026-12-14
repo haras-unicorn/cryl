@@ -109,8 +109,8 @@ work for something more specific, for example `cargo test <name>`.
 The shell is declared in `src/nix/dev.nix`. It generates `.gitignore`,
 `.gitattributes`, `.envrc`, `.release-plz.toml`, `LICENSE.md`,
 `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`, `rustfmt.toml`,
-`.github/workflows/*.yaml` and `.cargo/config.toml` when it starts, and also
-the two option docs in `docs/` (`flake-or-test-submodule.md` and
+`.github/workflows/*.yaml` and `.cargo/config.toml` when it starts, and also the
+two option docs in `docs/` (`flake-or-test-submodule.md` and
 `nixos-or-home-submodule.md`), so edit the declaration and the options, and not
 those files. `.cargo/config.toml` is a link to the vendored Cargo dependencies
 (`cryl-vendor`), so `cargo` works offline in the shell and in the checks.

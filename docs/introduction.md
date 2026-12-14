@@ -30,8 +30,8 @@ You can invoke `cryl` in two ways:
 
 `cryl` will always take these arguments into account:
 
-- `--dry-run` - don't run the steps that send files out of the working
-  directory (`copy` and `openbao` exports)
+- `--dry-run` - don't run the steps that send files out of the working directory
+  (`copy` and `openbao` exports)
 - `--allow-script` - allow the `script` step
 - `--max-steps: int = 1024` - maximum allowed steps
 - `--max-specification-size: int = (1024 * 1024)` - maximum allowed
@@ -55,8 +55,8 @@ is running in a sandbox the following arguments will be taken into account:
 - `--ro-binds: list<string> = []` - additional read-only bind mounts to add to
   bubblewrap in format `<source>,<source>:<target>,...`
 - `--binds: list<string> = []` - additional bind mounts to add to bubblewrap in
-  format `<source>,<source>:<target>,...`. This is where a specification
-  imports from and exports to.
+  format `<source>,<source>:<target>,...`. This is where a specification imports
+  from and exports to.
 - `--tools: list<string> = []` - additional list of tool binaries that `cryl` is
   allowed to access via PATH
 - `--env: list<string> = []` - environment variables to pass through
@@ -76,16 +76,16 @@ In addition to the main commands above, `cryl` provides several other commands:
 - `cryl step <step> [args]`: Run a single step in the current directory without
   the sandbox, with the arguments of the step on the command line. This allows
   you to try any step without a full specification. See the [Steps](steps.md)
-  chapter for the available steps and their arguments. Note, however, that
-  while `cryl` has safety precautions when running a specification, running a
-  step by itself is done with minimal safety precautions: it can read your
-  environment and your filesystem like any other program, and the only thing it
-  does is set the file permissions on the files it makes.
+  chapter for the available steps and their arguments. Note, however, that while
+  `cryl` has safety precautions when running a specification, running a step by
+  itself is done with minimal safety precautions: it can read your environment
+  and your filesystem like any other program, and the only thing it does is set
+  the file permissions on the files it makes.
 
 ## Specification
 
-A specification is a list of steps in the order of execution. Here is an
-example in TOML format:
+A specification is a list of steps in the order of execution. Here is an example
+in TOML format:
 
 ```toml
 [[steps]]
