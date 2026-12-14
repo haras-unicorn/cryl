@@ -12,27 +12,12 @@
     { lib, ... }:
     {
       options = {
-        imports = lib.mkOption {
+        steps = lib.mkOption {
           type = lib.types.listOf lib.types.raw;
           default = [ ];
           description = ''
-            Cryl imports specification value.
-          '';
-        };
-
-        generations = lib.mkOption {
-          type = lib.types.listOf lib.types.raw;
-          default = [ ];
-          description = ''
-            Cryl generations specification value.
-          '';
-        };
-
-        exports = lib.mkOption {
-          type = lib.types.listOf lib.types.raw;
-          default = [ ];
-          description = ''
-            Cryl exports specification value.
+            Steps of the specification, run in order. Each step is an attrset
+            with the name of the step in `step` and its arguments next to it.
           '';
         };
       };
@@ -44,15 +29,43 @@
       options = {
         enable = lib.mkEnableOption "cryl";
 
-        specification = lib.mkOption {
-          type = lib.types.submodule selfLib.cryl.submodules.specification;
-          default = { };
+        steps = lib.mkOption {
+          type = lib.types.listOf lib.types.raw;
+          default = [ ];
           description = ''
-            Cryl specification for this nixos configuration or home configuration.
+            Cryl steps for this nixos configuration or home configuration, run
+            in order. Each step is an attrset with the name of the step in
+            `step` and its arguments next to it.
           '';
         };
 
         sops = {
+          enable = lib.mkOption {
+            type = lib.types.bool;
+            default = true;
+            description = ''
+              Whether to generate an age key and a SOPS file of the secrets, and
+              export them. Without it, a home configuration never shares the
+              SOPS file of its nixos configuration.
+            '';
+          };
+
+          factory = lib.mkOption {
+            type = lib.types.functionTo (lib.types.listOf lib.types.raw);
+            default = { steps, sops }: steps ++ sops;
+            defaultText = lib.literalExpression "{ steps, sops }: steps ++ sops";
+            description = ''
+              Makes the steps of the specification from `steps`, the steps of
+              this configuration, and `sops`, the steps that generate the age
+              key and the SOPS file and export them. `sops` is empty when
+              SOPS is off. The default runs the SOPS steps last.
+
+              A home configuration that shares the SOPS file of its nixos
+              configuration runs inside the factory of the nixos configuration
+              and not its own.
+            '';
+          };
+
           private = lib.mkOption {
             type = lib.types.str;
             default = "sops-private";
@@ -174,181 +187,129 @@
   self.lib.cryl.submodules.flakeOrTest =
     { lib, config, ... }:
     let
-      nixosConfigurations = config.nixosConfigurations;
+      inWorkingDirectory =
+        name: steps:
+        [
+          {
+            step = "working-directory";
+            path = name;
+          }
+        ]
+        ++ steps
+        ++ [
+          {
+            step = "working-directory";
+            path = "..";
+          }
+        ];
 
-      # NOTE: this prefixes sops keys with "<user>-" for users that
-      # share a sops file with nixos configurations
-      # and should be documented properly
-      mergeCrylConfigAttrsetToSpecificationAttrInSeparateWorkingDirectories =
-        crylSpecAttrset: attr: tag:
-        builtins.concatMap (
-          { name, value }:
-          [
-            {
-              ${tag} = "working-directory";
-              arguments.path = name;
-            }
-          ]
-          ++ value.${attr}
-          ++ [
-            {
-              ${tag} = "working-directory";
-              arguments.path = "..";
-            }
-          ]
-        ) (lib.attrsToList crylSpecAttrset);
+      eachInWorkingDirectory =
+        stepsByName: builtins.concatLists (lib.mapAttrsToList inWorkingDirectory stepsByName);
 
-      nixosConfigurationsWithCryl = lib.filterAttrs (
-        _: nixosConfiguration:
-        nixosConfiguration ? cryl && nixosConfiguration.cryl.enable
-      ) nixosConfigurations;
-
-      nixosConfigurationCrylConfig = builtins.mapAttrs (
-        _: nixosConfiguration: nixosConfiguration.cryl
-      ) nixosConfigurationsWithCryl;
-
-      userCrylConfigsPerNixosConfigurationName = builtins.mapAttrs (
-        nixosConfigurationName: nixosConfiguration:
-        builtins.mapAttrs (_: userHomeManagerConfig: userHomeManagerConfig.cryl) (
-          lib.filterAttrs
-            (
-              _: userHomeManagerConfig:
-              userHomeManagerConfig ? cryl && userHomeManagerConfig.cryl.enable
-            )
-            (
-              if nixosConfiguration ? home-manager then
-                nixosConfiguration.home-manager.users
-              else
-                { }
-            )
-        )
-      ) nixosConfigurations;
-
-      nixosConfigurationCrylConfigsWithUsersWithSameSopsPath = builtins.mapAttrs (
-        nixosConfigurationName: nixosConfigurationCrylConfig:
+      sopsListing =
+        secrets:
         let
-          userCrylSpecsInConfigsWithSameSopsPath =
-            builtins.mapAttrs (_: config: config.specification)
-              (
-                lib.filterAttrs (
-                  _: userCrylConfig:
-                  userCrylConfig.sops.path == nixosConfigurationCrylConfig.sops.path
-                ) userCrylConfigsPerNixosConfigurationName.${nixosConfigurationName}
-              );
+          type = builtins.head (builtins.attrNames secrets);
         in
-        {
-          specification = {
-            imports =
-              nixosConfigurationCrylConfig.specification.imports
-              ++ (mergeCrylConfigAttrsetToSpecificationAttrInSeparateWorkingDirectories
-                userCrylSpecsInConfigsWithSameSopsPath
-                "imports"
-                "importer"
-              );
-            generations =
-              nixosConfigurationCrylConfig.specification.generations
-              ++ (mergeCrylConfigAttrsetToSpecificationAttrInSeparateWorkingDirectories
-                userCrylSpecsInConfigsWithSameSopsPath
-                "generations"
-                "generator"
-              );
-            exports =
-              nixosConfigurationCrylConfig.specification.exports
-              ++ (mergeCrylConfigAttrsetToSpecificationAttrInSeparateWorkingDirectories
-                userCrylSpecsInConfigsWithSameSopsPath
-                "exports"
-                "exporter"
-              );
-          };
-          sops = nixosConfigurationCrylConfig.sops;
-        }
-      ) nixosConfigurationCrylConfig;
+        { inherit type; }
+        // lib.optionalAttrs (type == "map" || type == "list") {
+          value = secrets.${type};
+        };
 
-      userCrylConfigsWithUniqueSopsPath = lib.concatMapAttrs (
-        nixosConfigurationName: userCrylConfigs:
-        lib.mapAttrs'
-          (user: userCrylConfig: {
-            name = "${nixosConfigurationName}-${user}";
-            value = userCrylConfig;
-          })
-          (
-            lib.filterAttrs (
-              name: userCrylConfig:
-              !(nixosConfigurationCrylConfig ? ${nixosConfigurationName})
-              || (
-                userCrylConfig.sops.path
-                != nixosConfigurationCrylConfig.${nixosConfigurationName}.sops.path
-              )
-            ) userCrylConfigs
+      sopsSteps =
+        crylConfig:
+        lib.optionals crylConfig.sops.enable [
+          {
+            step = "age-key";
+            private = crylConfig.sops.age.private;
+            public = crylConfig.sops.age.public;
+          }
+          {
+            step = "sops";
+            renew = true;
+            age = crylConfig.sops.age.public;
+            private = crylConfig.sops.private;
+            public = crylConfig.sops.public;
+            secrets = sopsListing crylConfig.sops.secrets;
+          }
+          {
+            step = "copy";
+            direction = "export";
+            path = "$out";
+            listing = {
+              type = "map";
+              value = {
+                ${crylConfig.sops.path} = crylConfig.sops.public;
+              }
+              // lib.optionalAttrs crylConfig.sops.age.export {
+                ${crylConfig.sops.age.path} = crylConfig.sops.age.private;
+              };
+            };
+          }
+        ];
+
+      specificationOf = crylConfig: steps: {
+        steps = crylConfig.sops.factory {
+          inherit steps;
+          sops = sopsSteps crylConfig;
+        };
+      };
+
+      shares =
+        machineCrylConfig: userCrylConfig:
+        machineCrylConfig.sops.enable
+        && userCrylConfig.sops.enable
+        && userCrylConfig.sops.path == machineCrylConfig.sops.path;
+
+      machineCrylConfigs = builtins.mapAttrs (_: machine: machine.cryl) (
+        lib.filterAttrs (_: machine: machine ? cryl && machine.cryl.enable) config.nixosConfigurations
+      );
+
+      userCrylConfigsPerMachine = builtins.mapAttrs (
+        _: machine:
+        builtins.mapAttrs (_: user: user.cryl) (
+          lib.filterAttrs (_: user: user ? cryl && user.cryl.enable) (machine.home-manager.users or { })
+        )
+      ) config.nixosConfigurations;
+
+      sharesWithItsMachine =
+        machineName: userCrylConfig:
+        machineCrylConfigs ? ${machineName} && shares machineCrylConfigs.${machineName} userCrylConfig;
+
+      # NOTE: the users that share the SOPS file of their machine run in a
+      # working directory named after them, so their secrets are prefixed
+      # with "<user>-" in the SOPS file
+      machineSpecifications = builtins.mapAttrs (
+        machineName: machineCrylConfig:
+        let
+          sharingUsers = lib.filterAttrs (
+            _: sharesWithItsMachine machineName
+          ) userCrylConfigsPerMachine.${machineName};
+        in
+        specificationOf machineCrylConfig (
+          machineCrylConfig.steps
+          ++ eachInWorkingDirectory (builtins.mapAttrs (_: user: user.steps) sharingUsers)
+        )
+      ) machineCrylConfigs;
+
+      userSpecifications = lib.concatMapAttrs (
+        machineName: userCrylConfigs:
+        lib.mapAttrs' (
+          userName: userCrylConfig:
+          lib.nameValuePair "${machineName}-${userName}" (
+            specificationOf userCrylConfig userCrylConfig.steps
           )
-      ) userCrylConfigsPerNixosConfigurationName;
+        ) (lib.filterAttrs (_: user: !(sharesWithItsMachine machineName user)) userCrylConfigs)
+      ) userCrylConfigsPerMachine;
 
-      crylSpecs =
-        builtins.mapAttrs
-          (_: crylConfig: {
-            imports = crylConfig.specification.imports;
-            generations = crylConfig.specification.generations ++ [
-              {
-                generator = "age-key";
-                arguments = {
-                  private = crylConfig.sops.age.private;
-                  public = crylConfig.sops.age.public;
-                };
-              }
-              {
-                generator = "sops";
-                arguments = {
-                  renew = true;
-                  age = crylConfig.sops.age.public;
-                  private = crylConfig.sops.private;
-                  public = crylConfig.sops.public;
-                  secrets =
-                    let
-                      type = builtins.head (builtins.attrNames crylConfig.sops.secrets);
-                    in
-                    {
-                      inherit type;
-                    }
-                    // (
-                      if type == "map" || type == "list" then
-                        { value = crylConfig.sops.secrets.${type}; }
-                      else
-                        { }
-                    );
-                };
-              }
-            ];
-            exports = crylConfig.specification.exports ++ [
-              {
-                exporter = "copy";
-                arguments = {
-                  listing = {
-                    type = "map";
-                    value = {
-                      ${crylConfig.sops.path} = crylConfig.sops.public;
-                    }
-                    // lib.optionalAttrs crylConfig.sops.age.export {
-                      ${crylConfig.sops.age.path} = crylConfig.sops.age.private;
-                    };
-                  };
-                  to = "$out";
-                };
-              }
-            ];
-          })
-          (
-            nixosConfigurationCrylConfigsWithUsersWithSameSopsPath
-            // userCrylConfigsWithUniqueSopsPath
-          );
+      crylSpecifications = machineSpecifications // userSpecifications;
     in
     {
       options = {
         enable = lib.mkEnableOption "cryl";
 
         specifications = lib.mkOption {
-          type = lib.types.attrsOf (
-            lib.types.submodule selfLib.cryl.submodules.specification
-          );
+          type = lib.types.attrsOf (lib.types.submodule selfLib.cryl.submodules.specification);
           default = { };
           description = "Cryl specification attrset";
         };
@@ -386,30 +347,18 @@
         shellInvocationForPath = lib.mkIf config.enable (
           let
             extraArgs = lib.escapeShellArgs config.extraArgs;
-            sandboxArgs =
-              if config.sandboxed then "--binds $out --env out" else "--nosandbox";
+            sandboxArgs = if config.sandboxed then "--binds $out --env out" else "--nosandbox";
           in
           "cryl path --envsubst ${sandboxArgs} ${extraArgs}"
         );
 
         specifications = lib.mkIf config.enable (
           lib.mkMerge [
-            crylSpecs
+            crylSpecifications
             {
-              default = {
-                imports =
-                  mergeCrylConfigAttrsetToSpecificationAttrInSeparateWorkingDirectories crylSpecs
-                    "imports"
-                    "importer";
-                generations =
-                  mergeCrylConfigAttrsetToSpecificationAttrInSeparateWorkingDirectories crylSpecs
-                    "generations"
-                    "generator";
-                exports =
-                  mergeCrylConfigAttrsetToSpecificationAttrInSeparateWorkingDirectories crylSpecs
-                    "exports"
-                    "exporter";
-              };
+              default.steps = eachInWorkingDirectory (
+                builtins.mapAttrs (_: specification: specification.steps) crylSpecifications
+              );
             }
           ]
         );

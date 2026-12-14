@@ -33,17 +33,13 @@
 
               cryl.enable = true;
 
-              cryl.specification = {
-                generations = [
-                  {
-                    generator = "text";
-                    arguments = {
-                      inherit name;
-                      text = makeText machine;
-                    };
-                  }
-                ];
-              };
+              cryl.steps = [
+                {
+                  step = "text";
+                  inherit name;
+                  text = makeText machine;
+                }
+              ];
             };
           }) machines
         );

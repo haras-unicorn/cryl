@@ -6,17 +6,13 @@
 }:
 
 let
-  specification = {
-    generations = [
-      {
-        generator = "text";
-        arguments = {
-          text = "Hello from cryl!";
-          name = "secret";
-        };
-      }
-    ];
-  };
+  steps = [
+    {
+      step = "text";
+      text = "Hello from cryl!";
+      name = "secret";
+    }
+  ];
 
   makeMachine =
     {
@@ -38,14 +34,22 @@ let
       ++ modules;
     };
 
-  withSecrets = secrets: {
+  withSteps = {
     cryl.enable = true;
-    cryl.specification = specification;
+    cryl.steps = steps;
+  };
+
+  withSecrets = secrets: {
+    imports = [ withSteps ];
     cryl.sops.secrets = secrets;
   };
 
   withUser =
-    { config, crylEnabledInOs }:
+    {
+      config,
+      crylEnabledInOs,
+      sopsEnabledForUser,
+    }:
     {
       users.groups.alice = { };
       users.users.alice = {
@@ -58,10 +62,12 @@ let
 
         home.stateVersion = "26.11";
         cryl.enable = true;
-        cryl.specification = specification;
+        cryl.steps = steps;
+        cryl.sops.enable = sopsEnabledForUser;
       };
 
       cryl.enable = crylEnabledInOs;
+      cryl.steps = steps;
     };
 
   downstream = inputs.haraspkgs.lib.makeFlake {
@@ -92,6 +98,24 @@ let
             modules = [ (withSecrets { list = [ "relative/secret" ]; }) ];
           };
 
+          flake.nixosConfigurations.plain = makeMachine {
+            inherit config;
+            hostName = "plain";
+            modules = [
+              withSteps
+              { cryl.sops.enable = false; }
+            ];
+          };
+
+          flake.nixosConfigurations.ordered = makeMachine {
+            inherit config;
+            hostName = "ordered";
+            modules = [
+              withSteps
+              { cryl.sops.factory = { steps, sops }: sops ++ steps; }
+            ];
+          };
+
           flake.nixosConfigurations.inherited = makeMachine {
             inherit config;
             hostName = "inherited";
@@ -99,6 +123,19 @@ let
               (withUser {
                 inherit config;
                 crylEnabledInOs = true;
+                sopsEnabledForUser = true;
+              })
+            ];
+          };
+
+          flake.nixosConfigurations.unshared = makeMachine {
+            inherit config;
+            hostName = "unshared";
+            modules = [
+              (withUser {
+                inherit config;
+                crylEnabledInOs = true;
+                sopsEnabledForUser = false;
               })
             ];
           };
@@ -110,6 +147,7 @@ let
               (withUser {
                 inherit config;
                 crylEnabledInOs = false;
+                sopsEnabledForUser = true;
               })
             ];
           };
@@ -119,8 +157,11 @@ let
   };
 
   homeCrylConfig =
-    machine:
-    downstream.nixosConfigurations.${machine}.config.home-manager.users.alice.cryl;
+    machine: downstream.nixosConfigurations.${machine}.config.home-manager.users.alice.cryl;
+
+  stepNames =
+    specification:
+    builtins.map (step: step.step) downstream.cryl.specifications.${specification}.steps;
 in
 {
   self.unitTests.flake-module = {
@@ -141,8 +182,66 @@ in
         "inherited"
         "listed"
         "mapped"
+        "ordered"
+        "plain"
         "separate-alice"
+        "unshared"
+        "unshared-alice"
       ];
+    };
+
+    test-sops-steps-run-last = {
+      expr = stepNames "mapped";
+      expected = [
+        "text"
+        "age-key"
+        "sops"
+        "copy"
+      ];
+    };
+
+    test-sops-off-has-no-sops-steps = {
+      expr = stepNames "plain";
+      expected = [ "text" ];
+    };
+
+    test-factory-orders-steps = {
+      expr = stepNames "ordered";
+      expected = [
+        "age-key"
+        "sops"
+        "copy"
+        "text"
+      ];
+    };
+
+    test-sharing-user-runs-in-machine-specification = {
+      expr = stepNames "inherited";
+      expected = [
+        "text"
+        "working-directory"
+        "text"
+        "working-directory"
+        "age-key"
+        "sops"
+        "copy"
+      ];
+    };
+
+    test-user-without-sops-has-own-specification = {
+      expr = {
+        machine = stepNames "unshared";
+        user = stepNames "unshared-alice";
+      };
+      expected = {
+        machine = [
+          "text"
+          "age-key"
+          "sops"
+          "copy"
+        ];
+        user = [ "text" ];
+      };
     };
 
     test-home-inherits-sops-path-from-enabled-nixos = {
@@ -182,16 +281,18 @@ in
 
         test-package-per-specification = {
           expr = builtins.attrNames (
-            lib.filterAttrs (
-              name: _: lib.hasPrefix "cryl-" name
-            ) downstream.packages.${system}
+            lib.filterAttrs (name: _: lib.hasPrefix "cryl-" name) downstream.packages.${system}
           );
           expected = [
             "cryl-default"
             "cryl-inherited"
             "cryl-listed"
             "cryl-mapped"
+            "cryl-ordered"
+            "cryl-plain"
             "cryl-separate-alice"
+            "cryl-unshared"
+            "cryl-unshared-alice"
           ];
         };
       };

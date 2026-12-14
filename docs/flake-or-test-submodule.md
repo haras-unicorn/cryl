@@ -48,33 +48,10 @@ _Default:_
 { }
 ```
 
-## specifications\.\<name>\.exports
+## specifications\.\<name>\.steps
 
-Cryl exports specification value\.
-
-_Type:_ list of raw value
-
-_Default:_
-
-```nix
-[ ]
-```
-
-## specifications\.\<name>\.generations
-
-Cryl generations specification value\.
-
-_Type:_ list of raw value
-
-_Default:_
-
-```nix
-[ ]
-```
-
-## specifications\.\<name>\.imports
-
-Cryl imports specification value\.
+Steps of the specification, run in order\. Each step is an attrset with the name
+of the step in `step` and its arguments next to it\.
 
 _Type:_ list of raw value
 
