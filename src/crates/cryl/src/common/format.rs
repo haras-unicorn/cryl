@@ -15,9 +15,13 @@ use std::{fmt::Display, path::Path, str::FromStr};
   schemars::JsonSchema,
   clap::ValueEnum,
 )]
+#[serde(rename_all = "lowercase")]
 pub enum Format {
+  /// JSON
   Json,
+  /// YAML
   Yaml,
+  /// TOML
   Toml,
 }
 

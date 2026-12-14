@@ -1,287 +1,177 @@
-//! Basic E2E tests for cryl
-//!
-//! These tests run the cryl binary with simple specifications
-//! to verify the full import -> generate -> export pipeline works.
+//! End-to-end tests of running specifications and single steps
 
-use assert_cmd::Command;
-use std::fs;
-use tempfile::TempDir;
+mod common;
 
-/// Test a simple generation-only spec (no imports/exports)
+use common::{Workspace, spec_json};
+use serde_json::json;
+
+/// Steps run in the order the specification lists them, and a
+/// `working-directory` step moves the steps after it
 #[test]
-fn test_simple_id_generation() {
-  let temp_dir = TempDir::new().unwrap();
-  let spec_path = temp_dir.path().join("spec.toml");
-  let work_dir = temp_dir.path().join("work");
-  fs::create_dir(&work_dir).unwrap();
+fn test_steps_run_in_order() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  common::write(&workspace.outside("inbox/imported.txt"), "imported data")?;
+  let spec = workspace.spec(json!([
+    {
+      "step": "copy",
+      "direction": "import",
+      "path": workspace.outside("inbox"),
+      "listing": { "type": "flat" }
+    },
+    { "step": "text", "name": "generated.txt", "text": "generated data" },
+    { "step": "json", "name": "config.json", "value": { "name": "test" } },
+    { "step": "working-directory", "path": "nested" },
+    { "step": "id", "name": "my-id", "length": 12 },
+    { "step": "working-directory", "path": ".." },
+    {
+      "step": "copy",
+      "direction": "export",
+      "path": workspace.outside("outbox"),
+      "listing": {
+        "type": "map",
+        "value": { "exported.txt": "generated.txt", "id": "nested/my-id" }
+      }
+    }
+  ]))?;
 
-  // Simple spec: just generate an ID
-  // NOTE: TOML requires exports to be defined before generations table
-  let spec_content = r#"
-imports = []
-exports = []
+  workspace.run(&spec).assert().success();
 
-[[generations]]
-generator = "id"
-arguments.name = "my-id"
-arguments.length = 16
-"#;
-
-  fs::write(&spec_path, spec_content).unwrap();
-
-  let mut cmd = Command::cargo_bin("cryl").unwrap();
-  cmd
-    .arg("path")
-    .arg(&spec_path)
-    .arg("--nosandbox")
-    .arg("--stay")
-    .arg("--keep")
-    .current_dir(&work_dir);
-
-  cmd.assert().success();
-
-  // Verify the ID file was created
-  let id_path = work_dir.join("my-id");
-  assert!(id_path.exists(), "ID file should be created");
-
-  let id_content = fs::read_to_string(&id_path).unwrap();
-  assert_eq!(id_content.len(), 16, "ID should be 16 characters");
-  assert!(
-    id_content.chars().all(|c| c.is_ascii_alphanumeric()),
-    "ID should be alphanumeric"
-  );
+  assert_eq!(workspace.read("imported.txt")?, "imported data");
+  assert_eq!(workspace.read("generated.txt")?, "generated data");
+  let config: serde_json::Value =
+    serde_json::from_str(&workspace.read("config.json")?)?;
+  assert_eq!(config, json!({ "name": "test" }));
+  let id = workspace.read("nested/my-id")?;
+  assert_eq!(id.len(), 12);
+  let outbox = |name| std::fs::read_to_string(workspace.outside(name));
+  assert_eq!(outbox("outbox/exported.txt")?, "generated data");
+  assert_eq!(outbox("outbox/id")?, id);
+  Ok(())
 }
 
-/// Test text generation
+/// TOML and YAML specifications read the same as JSON
 #[test]
-fn test_text_generation() {
-  let temp_dir = TempDir::new().unwrap();
-  let spec_path = temp_dir.path().join("spec.toml");
-  let work_dir = temp_dir.path().join("work");
-  fs::create_dir(&work_dir).unwrap();
-
-  // NOTE: TOML requires exports to be defined before generations table
-  let spec_content = r#"
-imports = []
-exports = []
-
-[[generations]]
-generator = "text"
-arguments.name = "hello.txt"
-arguments.text = "Hello, World!"
-"#;
-
-  fs::write(&spec_path, spec_content).unwrap();
-
-  let mut cmd = Command::cargo_bin("cryl").unwrap();
-  cmd
-    .arg("path")
-    .arg(&spec_path)
-    .arg("--nosandbox")
-    .arg("--stay")
-    .arg("--keep")
-    .current_dir(&work_dir);
-
-  cmd.assert().success();
-
-  let text_path = work_dir.join("hello.txt");
-  assert!(text_path.exists(), "Text file should be created");
-
-  let content = fs::read_to_string(&text_path).unwrap();
-  assert_eq!(content, "Hello, World!");
-}
-
-/// Test JSON data generation
-#[test]
-fn test_json_generation() {
-  let temp_dir = TempDir::new().unwrap();
-  let spec_path = temp_dir.path().join("spec.toml");
-  let work_dir = temp_dir.path().join("work");
-  fs::create_dir(&work_dir).unwrap();
-
-  // NOTE: TOML requires exports to be defined before generations table
-  let spec_content = r#"
-imports = []
-exports = []
-
-[[generations]]
-generator = "json"
-arguments.name = "config.json"
-arguments.value = { name = "test", version = "1.0" }
-"#;
-
-  fs::write(&spec_path, spec_content).unwrap();
-
-  let mut cmd = Command::cargo_bin("cryl").unwrap();
-  cmd
-    .arg("path")
-    .arg(&spec_path)
-    .arg("--nosandbox")
-    .arg("--stay")
-    .arg("--keep")
-    .current_dir(&work_dir);
-
-  cmd.assert().success();
-
-  let json_path = work_dir.join("config.json");
-  assert!(json_path.exists(), "JSON file should be created");
-
-  let content = fs::read_to_string(&json_path).unwrap();
-  let parsed: serde_json::Value = serde_json::from_str(&content).unwrap();
-  assert_eq!(parsed["name"], "test");
-  assert_eq!(parsed["version"], "1.0");
-}
-
-/// Test copy generation
-#[test]
-fn test_copy_generation() {
-  let temp_dir = TempDir::new().unwrap();
-  let spec_path = temp_dir.path().join("spec.toml");
-  let work_dir = temp_dir.path().join("work");
-  fs::create_dir(&work_dir).unwrap();
-
-  // Create a source file to copy
-  let source_path = work_dir.join("source.txt");
-  fs::write(&source_path, "source content").unwrap();
-
-  // NOTE: TOML requires exports to be defined before generations table
-  let spec_content = r#"
-imports = []
-exports = []
-
-[[generations]]
-generator = "copy"
-arguments.from = "source.txt"
-arguments.to = "destination.txt"
-"#;
-
-  fs::write(&spec_path, spec_content).unwrap();
-
-  let mut cmd = Command::cargo_bin("cryl").unwrap();
-  cmd
-    .arg("path")
-    .arg(&spec_path)
-    .arg("--nosandbox")
-    .arg("--stay")
-    .arg("--keep")
-    .current_dir(&work_dir);
-
-  cmd.assert().success();
-
-  let dest_path = work_dir.join("destination.txt");
-  assert!(dest_path.exists(), "Destination file should be created");
-
-  let content = fs::read_to_string(&dest_path).unwrap();
-  assert_eq!(content, "source content");
-}
-
-/// Test full pipeline with copy import and export
-#[test]
-fn test_full_pipeline_with_copy() {
-  let temp_dir = TempDir::new().unwrap();
-  let spec_path = temp_dir.path().join("spec.toml");
-  let work_dir = temp_dir.path().join("work");
-  let import_source = temp_dir.path().join("import.txt");
-  let export_dest = temp_dir.path().join("export.txt");
-
-  fs::create_dir(&work_dir).unwrap();
-  fs::write(&import_source, "imported data").unwrap();
-
-  // Full spec: import -> generate -> export
-  // NOTE: TOML requires exports to be defined before generations table
-  let spec_content = format!(
+fn test_toml_and_yaml_specifications() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let toml = workspace.spec_text(
+    "spec.toml",
     r#"
-[[imports]]
-importer = "copy"
-arguments.from = "{}"
-arguments.listing.type = "map"
-arguments.listing.value."imported.txt" = "import.txt"
-
-exports = []
-
-[[generations]]
-generator = "text"
-arguments.name = "generated.txt"
-arguments.text = "generated data"
-
-[[exports]]
-exporter = "copy"
-arguments.listing.type = "map"
-arguments.listing.value."export.txt" = "generated.txt"
-arguments.to = "{}"
+[[steps]]
+step = "text"
+name = "from-toml.txt"
+text = "toml"
 "#,
-    temp_dir.path().display(),
-    temp_dir.path().display()
-  );
+  )?;
+  let yaml = workspace.spec_text(
+    "spec.yaml",
+    r#"
+steps:
+  - step: text
+    name: from-yaml.txt
+    text: yaml
+"#,
+  )?;
 
-  fs::write(&spec_path, spec_content).unwrap();
+  workspace.run(&toml).assert().success();
+  workspace.run(&yaml).assert().success();
 
-  let mut cmd = Command::cargo_bin("cryl").unwrap();
-  cmd
-    .arg("path")
-    .arg(&spec_path)
-    .arg("--nosandbox")
-    .arg("--stay")
-    .arg("--keep")
-    .current_dir(&work_dir);
-
-  cmd.assert().success();
-
-  // Verify import worked
-  let imported_path = work_dir.join("imported.txt");
-  assert!(imported_path.exists(), "Imported file should exist");
-  assert_eq!(fs::read_to_string(&imported_path).unwrap(), "imported data");
-
-  // Verify generation worked
-  let generated_path = work_dir.join("generated.txt");
-  assert!(generated_path.exists(), "Generated file should exist");
-  assert_eq!(
-    fs::read_to_string(&generated_path).unwrap(),
-    "generated data"
-  );
-
-  // Verify export worked
-  assert!(export_dest.exists(), "Export destination should exist");
-  assert_eq!(fs::read_to_string(&export_dest).unwrap(), "generated data");
+  assert_eq!(workspace.read("from-toml.txt")?, "toml");
+  assert_eq!(workspace.read("from-yaml.txt")?, "yaml");
+  Ok(())
 }
 
-/// Test text with envsubst generation
+/// A specification can come from stdin
 #[test]
-fn test_text_envsubst_generation() {
-  let temp_dir = TempDir::new().unwrap();
-  let spec_path = temp_dir.path().join("spec.toml");
-  let work_dir = temp_dir.path().join("work");
-  fs::create_dir(&work_dir).unwrap();
+fn test_specification_from_stdin() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let spec = spec_json(json!([
+    { "step": "text", "name": "hello.txt", "text": "Hello!" }
+  ]));
 
-  // NOTE: TOML requires exports to be defined before generations table
-  let spec_content = r#"
-imports = []
-exports = []
+  workspace
+    .cryl()
+    .args(["stdin", "json", "--nosandbox"])
+    .write_stdin(spec.to_string())
+    .assert()
+    .success();
 
-[[generations]]
-generator = "text"
-arguments.name = "hello.txt"
-arguments.text = "Hello, ${WORLD}!"
-"#;
+  assert_eq!(workspace.read("hello.txt")?, "Hello!");
+  Ok(())
+}
 
-  fs::write(&spec_path, spec_content).unwrap();
+/// `--envsubst` replaces `${NAME}` with environment variables
+#[test]
+fn test_envsubst() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let spec = workspace.spec(json!([
+    { "step": "text", "name": "hello.txt", "text": "Hello, ${WORLD}!" }
+  ]))?;
 
-  let mut cmd = Command::cargo_bin("cryl").unwrap();
-  cmd
-    .arg("path")
-    .arg(&spec_path)
-    .arg("--nosandbox")
-    .arg("--stay")
-    .arg("--keep")
+  workspace
+    .run(&spec)
     .arg("--envsubst")
     .env("WORLD", "World")
-    .current_dir(&work_dir);
+    .assert()
+    .success();
 
-  cmd.assert().success();
+  assert_eq!(workspace.read("hello.txt")?, "Hello, World!");
+  Ok(())
+}
 
-  let text_path = work_dir.join("hello.txt");
-  assert!(text_path.exists(), "Text file should be created");
+/// A specification with a step that does not exist is refused before any
+/// step runs
+#[test]
+fn test_unknown_step() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let spec = workspace.spec(json!([
+    { "step": "text", "name": "hello.txt", "text": "Hello!" },
+    { "step": "nebula", "name": "x" }
+  ]))?;
 
-  let content = fs::read_to_string(&text_path).unwrap();
-  assert_eq!(content, "Hello, World!");
+  workspace.run(&spec).assert().failure();
+
+  assert!(!workspace.work("hello.txt").exists());
+  Ok(())
+}
+
+/// `cryl step` runs one step with its arguments on the command line
+#[test]
+fn test_step_command() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+
+  workspace
+    .cryl()
+    .args(["step", "text", "hello.txt", "Hello!"])
+    .assert()
+    .success();
+  workspace
+    .cryl()
+    .args(["step", "id", "my-id", "--length", "20"])
+    .assert()
+    .success();
+
+  assert_eq!(workspace.read("hello.txt")?, "Hello!");
+  assert_eq!(workspace.read("my-id")?.len(), 20);
+  Ok(())
+}
+
+/// `cryl step` reads a listing from stdin
+#[test]
+fn test_step_command_listing_from_stdin() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  common::write(&workspace.outside("inbox/file.txt"), "content")?;
+
+  workspace
+    .cryl()
+    .arg("step")
+    .arg("copy")
+    .arg("import")
+    .arg(workspace.outside("inbox"))
+    .args(["yaml", "-"])
+    .write_stdin("type: map\nvalue:\n  renamed.txt: file.txt\n")
+    .assert()
+    .success();
+
+  assert_eq!(workspace.read("renamed.txt")?, "content");
+  Ok(())
 }

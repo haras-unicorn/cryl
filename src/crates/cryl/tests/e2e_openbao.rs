@@ -1,14 +1,15 @@
 //! OpenBao E2E tests for cryl
 //!
-//! These tests run the cryl binary with OpenBao-based specifications
+//! These tests run the cryl binary with the openbao step
 //! using testcontainers to spin up a real OpenBao instance.
 
-use assert_cmd::Command;
+mod common;
+
+use common::Workspace;
+use serde_json::json;
 use serial_test::serial;
-use std::fs;
 use std::process::Command as StdCommand;
 use std::time::{Duration, Instant};
-use tempfile::TempDir;
 use testcontainers::{
   ContainerAsync, GenericImage, ImageExt, core::IntoContainerPort,
   runners::AsyncRunner,
@@ -98,334 +99,112 @@ async fn openbao_container(
   Ok(container)
 }
 
-/// Test OpenBao export (all files in directory)
+fn openbao(
+  direction: &str,
+  path: &str,
+  listing: serde_json::Value,
+) -> serde_json::Value {
+  json!({
+    "step": "openbao",
+    "direction": direction,
+    "path": path,
+    "listing": listing
+  })
+}
+
+fn bao_get(path: &str) -> anyhow::Result<Option<serde_json::Value>> {
+  let output = StdCommand::new("bao")
+    .args(["kv", "get", "-format=json", path])
+    .output()?;
+  if !output.status.success() {
+    return Ok(None);
+  }
+  let json: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+  Ok(Some(json["data"]["data"].clone()))
+}
+
+/// Export the files of the working directory to OpenBao
 #[tokio::test]
 #[serial]
-async fn test_openbao_export() {
-  let _container: ContainerAsync<GenericImage> =
-    openbao_container("cryl-openbao-export-e2e").await.unwrap();
+async fn test_openbao_export() -> anyhow::Result<()> {
+  let _container = openbao_container("cryl-openbao-export-e2e").await?;
+  let workspace = Workspace::new()?;
+  let spec = workspace.spec(json!([
+    { "step": "text", "name": "config.json", "text": "{\"port\": 8080}" },
+    { "step": "text", "name": "secret.key", "text": "my-secret-key-123" },
+    openbao("export", "kv/exported-app", json!({ "type": "flat" }))
+  ]))?;
 
-  let temp_dir = TempDir::new().unwrap();
-  let spec_path = temp_dir.path().join("spec.toml");
-  let work_dir = temp_dir.path().join("work");
+  workspace.run(&spec).assert().success();
 
-  fs::create_dir(&work_dir).unwrap();
-
-  // Spec that generates secrets and exports to OpenBao
-  let spec_content = r#"
-imports = []
-
-[[exports]]
-exporter = "openbao"
-arguments.path = "kv/exported-app"
-arguments.listing.type = "flat"
-
-[[generations]]
-generator = "text"
-arguments.name = "config.json"
-arguments.text = '{"port": 8080, "debug": false}'
-
-[[generations]]
-generator = "text"
-arguments.name = "secret.key"
-arguments.text = "my-secret-key-123"
-"#;
-
-  fs::write(&spec_path, spec_content).unwrap();
-
-  let mut cmd = Command::cargo_bin("cryl").unwrap();
-  cmd
-    .arg("path")
-    .arg(&spec_path)
-    .arg("--nosandbox")
-    .arg("--stay")
-    .arg("--keep")
-    .current_dir(&work_dir);
-
-  cmd.assert().success();
-
-  // Verify files were created locally
-  assert!(work_dir.join("config.json").exists());
-  assert!(work_dir.join("secret.key").exists());
-
-  // Verify they were exported to OpenBao
-  let output = StdCommand::new("bao")
-    .args(["kv", "get", "-format=json", "kv/exported-app"])
-    .output()
-    .expect("Failed to get OpenBao data");
-
-  assert!(output.status.success(), "bao kv get should succeed");
-
-  let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
   assert_eq!(
-    json["data"]["data"]["config.json"],
-    "{\"port\": 8080, \"debug\": false}"
+    bao_get("kv/exported-app")?,
+    Some(json!({
+      "config.json": "{\"port\": 8080}",
+      "secret.key": "my-secret-key-123"
+    }))
   );
-  assert_eq!(json["data"]["data"]["secret.key"], "my-secret-key-123");
+  Ok(())
 }
 
-/// Test OpenBao exporter for single file
+/// What one run exports, another run imports, nested files included
 #[tokio::test]
 #[serial]
-async fn test_openbao_file_export() {
-  let _container: ContainerAsync<GenericImage> =
-    openbao_container("cryl-openbao-file-export-e2e")
-      .await
-      .unwrap();
+async fn test_openbao_round_trip() -> anyhow::Result<()> {
+  let _container = openbao_container("cryl-openbao-round-trip-e2e").await?;
+  let exporting = Workspace::new()?;
+  let export = exporting.spec(json!([
+    { "step": "text", "name": "top.txt", "text": "top" },
+    { "step": "text", "name": "nested/deep/file.txt", "text": "deep" },
+    openbao("export", "kv/round-trip", json!({ "type": "deep" }))
+  ]))?;
+  exporting.run(&export).assert().success();
 
-  let temp_dir = TempDir::new().unwrap();
-  let spec_path = temp_dir.path().join("spec.toml");
-  let work_dir = temp_dir.path().join("work");
+  let importing = Workspace::new()?;
+  let import = importing.spec(json!([openbao(
+    "import",
+    "kv/round-trip",
+    json!({ "type": "list", "value": ["top.txt", "nested/deep/file.txt"] })
+  )]))?;
+  importing.run(&import).assert().success();
 
-  fs::create_dir(&work_dir).unwrap();
-
-  // Spec that generates a secret and exports single file to OpenBao
-  let spec_content = r#"
-imports = []
-
-[[exports]]
-exporter = "openbao"
-arguments.path = "kv/single-secret"
-arguments.listing.type = "map"
-arguments.listing.value."master.key" = "master.key"
-
-[[generations]]
-generator = "text"
-arguments.name = "master.key"
-arguments.text = "master-secret-value-xyz789"
-"#;
-
-  fs::write(&spec_path, spec_content).unwrap();
-
-  let mut cmd = Command::cargo_bin("cryl").unwrap();
-  cmd
-    .arg("path")
-    .arg(&spec_path)
-    .arg("--nosandbox")
-    .arg("--stay")
-    .arg("--keep")
-    .current_dir(&work_dir);
-
-  cmd.assert().success();
-
-  // Verify the file was created locally
-  assert!(work_dir.join("master.key").exists());
-
-  // Verify it was exported to OpenBao
-  let output = StdCommand::new("bao")
-    .args(["kv", "get", "-format=json", "kv/single-secret"])
-    .output()
-    .expect("Failed to get OpenBao data");
-
-  assert!(output.status.success(), "bao kv get should succeed");
-
-  let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-  assert_eq!(
-    json["data"]["data"]["master.key"],
-    "master-secret-value-xyz789"
-  );
+  assert_eq!(importing.read("top.txt")?, "top");
+  assert_eq!(importing.read("nested/deep/file.txt")?, "deep");
+  Ok(())
 }
 
-/// Test OpenBao export with multiple generations
+/// A dry run does not export to OpenBao
 #[tokio::test]
 #[serial]
-async fn test_openbao_export_multiple_files() {
-  let _container: ContainerAsync<GenericImage> =
-    openbao_container("cryl-openbao-multi-e2e").await.unwrap();
+async fn test_openbao_dry_run() -> anyhow::Result<()> {
+  let _container = openbao_container("cryl-openbao-dry-run-e2e").await?;
+  let workspace = Workspace::new()?;
+  let spec = workspace.spec(json!([
+    { "step": "text", "name": "secret.txt", "text": "not exported" },
+    openbao("export", "kv/dry-run-app", json!({ "type": "flat" }))
+  ]))?;
 
-  let temp_dir = TempDir::new().unwrap();
-  let spec_path = temp_dir.path().join("spec.toml");
-  let work_dir = temp_dir.path().join("work");
+  workspace.run(&spec).arg("--dry-run").assert().success();
 
-  fs::create_dir(&work_dir).unwrap();
-
-  // Spec that generates multiple files and exports all to OpenBao
-  let spec_content = r##"
-imports = []
-
-[[exports]]
-exporter = "openbao"
-arguments.path = "kv/multi-export"
-arguments.listing.type = "flat"
-
-[[generations]]
-generator = "id"
-arguments.name = "api-key"
-arguments.length = 32
-
-[[generations]]
-generator = "text"
-arguments.name = "README.md"
-arguments.text = '''# API Configuration
-Use the api-key file for authentication.'''
-
-[[generations]]
-generator = "json"
-arguments.name = "settings.json"
-arguments.value = { timeout = 30, retries = 3 }
-"##;
-
-  fs::write(&spec_path, spec_content).unwrap();
-
-  let mut cmd = Command::cargo_bin("cryl").unwrap();
-  cmd
-    .arg("path")
-    .arg(&spec_path)
-    .arg("--nosandbox")
-    .arg("--stay")
-    .arg("--keep")
-    .current_dir(&work_dir);
-
-  cmd.assert().success();
-
-  // Verify all files were created locally
-  assert!(work_dir.join("api-key").exists());
-  assert!(work_dir.join("README.md").exists());
-  assert!(work_dir.join("settings.json").exists());
-
-  // Verify they were exported to OpenBao
-  let output = StdCommand::new("bao")
-    .args(["kv", "get", "-format=json", "kv/multi-export"])
-    .output()
-    .expect("Failed to get OpenBao data");
-
-  assert!(output.status.success(), "bao kv get should succeed");
-
-  let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-
-  // Check api-key is 32 alphanumeric chars
-  let api_key = json["data"]["data"]["api-key"].as_str().unwrap();
-  assert_eq!(api_key.len(), 32);
-  assert!(api_key.chars().all(|c| c.is_ascii_alphanumeric()));
-
-  // Check README
-  assert_eq!(
-    json["data"]["data"]["README.md"],
-    "# API Configuration\nUse the api-key file for authentication."
-  );
-
-  // Check JSON settings
-  let settings = json["data"]["data"]["settings.json"].as_str().unwrap();
-  assert!(settings.contains("timeout"));
-  assert!(settings.contains("30"));
+  assert_eq!(workspace.read("secret.txt")?, "not exported");
+  assert_eq!(bao_get("kv/dry-run-app")?, None);
+  Ok(())
 }
 
-/// Test OpenBao export with dry-run (should not export)
+/// Importing a path that does not exist fails, unless failing is allowed
 #[tokio::test]
 #[serial]
-async fn test_openbao_export_dry_run() {
-  let _container: ContainerAsync<GenericImage> =
-    openbao_container("cryl-openbao-dry-run-e2e").await.unwrap();
+async fn test_openbao_import_missing() -> anyhow::Result<()> {
+  let _container = openbao_container("cryl-openbao-missing-e2e").await?;
+  let workspace = Workspace::new()?;
+  let listing = json!({ "type": "map", "value": {} });
+  let mut step = openbao("import", "kv/missing", listing);
 
-  let temp_dir = TempDir::new().unwrap();
-  let spec_path = temp_dir.path().join("spec.toml");
-  let work_dir = temp_dir.path().join("work");
+  let failing = workspace.spec(json!([step.clone()]))?;
+  workspace.run(&failing).assert().failure();
 
-  fs::create_dir(&work_dir).unwrap();
-
-  let spec_content = r#"
-imports = []
-
-[[exports]]
-exporter = "openbao"
-arguments.path = "kv/dry-run-app"
-arguments.listing.type = "flat"
-
-[[generations]]
-generator = "text"
-arguments.name = "secret.txt"
-arguments.text = "should-not-be-exported"
-"#;
-
-  fs::write(&spec_path, spec_content).unwrap();
-
-  let mut cmd = Command::cargo_bin("cryl").unwrap();
-  cmd
-    .arg("path")
-    .arg(&spec_path)
-    .arg("--nosandbox")
-    .arg("--stay")
-    .arg("--keep")
-    .arg("--dry-run")
-    .current_dir(&work_dir);
-
-  cmd.assert().success();
-
-  // File should be created locally
-  assert!(work_dir.join("secret.txt").exists());
-
-  // But should NOT be exported to OpenBao
-  let output = StdCommand::new("bao")
-    .args(["kv", "get", "-format=json", "kv/dry-run-app"])
-    .output()
-    .expect("Failed to get OpenBao data");
-
-  // This should fail because the path doesn't exist
-  assert!(
-    !output.status.success(),
-    "OpenBao path should not exist in dry-run"
-  );
-}
-
-/// Test OpenBao export with JSON data
-#[tokio::test]
-#[serial]
-async fn test_openbao_file_export_json() {
-  let _container: ContainerAsync<GenericImage> =
-    openbao_container("cryl-openbao-json-e2e").await.unwrap();
-
-  let temp_dir = TempDir::new().unwrap();
-  let spec_path = temp_dir.path().join("spec.toml");
-  let work_dir = temp_dir.path().join("work");
-
-  fs::create_dir(&work_dir).unwrap();
-
-  let spec_content = r#"
-imports = []
-
-[[exports]]
-exporter = "openbao"
-arguments.path = "kv/json-export"
-arguments.listing.type = "map"
-arguments.listing.value."data.json" = "data.json"
-
-[[generations]]
-generator = "json"
-arguments.name = "data.json"
-arguments.value = { database = { host = "localhost", port = 5432 }, cache = { enabled = true } }
-"#;
-
-  fs::write(&spec_path, spec_content).unwrap();
-
-  let mut cmd = Command::cargo_bin("cryl").unwrap();
-  cmd
-    .arg("path")
-    .arg(&spec_path)
-    .arg("--nosandbox")
-    .arg("--stay")
-    .arg("--keep")
-    .current_dir(&work_dir);
-
-  cmd.assert().success();
-
-  // Verify the JSON file was created locally
-  assert!(work_dir.join("data.json").exists());
-
-  // Verify it was exported to OpenBao
-  let output = StdCommand::new("bao")
-    .args(["kv", "get", "-format=json", "kv/json-export"])
-    .output()
-    .expect("Failed to get OpenBao data");
-
-  assert!(output.status.success(), "bao kv get should succeed");
-
-  let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-  let data = json["data"]["data"]["data.json"].as_str().unwrap();
-
-  // Verify the JSON structure is preserved
-  assert!(data.contains("database"));
-  assert!(data.contains("localhost"));
-  assert!(data.contains("5432"));
-  assert!(data.contains("cache"));
-  assert!(data.contains("enabled"));
+  step["allow_fail"] = json!(true);
+  let allowed = workspace.spec(json!([step]))?;
+  workspace.run(&allowed).assert().success();
+  Ok(())
 }
