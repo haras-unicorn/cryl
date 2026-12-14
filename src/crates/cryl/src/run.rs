@@ -1,7 +1,8 @@
 use crate::cli::*;
 use crate::common::{CrylError, CrylResult, Format, deserialize};
+use crate::context::{DiskContext, Invocation, SpecificationSource};
 use crate::schema::*;
-use crate::steps::{Commanded, Context, Invocation, SpecificationSource};
+use crate::steps::Commanded;
 use itertools::Itertools;
 use schemars::schema_for;
 use std::collections::HashMap;
@@ -39,7 +40,7 @@ pub fn run_from_path(
 
 /// Run one step given on the command line, here and without the sandbox
 pub fn run_commanded(step: Commanded) -> CrylResult<()> {
-  step.run(&Context::new(true, invocation(None)?))
+  step.run(&DiskContext::new(true, invocation(None)?))
 }
 
 pub fn run_from_stdin(
@@ -110,7 +111,7 @@ fn run(
     content: spec_content,
     format: spec_format,
   }))?;
-  let context = Context::new(common.allow_script, invocation);
+  let context = DiskContext::new(common.allow_script, invocation);
   for step in spec.steps {
     step.run(&context, common.dry_run)?;
   }

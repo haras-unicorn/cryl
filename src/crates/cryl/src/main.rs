@@ -15,6 +15,7 @@
 
 mod cli;
 mod common;
+mod context;
 mod manifest;
 mod run;
 mod schema;

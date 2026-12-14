@@ -1,7 +1,7 @@
 //! The manifest the `manifest` step writes: what made the files in a
 //! directory, and hashes of them
 
-use crate::steps::Invocation;
+use crate::context::Invocation;
 use crate::versions::{cryl_version, tool_version};
 use std::collections::HashMap;
 
@@ -100,7 +100,7 @@ impl Manifest {
 mod tests {
   use super::*;
   use crate::common::Format;
-  use crate::steps::SpecificationSource;
+  use crate::context::SpecificationSource;
 
   #[test]
   fn test_manifest_compute_hash() {

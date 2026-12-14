@@ -2,8 +2,10 @@
 
 use std::path::PathBuf;
 
+use crate::common::Access;
 use crate::common::CrylResult;
-use crate::steps::{Access, Context, Step};
+use crate::context::Context;
+use crate::steps::Step;
 
 /// Write a text file with the given content
 #[derive(
@@ -41,7 +43,7 @@ impl Step for Text {
     Self { arguments }
   }
 
-  fn run(&self, context: &Context) -> CrylResult<()> {
+  fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
     context.write(
       &self.arguments.name,
       self.arguments.text.as_bytes(),
@@ -58,6 +60,7 @@ impl Step for Text {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::context::DiskContext;
   use std::fs;
   use std::path::Path;
   use tempfile::TempDir;
@@ -68,7 +71,7 @@ mod tests {
       text: text.to_string(),
       renew,
     })
-    .run(&Context::default())
+    .run(&DiskContext::default())
   }
 
   #[test]

@@ -91,7 +91,8 @@ mod tests {
 
   use super::*;
   use crate::common::TempCurrentDir;
-  use crate::steps::{Context, Step, age_key};
+  use crate::context::DiskContext;
+  use crate::steps::{Step, age_key};
   use std::fs;
   use std::os::unix::fs::PermissionsExt;
   use std::path::PathBuf;
@@ -107,7 +108,7 @@ mod tests {
       private: private.to_path_buf(),
       renew,
     })
-    .run(&Context::default())
+    .run(&DiskContext::default())
   }
 
   #[test]

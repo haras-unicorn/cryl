@@ -2,8 +2,10 @@
 
 use std::path::PathBuf;
 
+use crate::common::Access;
 use crate::common::{CrylError, CrylResult, generate_random_digits};
-use crate::steps::{Access, Context, Step};
+use crate::context::Context;
+use crate::steps::Step;
 
 /// Generate a random numeric PIN
 #[derive(
@@ -43,7 +45,7 @@ impl Step for Pin {
     Self { arguments }
   }
 
-  fn run(&self, context: &Context) -> CrylResult<()> {
+  fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
     let Arguments {
       name,
       length,
@@ -70,6 +72,7 @@ fn default_length() -> u32 {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::context::DiskContext;
   use std::fs;
   use std::os::unix::fs::PermissionsExt;
   use std::path::Path;
@@ -81,7 +84,7 @@ mod tests {
       length,
       renew,
     })
-    .run(&Context::default())
+    .run(&DiskContext::default())
   }
 
   fn is_digits(content: &str) -> bool {

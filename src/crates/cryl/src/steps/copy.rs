@@ -4,11 +4,13 @@ use std::path::{Path, PathBuf};
 
 use clap_stdin::FileOrStdin;
 
+use crate::common::{Access, Direction};
 use crate::common::{
   CrylError, CrylResult, DirectoryListing, Format, deserialize, list_files,
   relative_inside,
 };
-use crate::steps::{Access, Context, Direction, Step};
+use crate::context::Context;
+use crate::steps::Step;
 
 /// Copy listed files between the working directory and another directory,
 /// overwriting files that exist on the side they go to.
@@ -79,7 +81,7 @@ impl Step for Copy {
     Self { arguments }
   }
 
-  fn run(&self, context: &Context) -> CrylResult<()> {
+  fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
     let Arguments {
       direction,
       path,
@@ -124,6 +126,7 @@ impl Step for Copy {
 mod tests {
   use super::*;
   use crate::common::TempCurrentDir;
+  use crate::context::DiskContext;
   use serial_test::serial;
   use std::collections::HashMap;
   use std::str::FromStr;
@@ -148,7 +151,7 @@ mod tests {
       listing,
       allow_fail: false,
     })
-    .run(&Context::default())
+    .run(&DiskContext::default())
   }
 
   #[test]
@@ -242,7 +245,7 @@ mod tests {
       listing,
       allow_fail: true,
     })
-    .run(&Context::default())?;
+    .run(&DiskContext::default())?;
     Ok(())
   }
 

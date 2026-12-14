@@ -2,8 +2,10 @@
 
 use std::path::PathBuf;
 
+use crate::common::Access;
 use crate::common::CrylResult;
-use crate::steps::{Access, Context, Step};
+use crate::context::Context;
+use crate::steps::Step;
 
 /// Generate an ed25519 SSH key pair. Without `renew`, an existing private key
 /// is kept and a missing public key is derived from it, so the two always
@@ -50,7 +52,7 @@ impl Step for SshKey {
     Self { arguments }
   }
 
-  fn run(&self, context: &Context) -> CrylResult<()> {
+  fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
     let Arguments {
       comment,
       public,
@@ -110,6 +112,7 @@ impl Step for SshKey {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::context::DiskContext;
   use std::os::unix::fs::PermissionsExt;
   use std::path::Path;
   use tempfile::TempDir;
@@ -127,7 +130,7 @@ mod tests {
       password: password.map(Path::to_path_buf),
       renew,
     })
-    .run(&Context::default())
+    .run(&DiskContext::default())
   }
 
   fn mode(path: &Path) -> anyhow::Result<u32> {
@@ -170,7 +173,7 @@ mod tests {
     ssh_key(&public, &private, Some(&password), false)?;
     let public_before = std::fs::read_to_string(&public)?;
 
-    let unlocked = Context::default()
+    let unlocked = DiskContext::default()
       .tool("ssh-keygen")
       .arg("-y")
       .arg("-P")
@@ -182,7 +185,7 @@ mod tests {
       key_part(&String::from_utf8(unlocked)?),
       key_part(&public_before)
     );
-    let locked = Context::default()
+    let locked = DiskContext::default()
       .tool("ssh-keygen")
       .arg("-y")
       .arg("-P")

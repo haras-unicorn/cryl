@@ -2,8 +2,10 @@
 
 use std::path::PathBuf;
 
+use crate::common::Access;
 use crate::common::CrylResult;
-use crate::steps::{Access, Context, Step};
+use crate::context::Context;
+use crate::steps::Step;
 
 /// Generate 2048 bit Diffie-Hellman parameters. They take a while, so they are
 /// only generated when the file is missing or `renew` is on.
@@ -40,7 +42,7 @@ impl Step for TlsDhparam {
     Self { arguments }
   }
 
-  fn run(&self, context: &Context) -> CrylResult<()> {
+  fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
     let Arguments { name, renew } = &self.arguments;
     if context.existing(name, *renew)?.is_some() {
       return Ok(());
@@ -62,6 +64,7 @@ impl Step for TlsDhparam {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::context::DiskContext;
   use std::os::unix::fs::PermissionsExt;
   use std::path::Path;
   use tempfile::TempDir;
@@ -71,7 +74,7 @@ mod tests {
       name: name.to_path_buf(),
       renew,
     })
-    .run(&Context::default())
+    .run(&DiskContext::default())
   }
 
   #[test]

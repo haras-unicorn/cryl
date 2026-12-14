@@ -5,11 +5,13 @@ use std::path::{Path, PathBuf};
 
 use clap_stdin::FileOrStdin;
 
+use crate::common::{Access, Direction};
 use crate::common::{
   CrylError, CrylResult, DirectoryListing, Format, InMemoryFilesystem,
   deserialize, list_directory, list_files, relative_inside,
 };
-use crate::steps::{Access, Context, Direction, Step};
+use crate::context::Context;
+use crate::steps::Step;
 
 /// Copy listed files between the working directory and an OpenBao KV path,
 /// overwriting what is on the side they go to.
@@ -81,7 +83,7 @@ impl Step for Openbao {
     Self { arguments }
   }
 
-  fn run(&self, context: &Context) -> CrylResult<()> {
+  fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
     match self.arguments.direction {
       Direction::Import => self.import(context),
       Direction::Export => self.export(context),
@@ -94,7 +96,7 @@ impl Step for Openbao {
 }
 
 impl Openbao {
-  fn import(&self, context: &Context) -> CrylResult<()> {
+  fn import<C: Context>(&self, context: &C) -> CrylResult<()> {
     let Arguments {
       listing,
       allow_fail,
@@ -136,7 +138,7 @@ impl Openbao {
     }
   }
 
-  fn export(&self, context: &Context) -> CrylResult<()> {
+  fn export<C: Context>(&self, context: &C) -> CrylResult<()> {
     let Arguments {
       listing,
       allow_fail,
@@ -192,6 +194,7 @@ fn yaml_at(output: &[u8], keys: &[&str]) -> CrylResult<serde_yaml::Value> {
 mod tests {
   use super::*;
   use crate::common::{TempCurrentDir, openbao_container};
+  use crate::context::DiskContext;
   use serial_test::serial;
   use std::collections::HashMap;
   use std::process::Command as Process;
@@ -208,7 +211,7 @@ mod tests {
       listing,
       allow_fail,
     })
-    .run(&Context::default())
+    .run(&DiskContext::default())
   }
 
   fn same_names(names: &[&str]) -> DirectoryListing {

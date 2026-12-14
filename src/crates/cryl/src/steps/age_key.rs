@@ -3,7 +3,8 @@
 use std::path::PathBuf;
 
 use crate::common::CrylResult;
-use crate::steps::{Context, Step};
+use crate::context::Context;
+use crate::steps::Step;
 
 /// Generate an age key pair. Without `renew`, an existing private key is kept
 /// and a missing public key is derived from it, so the two always match.
@@ -42,7 +43,7 @@ impl Step for AgeKey {
     Self { arguments }
   }
 
-  fn run(&self, context: &Context) -> CrylResult<()> {
+  fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
     let Arguments {
       public,
       private,
@@ -68,6 +69,7 @@ impl Step for AgeKey {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::context::DiskContext;
   use std::os::unix::fs::PermissionsExt;
   use std::path::Path;
   use tempfile::TempDir;
@@ -78,7 +80,7 @@ mod tests {
       private: private.to_path_buf(),
       renew,
     })
-    .run(&Context::default())
+    .run(&DiskContext::default())
   }
 
   fn mode(path: &Path) -> anyhow::Result<u32> {

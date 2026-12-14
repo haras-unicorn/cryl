@@ -4,7 +4,8 @@
 use std::path::PathBuf;
 
 use crate::common::CrylResult;
-use crate::steps::{Context, Step};
+use crate::context::Context;
+use crate::steps::Step;
 
 /// Make a directory, with its parents, and make it the working directory of
 /// the steps that follow. A relative path is relative to the current working
@@ -38,7 +39,7 @@ impl Step for WorkingDirectory {
     Self { arguments }
   }
 
-  fn run(&self, _context: &Context) -> CrylResult<()> {
+  fn run<C: Context>(&self, _context: &C) -> CrylResult<()> {
     std::fs::create_dir_all(&self.arguments.path)?;
     std::env::set_current_dir(&self.arguments.path)?;
     Ok(())
@@ -53,6 +54,7 @@ impl Step for WorkingDirectory {
 mod tests {
   use super::*;
   use crate::common::TempCurrentDir;
+  use crate::context::DiskContext;
   use crate::steps::text::{self, Text};
   use serial_test::serial;
   use std::path::Path;
@@ -62,7 +64,7 @@ mod tests {
     WorkingDirectory::new(Arguments {
       path: path.to_path_buf(),
     })
-    .run(&Context::default())
+    .run(&DiskContext::default())
   }
 
   #[test]
@@ -92,7 +94,7 @@ mod tests {
       text: "my text".to_string(),
       renew: false,
     })
-    .run(&Context::default())?;
+    .run(&DiskContext::default())?;
 
     assert_eq!(std::fs::read_to_string(new_dir.join("text"))?, "my text");
     Ok(())

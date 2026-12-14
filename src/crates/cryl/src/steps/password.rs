@@ -3,7 +3,8 @@
 use std::path::PathBuf;
 
 use crate::common::{CrylError, CrylResult, generate_random_alphanumeric};
-use crate::steps::{Context, Step};
+use crate::context::Context;
+use crate::steps::Step;
 
 /// Generate a random alphanumeric password and its argon2id hash, with 19 MiB
 /// of memory, 2 iterations and 1 thread. Without `renew`, an existing password
@@ -47,7 +48,7 @@ impl Step for Password {
     Self { arguments }
   }
 
-  fn run(&self, context: &Context) -> CrylResult<()> {
+  fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
     let Arguments {
       public,
       private,
@@ -101,6 +102,7 @@ fn default_length() -> u32 {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::context::DiskContext;
   use std::os::unix::fs::PermissionsExt;
   use std::path::Path;
   use tempfile::TempDir;
@@ -117,7 +119,7 @@ mod tests {
       length,
       renew,
     })
-    .run(&Context::default())
+    .run(&DiskContext::default())
   }
 
   fn mode(path: &Path) -> anyhow::Result<u32> {

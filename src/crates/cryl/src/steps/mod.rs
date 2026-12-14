@@ -1,8 +1,6 @@
 //! Steps a specification runs, in the order it lists them, and that the
 //! `step` command runs one at a time
 
-mod context;
-
 pub mod age_key;
 pub mod ceph_key;
 pub mod copy;
@@ -19,9 +17,8 @@ pub mod tls_dhparam;
 pub mod wireguard_key;
 pub mod working_directory;
 
-pub use context::*;
-
 use crate::common::{CrylError, CrylResult};
+use crate::context::Context;
 
 /// One kind of step: how its arguments are read, and what it does with them
 pub trait Step: Sized {
@@ -42,31 +39,11 @@ pub trait Step: Sized {
   fn new(arguments: Self::Arguments) -> Self;
 
   /// Run the step in the current working directory
-  fn run(&self, context: &Context) -> CrylResult<()>;
+  fn run<C: Context>(&self, context: &C) -> CrylResult<()>;
 
   /// Whether the step sends anything out of the working directory. A dry run
   /// skips the steps that do.
   fn exports(&self) -> bool;
-}
-
-/// Which way a step moves files across the edge of the working directory
-#[derive(
-  Debug,
-  Clone,
-  Copy,
-  PartialEq,
-  Eq,
-  serde::Serialize,
-  serde::Deserialize,
-  schemars::JsonSchema,
-  clap::ValueEnum,
-)]
-#[serde(rename_all = "kebab-case")]
-pub enum Direction {
-  /// Into the working directory
-  Import,
-  /// Out of the working directory
-  Export,
 }
 
 /// Declares every step once, by its name and its type, and makes from that
@@ -101,7 +78,11 @@ macro_rules! steps {
 
     impl Specified {
       /// Run the step, unless it exports and this is a dry run
-      pub fn run(self, context: &Context, dry_run: bool) -> CrylResult<()> {
+      pub fn run<C: Context>(
+        self,
+        context: &C,
+        dry_run: bool,
+      ) -> CrylResult<()> {
         match self {
           $(Self::$variant(schema) => {
             run_step(<$step>::new(schema.into()), context, dry_run)
@@ -112,7 +93,7 @@ macro_rules! steps {
 
     impl Commanded {
       /// Run the step
-      pub fn run(self, context: &Context) -> CrylResult<()> {
+      pub fn run<C: Context>(self, context: &C) -> CrylResult<()> {
         match self {
           $(Self::$variant(command) => {
             let arguments = <$step as Step>::Arguments::try_from(command)
@@ -143,9 +124,9 @@ steps! {
   "tls-dhparam" => TlsDhparam(tls_dhparam::TlsDhparam),
 }
 
-fn run_step<S: Step>(
+fn run_step<S: Step, C: Context>(
   step: S,
-  context: &Context,
+  context: &C,
   dry_run: bool,
 ) -> CrylResult<()> {
   if dry_run && step.exports() {
@@ -158,6 +139,7 @@ fn run_step<S: Step>(
 mod tests {
   use super::*;
   use crate::common::TempCurrentDir;
+  use crate::context::DiskContext;
   use serial_test::serial;
   use std::path::Path;
 
@@ -191,12 +173,12 @@ mod tests {
       ))
     };
 
-    copy("export")?.run(&Context::default(), true)?;
+    copy("export")?.run(&DiskContext::default(), true)?;
     assert!(!temp.path().join("other").exists());
 
     std::fs::create_dir("other")?;
     std::fs::write("other/imported.txt", "imported")?;
-    copy("import")?.run(&Context::default(), true)?;
+    copy("import")?.run(&DiskContext::default(), true)?;
     assert!(Path::new("imported.txt").exists());
     Ok(())
   }

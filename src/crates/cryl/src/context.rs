@@ -1,14 +1,83 @@
+//! What steps run in: settings of the run, and the operations steps share
+
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use crate::common::{CrylError, CrylResult, Format, save_atomic};
+use crate::common::{Access, CrylError, CrylResult, Format, save_atomic};
 
 /// What a step can use while it runs: settings of the run it is part of, and
-/// the operations steps share
+/// the operations steps share.
+///
+/// Steps go through this instead of the filesystem, so that one day a context
+/// can keep files in memory and cryl writes nothing to disk.
+pub trait Context {
+  /// How cryl was started
+  fn invocation(&self) -> &Invocation;
+
+  /// Whether the run allows steps that run scripts
+  fn allow_script(&self) -> bool;
+
+  /// Write a file atomically, creating its parent directories, unless it
+  /// already exists and `renew` is off
+  fn write(
+    &self,
+    path: &Path,
+    content: &[u8],
+    access: Access,
+    renew: bool,
+  ) -> CrylResult<()>;
+
+  /// The content of the file at `path` when a step must keep it: it exists and
+  /// `renew` is off. A step that derives one file from another, like a public
+  /// key from a private one, derives from this instead of generating anew.
+  fn existing(&self, path: &Path, renew: bool) -> CrylResult<Option<Vec<u8>>>;
+
+  /// A temporary directory for tools that only write their output to files.
+  /// It is removed when the returned value is dropped.
+  fn scratch(&self) -> CrylResult<tempfile::TempDir>;
+
+  /// Start building a call to the tool `name`, found on `PATH`
+  fn tool(&self, name: &str) -> Tool;
+
+  /// Write a private file and the public file derived from it so that they
+  /// always belong together.
+  ///
+  /// Without `renew`, an existing private file is kept, and the public file is
+  /// derived from it only when it is missing, so a salted hash or a signed
+  /// certificate does not change on every run. Otherwise `generate` makes a new
+  /// pair and both files are overwritten.
+  fn write_pair<G, D>(
+    &self,
+    private: &Path,
+    public: &Path,
+    renew: bool,
+    generate: G,
+    derive: D,
+  ) -> CrylResult<()>
+  where
+    Self: Sized,
+    G: FnOnce() -> CrylResult<(Vec<u8>, Vec<u8>)>,
+    D: FnOnce(&[u8]) -> CrylResult<Vec<u8>>,
+  {
+    if let Some(kept) = self.existing(private, renew)? {
+      if self.existing(public, false)?.is_none() {
+        self.write(public, &derive(&kept)?, Access::Public, false)?;
+      }
+      return Ok(());
+    }
+
+    let (private_content, public_content) = generate()?;
+    self.write(private, &private_content, Access::Private, true)?;
+    self.write(public, &public_content, Access::Public, true)
+  }
+}
+
+/// The [`Context`] that reads and writes files on disk, relative to the
+/// current working directory
 #[derive(Debug, Default)]
-pub struct Context {
+pub struct DiskContext {
   allow_script: bool,
   invocation: Invocation,
 }
@@ -37,15 +106,6 @@ pub struct SpecificationSource {
   pub format: Format,
 }
 
-/// Who may read a file a step writes
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Access {
-  /// Only the owner (600)
-  Private,
-  /// Everyone (644)
-  Public,
-}
-
 /// A tool to run, built up with [`Tool::arg`] and [`Tool::stdin`] and started
 /// with [`Tool::run`]
 #[derive(Debug)]
@@ -55,7 +115,7 @@ pub struct Tool {
   stdin: Option<Vec<u8>>,
 }
 
-impl Context {
+impl DiskContext {
   /// Make the context of a run
   pub fn new(allow_script: bool, invocation: Invocation) -> Self {
     Self {
@@ -63,20 +123,18 @@ impl Context {
       invocation,
     }
   }
+}
 
-  /// How cryl was started
-  pub fn invocation(&self) -> &Invocation {
+impl Context for DiskContext {
+  fn invocation(&self) -> &Invocation {
     &self.invocation
   }
 
-  /// Whether the run allows steps that run scripts
-  pub fn allow_script(&self) -> bool {
+  fn allow_script(&self) -> bool {
     self.allow_script
   }
 
-  /// Write a file atomically, creating its parent directories, unless it
-  /// already exists and `renew` is off
-  pub fn write(
+  fn write(
     &self,
     path: &Path,
     content: &[u8],
@@ -86,14 +144,7 @@ impl Context {
     save_atomic(path, content, renew, access == Access::Public)
   }
 
-  /// The content of the file at `path` when a step must keep it: it exists and
-  /// `renew` is off. A step that derives one file from another, like a public
-  /// key from a private one, derives from this instead of generating anew.
-  pub fn existing(
-    &self,
-    path: &Path,
-    renew: bool,
-  ) -> CrylResult<Option<Vec<u8>>> {
+  fn existing(&self, path: &Path, renew: bool) -> CrylResult<Option<Vec<u8>>> {
     if renew {
       return Ok(None);
     }
@@ -104,45 +155,11 @@ impl Context {
     }
   }
 
-  /// Write a private file and the public file derived from it so that they
-  /// always belong together.
-  ///
-  /// Without `renew`, an existing private file is kept, and the public file is
-  /// derived from it only when it is missing, so a salted hash or a signed
-  /// certificate does not change on every run. Otherwise `generate` makes a new
-  /// pair and both files are overwritten.
-  pub fn write_pair<G, D>(
-    &self,
-    private: &Path,
-    public: &Path,
-    renew: bool,
-    generate: G,
-    derive: D,
-  ) -> CrylResult<()>
-  where
-    G: FnOnce() -> CrylResult<(Vec<u8>, Vec<u8>)>,
-    D: FnOnce(&[u8]) -> CrylResult<Vec<u8>>,
-  {
-    if let Some(kept) = self.existing(private, renew)? {
-      if !public.exists() {
-        self.write(public, &derive(&kept)?, Access::Public, false)?;
-      }
-      return Ok(());
-    }
-
-    let (private_content, public_content) = generate()?;
-    self.write(private, &private_content, Access::Private, true)?;
-    self.write(public, &public_content, Access::Public, true)
-  }
-
-  /// A temporary directory for tools that only write their output to files.
-  /// It is removed when the returned value is dropped.
-  pub fn scratch(&self) -> CrylResult<tempfile::TempDir> {
+  fn scratch(&self) -> CrylResult<tempfile::TempDir> {
     Ok(tempfile::tempdir()?)
   }
 
-  /// Start building a call to the tool `name`, found on `PATH`
-  pub fn tool(&self, name: &str) -> Tool {
+  fn tool(&self, name: &str) -> Tool {
     Tool {
       name: name.to_string(),
       command: Command::new(name),
@@ -216,21 +233,21 @@ mod tests {
 
   #[test]
   fn test_tool_returns_stdout() -> anyhow::Result<()> {
-    let output = Context::default().tool("printf").arg("hello").run()?;
+    let output = DiskContext::default().tool("printf").arg("hello").run()?;
     assert_eq!(output, b"hello");
     Ok(())
   }
 
   #[test]
   fn test_tool_feeds_stdin() -> anyhow::Result<()> {
-    let output = Context::default().tool("cat").stdin("piped").run()?;
+    let output = DiskContext::default().tool("cat").stdin("piped").run()?;
     assert_eq!(output, b"piped");
     Ok(())
   }
 
   #[test]
   fn test_tool_failure_names_only_the_tool() -> anyhow::Result<()> {
-    let result = Context::default()
+    let result = DiskContext::default()
       .tool("sh")
       .arg("-c")
       .arg("echo oops >&2; exit 3")
@@ -256,7 +273,7 @@ mod tests {
     let private = temp.path().join("private");
     let public = temp.path().join("public");
 
-    let context = Context::default();
+    let context = DiskContext::default();
     context.write(&private, b"a", Access::Private, false)?;
     context.write(&public, b"b", Access::Public, false)?;
 
@@ -272,7 +289,7 @@ mod tests {
   fn test_existing_only_without_renew() -> anyhow::Result<()> {
     let temp = TempDir::new()?;
     let path = temp.path().join("file");
-    let context = Context::default();
+    let context = DiskContext::default();
 
     assert_eq!(context.existing(&path, false)?, None);
     std::fs::write(&path, "old")?;
@@ -286,7 +303,7 @@ mod tests {
     let temp = TempDir::new()?;
     let private = temp.path().join("private");
     let public = temp.path().join("public");
-    let context = Context::default();
+    let context = DiskContext::default();
     let pair = |renew: bool, new: &'static str| {
       context.write_pair(
         &private,
@@ -322,7 +339,7 @@ mod tests {
     let path = temp.path().join("file");
     std::fs::write(&path, "old")?;
 
-    let context = Context::default();
+    let context = DiskContext::default();
     context.write(&path, b"new", Access::Private, false)?;
     assert_eq!(std::fs::read_to_string(&path)?, "old");
 

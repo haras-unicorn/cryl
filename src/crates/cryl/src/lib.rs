@@ -19,6 +19,7 @@
 )]
 
 mod common;
+pub mod context;
 mod generators;
 mod manifest;
 pub mod steps;

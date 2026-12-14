@@ -2,11 +2,13 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::common::Access;
 use crate::common::{
   CrylResult, DirectoryListing, Format, list_files, relative_inside, serialize,
 };
+use crate::context::Context;
 use crate::manifest::Manifest;
-use crate::steps::{Access, Context, Step};
+use crate::steps::Step;
 use crate::versions::tool_names;
 
 /// Write a manifest of the working directory: the cryl and tool versions,
@@ -46,7 +48,7 @@ impl Step for ManifestStep {
     Self { arguments }
   }
 
-  fn run(&self, context: &Context) -> CrylResult<()> {
+  fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
     let Arguments { path, format } = &self.arguments;
     let format = match format {
       Some(format) => *format,
@@ -90,7 +92,8 @@ fn own_key(path: &Path) -> Option<String> {
 mod tests {
   use super::*;
   use crate::common::TempCurrentDir;
-  use crate::steps::{Invocation, SpecificationSource};
+  use crate::context::DiskContext;
+  use crate::context::{Invocation, SpecificationSource};
   use serial_test::serial;
   use std::collections::HashMap;
 
@@ -108,7 +111,7 @@ mod tests {
       path: PathBuf::from(path),
       format,
     })
-    .run(&Context::new(false, invocation))
+    .run(&DiskContext::new(false, invocation))
   }
 
   fn read(path: &str) -> anyhow::Result<Manifest> {
