@@ -24,9 +24,9 @@ pub fn run_import_spec(cmd: &Import) -> CrylResult<()> {
         allow_fail.unwrap_or(false),
       )
     }
-    Import::Vault {
+    Import::Openbao {
       arguments:
-        VaultImportArgs {
+        OpenbaoImportArgs {
           path,
           listing,
           allow_fail,
@@ -34,7 +34,7 @@ pub fn run_import_spec(cmd: &Import) -> CrylResult<()> {
     } => {
       let (listing_format, listing_path) =
         ensure_written_arg(listing, &format!("{path}-listing"))?;
-      importers::import_vault(
+      importers::import_openbao(
         path,
         listing_format,
         &listing_path,
@@ -526,12 +526,12 @@ pub fn run_export_spec(cmd: &Export) -> CrylResult<()> {
 
       exporters::export_copy(listing_format, &listing_path, Path::new(&to))
     }
-    Export::Vault {
-      arguments: VaultExportArgs { path, listing },
+    Export::Openbao {
+      arguments: OpenbaoExportArgs { path, listing },
     } => {
       let (listing_format, listing_path) =
         ensure_written_arg(listing, &format!("{path}-listing"))?;
-      exporters::export_vault(path, listing_format, &listing_path)
+      exporters::export_openbao(path, listing_format, &listing_path)
     }
     Export::WorkingDirectory {
       arguments: WorkingDirectoryExportArgs { path },
@@ -556,7 +556,7 @@ pub fn run_import_command(cmd: &ImportCommands) -> CrylResult<()> {
         *allow_fail,
       )
     }
-    ImportCommands::Vault {
+    ImportCommands::Openbao {
       path,
       format,
       listing,
@@ -564,7 +564,7 @@ pub fn run_import_command(cmd: &ImportCommands) -> CrylResult<()> {
     } => {
       let listing_path =
         ensure_written_command(listing, *format, &format!("{path}-data"))?;
-      importers::import_vault(path, *format, &listing_path, *allow_fail)
+      importers::import_openbao(path, *format, &listing_path, *allow_fail)
     }
     ImportCommands::WorkingDirectory { path } => {
       importers::import_working_directory(Path::new(&path))
@@ -937,14 +937,14 @@ pub fn run_export_command(cmd: &ExportCommands) -> CrylResult<()> {
         ensure_written_command(listing, *format, &format!("{to}-listing"))?;
       exporters::export_copy(*format, &listing_path, Path::new(to))
     }
-    ExportCommands::Vault {
+    ExportCommands::Openbao {
       path,
       format,
       listing,
     } => {
       let listing_path =
         ensure_written_command(listing, *format, &format!("{path}-listing"))?;
-      exporters::export_vault(path, *format, &listing_path)
+      exporters::export_openbao(path, *format, &listing_path)
     }
     ExportCommands::WorkingDirectory { path } => {
       exporters::export_working_directory(Path::new(path))

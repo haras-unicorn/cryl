@@ -433,10 +433,6 @@
           inputs.sops-nix.nixosModules.sops
         ];
 
-        nixpkgs.config = {
-          allowUnfree = true;
-        };
-
         system.stateVersion = stateVersion;
 
         home-manager.sharedModules = [

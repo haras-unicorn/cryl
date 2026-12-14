@@ -22,7 +22,7 @@ pub fn tool_versions() -> HashMap<&'static str, &'static str> {
   versions.insert("mkpasswd", "dev");
   versions.insert("openssh", "dev");
   versions.insert("wireguard-tools", "dev");
-  versions.insert("vault", "dev");
+  versions.insert("openbao", "dev");
   versions.insert("vault-medusa", "dev");
   versions.insert("libargon2", "dev");
   versions.insert("ssss", "dev");
@@ -45,7 +45,7 @@ pub fn tool_binaries() -> HashMap<&'static str, &'static [&'static str]> {
   binaries.insert("mkpasswd", &["mkpasswd"]);
   binaries.insert("openssh", &["ssh-keygen"]);
   binaries.insert("wireguard-tools", &["wg"]);
-  binaries.insert("vault", &["vault"]);
+  binaries.insert("openbao", &["bao"]);
   binaries.insert("vault-medusa", &["medusa"]);
   binaries.insert("libargon2", &["argon2"]);
   binaries.insert("ssss", &["ssss-split", "ssss-combine"]);

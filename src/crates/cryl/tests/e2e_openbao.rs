@@ -1,7 +1,7 @@
-//! Vault E2E tests for cryl
+//! OpenBao E2E tests for cryl
 //!
-//! These tests run the cryl binary with Vault-based specifications
-//! using testcontainers to spin up a real Vault instance.
+//! These tests run the cryl binary with OpenBao-based specifications
+//! using testcontainers to spin up a real OpenBao instance.
 
 use assert_cmd::Command;
 use serial_test::serial;
@@ -26,14 +26,13 @@ async fn container_logs(container: &ContainerAsync<GenericImage>) -> String {
   )
 }
 
-/// Helper to start a Vault container for testing
-async fn vault_container(
+/// Helper to start an OpenBao container for testing
+async fn openbao_container(
   root_token: &str,
 ) -> anyhow::Result<ContainerAsync<GenericImage>> {
-  let container = GenericImage::new("hashicorp/vault", "1.14")
+  let container = GenericImage::new("openbao/openbao", "2.7.2")
     .with_exposed_port(8200.tcp())
-    .with_env_var("VAULT_DEV_ROOT_TOKEN_ID", root_token)
-    .with_env_var("SKIP_SETCAP", "true")
+    .with_env_var("BAO_DEV_ROOT_TOKEN_ID", root_token)
     .start()
     .await?;
 
@@ -52,7 +51,7 @@ async fn vault_container(
       }
       Err(e) => {
         return Err(anyhow::anyhow!(
-          "Vault port never became reachable: {}\n{}",
+          "OpenBao port never became reachable: {}\n{}",
           e,
           container_logs(&container).await
         ));
@@ -60,13 +59,13 @@ async fn vault_container(
     }
   }
 
-  let vault_addr = format!("http://{}", addr);
+  let address = format!("http://{}", addr);
   let client = reqwest::Client::new();
   let health_timeout = Duration::from_secs(10);
 
   loop {
     match client
-      .get(format!("{}/v1/sys/health", vault_addr))
+      .get(format!("{}/v1/sys/health", address))
       .timeout(health_timeout)
       .send()
       .await
@@ -78,7 +77,7 @@ async fn vault_container(
       }
       _ => {
         return Err(anyhow::anyhow!(
-          "Vault health check never passed\n{}",
+          "OpenBao health check never passed\n{}",
           container_logs(&container).await
         ));
       }
@@ -87,24 +86,24 @@ async fn vault_container(
 
   #[allow(unsafe_code, reason = "Tested in serial tests")]
   unsafe {
-    std::env::set_var("VAULT_ADDR", &vault_addr);
+    std::env::set_var("VAULT_ADDR", &address);
     std::env::set_var("VAULT_TOKEN", root_token);
     std::env::set_var("VAULT_SKIP_VERIFY", "true");
   }
 
-  StdCommand::new("vault")
+  StdCommand::new("bao")
     .args(["secrets", "enable", "-path=kv", "kv-v2"])
     .output()?;
 
   Ok(container)
 }
 
-/// Test vault export (all files in directory)
+/// Test OpenBao export (all files in directory)
 #[tokio::test]
 #[serial]
-async fn test_vault_export() {
+async fn test_openbao_export() {
   let _container: ContainerAsync<GenericImage> =
-    vault_container("cryl-vault-export-e2e").await.unwrap();
+    openbao_container("cryl-openbao-export-e2e").await.unwrap();
 
   let temp_dir = TempDir::new().unwrap();
   let spec_path = temp_dir.path().join("spec.toml");
@@ -112,12 +111,12 @@ async fn test_vault_export() {
 
   fs::create_dir(&work_dir).unwrap();
 
-  // Spec that generates secrets and exports to vault
+  // Spec that generates secrets and exports to OpenBao
   let spec_content = r#"
 imports = []
 
 [[exports]]
-exporter = "vault"
+exporter = "openbao"
 arguments.path = "kv/exported-app"
 arguments.listing.type = "flat"
 
@@ -149,13 +148,13 @@ arguments.text = "my-secret-key-123"
   assert!(work_dir.join("config.json").exists());
   assert!(work_dir.join("secret.key").exists());
 
-  // Verify they were exported to vault
-  let output = StdCommand::new("vault")
+  // Verify they were exported to OpenBao
+  let output = StdCommand::new("bao")
     .args(["kv", "get", "-format=json", "kv/exported-app"])
     .output()
-    .expect("Failed to get vault data");
+    .expect("Failed to get OpenBao data");
 
-  assert!(output.status.success(), "Vault get should succeed");
+  assert!(output.status.success(), "bao kv get should succeed");
 
   let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
   assert_eq!(
@@ -165,12 +164,12 @@ arguments.text = "my-secret-key-123"
   assert_eq!(json["data"]["data"]["secret.key"], "my-secret-key-123");
 }
 
-/// Test vault exporter for single file
+/// Test OpenBao exporter for single file
 #[tokio::test]
 #[serial]
-async fn test_vault_file_export() {
+async fn test_openbao_file_export() {
   let _container: ContainerAsync<GenericImage> =
-    vault_container("cryl-vault-file-export-e2e").await.unwrap();
+    openbao_container("cryl-openbao-file-export-e2e").await.unwrap();
 
   let temp_dir = TempDir::new().unwrap();
   let spec_path = temp_dir.path().join("spec.toml");
@@ -178,12 +177,12 @@ async fn test_vault_file_export() {
 
   fs::create_dir(&work_dir).unwrap();
 
-  // Spec that generates a secret and exports single file to vault
+  // Spec that generates a secret and exports single file to OpenBao
   let spec_content = r#"
 imports = []
 
 [[exports]]
-exporter = "vault"
+exporter = "openbao"
 arguments.path = "kv/single-secret"
 arguments.listing.type = "map"
 arguments.listing.value."master.key" = "master.key"
@@ -210,13 +209,13 @@ arguments.text = "master-secret-value-xyz789"
   // Verify the file was created locally
   assert!(work_dir.join("master.key").exists());
 
-  // Verify it was exported to vault
-  let output = StdCommand::new("vault")
+  // Verify it was exported to OpenBao
+  let output = StdCommand::new("bao")
     .args(["kv", "get", "-format=json", "kv/single-secret"])
     .output()
-    .expect("Failed to get vault data");
+    .expect("Failed to get OpenBao data");
 
-  assert!(output.status.success(), "Vault get should succeed");
+  assert!(output.status.success(), "bao kv get should succeed");
 
   let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
   assert_eq!(
@@ -225,12 +224,12 @@ arguments.text = "master-secret-value-xyz789"
   );
 }
 
-/// Test vault export with multiple generations
+/// Test OpenBao export with multiple generations
 #[tokio::test]
 #[serial]
-async fn test_vault_export_multiple_files() {
+async fn test_openbao_export_multiple_files() {
   let _container: ContainerAsync<GenericImage> =
-    vault_container("cryl-vault-multi-e2e").await.unwrap();
+    openbao_container("cryl-openbao-multi-e2e").await.unwrap();
 
   let temp_dir = TempDir::new().unwrap();
   let spec_path = temp_dir.path().join("spec.toml");
@@ -238,12 +237,12 @@ async fn test_vault_export_multiple_files() {
 
   fs::create_dir(&work_dir).unwrap();
 
-  // Spec that generates multiple files and exports all to vault
+  // Spec that generates multiple files and exports all to OpenBao
   let spec_content = r##"
 imports = []
 
 [[exports]]
-exporter = "vault"
+exporter = "openbao"
 arguments.path = "kv/multi-export"
 arguments.listing.type = "flat"
 
@@ -282,13 +281,13 @@ arguments.value = { timeout = 30, retries = 3 }
   assert!(work_dir.join("README.md").exists());
   assert!(work_dir.join("settings.json").exists());
 
-  // Verify they were exported to vault
-  let output = StdCommand::new("vault")
+  // Verify they were exported to OpenBao
+  let output = StdCommand::new("bao")
     .args(["kv", "get", "-format=json", "kv/multi-export"])
     .output()
-    .expect("Failed to get vault data");
+    .expect("Failed to get OpenBao data");
 
-  assert!(output.status.success(), "Vault get should succeed");
+  assert!(output.status.success(), "bao kv get should succeed");
 
   let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
 
@@ -309,12 +308,12 @@ arguments.value = { timeout = 30, retries = 3 }
   assert!(settings.contains("30"));
 }
 
-/// Test vault export with dry-run (should not export)
+/// Test OpenBao export with dry-run (should not export)
 #[tokio::test]
 #[serial]
-async fn test_vault_export_dry_run() {
+async fn test_openbao_export_dry_run() {
   let _container: ContainerAsync<GenericImage> =
-    vault_container("cryl-vault-dry-run-e2e").await.unwrap();
+    openbao_container("cryl-openbao-dry-run-e2e").await.unwrap();
 
   let temp_dir = TempDir::new().unwrap();
   let spec_path = temp_dir.path().join("spec.toml");
@@ -326,7 +325,7 @@ async fn test_vault_export_dry_run() {
 imports = []
 
 [[exports]]
-exporter = "vault"
+exporter = "openbao"
 arguments.path = "kv/dry-run-app"
 arguments.listing.type = "flat"
 
@@ -353,25 +352,25 @@ arguments.text = "should-not-be-exported"
   // File should be created locally
   assert!(work_dir.join("secret.txt").exists());
 
-  // But should NOT be exported to vault
-  let output = StdCommand::new("vault")
+  // But should NOT be exported to OpenBao
+  let output = StdCommand::new("bao")
     .args(["kv", "get", "-format=json", "kv/dry-run-app"])
     .output()
-    .expect("Failed to get vault data");
+    .expect("Failed to get OpenBao data");
 
   // This should fail because the path doesn't exist
   assert!(
     !output.status.success(),
-    "Vault path should not exist in dry-run"
+    "OpenBao path should not exist in dry-run"
   );
 }
 
-/// Test vault export with JSON data
+/// Test OpenBao export with JSON data
 #[tokio::test]
 #[serial]
-async fn test_vault_file_export_json() {
+async fn test_openbao_file_export_json() {
   let _container: ContainerAsync<GenericImage> =
-    vault_container("cryl-vault-json-e2e").await.unwrap();
+    openbao_container("cryl-openbao-json-e2e").await.unwrap();
 
   let temp_dir = TempDir::new().unwrap();
   let spec_path = temp_dir.path().join("spec.toml");
@@ -383,7 +382,7 @@ async fn test_vault_file_export_json() {
 imports = []
 
 [[exports]]
-exporter = "vault"
+exporter = "openbao"
 arguments.path = "kv/json-export"
 arguments.listing.type = "map"
 arguments.listing.value."data.json" = "data.json"
@@ -410,13 +409,13 @@ arguments.value = { database = { host = "localhost", port = 5432 }, cache = { en
   // Verify the JSON file was created locally
   assert!(work_dir.join("data.json").exists());
 
-  // Verify it was exported to vault
-  let output = StdCommand::new("vault")
+  // Verify it was exported to OpenBao
+  let output = StdCommand::new("bao")
     .args(["kv", "get", "-format=json", "kv/json-export"])
     .output()
-    .expect("Failed to get vault data");
+    .expect("Failed to get OpenBao data");
 
-  assert!(output.status.success(), "Vault get should succeed");
+  assert!(output.status.success(), "bao kv get should succeed");
 
   let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
   let data = json["data"]["data"]["data.json"].as_str().unwrap();

@@ -63,7 +63,7 @@ found on `PATH`. The Nix package wraps the binary so they are there.
 
 - Unit tests are in `mod tests` at the bottom of the file they test.
 - End-to-end tests are in `src/crates/cryl/tests/`. They run both with and
-  without the sandbox. The vault tests start a Vault container with
+  without the sandbox. The OpenBao tests start an OpenBao container with
   `testcontainers`, and the image comes from the dev shell's `test` check.
 - Nix unit tests are `self.unitTests` (for example
   `src/nix/tests/flake-module.nix`), which build a small downstream flake with

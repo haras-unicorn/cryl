@@ -19,13 +19,16 @@ Copies files from an external directory.
   - `allow_fail` (`boolean`, `= false`): Allow failing to copy the file.
   - `renew` (`boolean`, `= false`): Overwrite the destination file if it exists.
 
-## Vault
+## OpenBao
 
-Uses [`medusa`] and [Vault] CLI to import files from [Vault].
+Uses [`medusa`] and the [OpenBao] CLI (`bao`) to import files from [OpenBao].
+Both read the address and token from `VAULT_ADDR` and `VAULT_TOKEN`. `bao` also
+reads `BAO_ADDR` and `BAO_TOKEN`, but `medusa` does not, so use the `VAULT_`
+names.
 
-- Type: `vault`
+- Type: `openbao`
 - Arguments:
-  - `path` (`string`): [Vault] path where to load files from.
+  - `path` (`string`): [OpenBao] path where to load files from.
   - `listing` (`DirectoryListing`): Determines which files will be written into
     the working directory. This importer interprets keys deeply, meaning it will
     import subdirectories/subkeys to subdirectories in the working directory
@@ -43,4 +46,4 @@ Changes the working directory optionally creating it if it doesn't exist.
   - `path` (`path`): Path to the new working directory (relative to current).
 
 [`medusa`]: https://github.com/jonasvinther/medusa
-[Vault]: https://www.vaultproject.io/
+[OpenBao]: https://openbao.org/

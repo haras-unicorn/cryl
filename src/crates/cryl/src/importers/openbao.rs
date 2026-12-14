@@ -8,8 +8,8 @@ use crate::common::{
   list_directory, save_atomic,
 };
 
-/// Vault importer - imports specified files from a Vault KV path to current directory
-pub fn import_vault(
+/// OpenBao importer - imports specified files from an OpenBao KV path to current directory
+pub fn import_openbao(
   path: &str,
   format: Format,
   listing: &Path,
@@ -30,7 +30,7 @@ pub fn import_vault(
       }
       Err(e) => {
         return Err(CrylError::Import {
-          importer: "vault".to_string(),
+          importer: "openbao".to_string(),
           message: format!("Failed to execute command: {}", e),
         });
       }
@@ -42,7 +42,7 @@ pub fn import_vault(
         return Ok(None);
       }
       return Err(CrylError::Import {
-        importer: "vault".to_string(),
+        importer: "openbao".to_string(),
         message: format!(
           "Command failed with status: {}\nstderr: {}",
           output.status,
@@ -56,7 +56,7 @@ pub fn import_vault(
       Ok(content) => content,
       Err(e) => {
         return Err(CrylError::Import {
-          importer: "vault".to_string(),
+          importer: "openbao".to_string(),
           message: format!("Invalid UTF-8 from command: {}", e),
         });
       }
@@ -67,7 +67,7 @@ pub fn import_vault(
       Ok(parsed) => parsed,
       Err(e) => {
         return Err(CrylError::Import {
-          importer: "vault".to_string(),
+          importer: "openbao".to_string(),
           message: format!("Failed to parse command YAML output: {}", e),
         });
       }
@@ -82,7 +82,7 @@ pub fn import_vault(
             return Ok(None);
           }
           return Err(CrylError::Import {
-            importer: "vault".to_string(),
+            importer: "openbao".to_string(),
             message: format!("Invalid type for key: {}", path),
           });
         }
@@ -101,7 +101,7 @@ pub fn import_vault(
   // and because medusa puts everything under that
   let Some(last_component) = path.split("/").last().to_owned() else {
     return Err(CrylError::Import {
-      importer: "vault".to_string(),
+      importer: "openbao".to_string(),
       message: "Path is empty".to_string(),
     });
   };
@@ -117,12 +117,12 @@ pub fn import_vault(
       .output(),
   );
 
-  // Execute vault kv get command
-  let vault_result = process_output_into_yaml_mapping(
+  // Execute bao kv get command
+  let bao_result = process_output_into_yaml_mapping(
     path,
     &["data", "data"],
     allow_fail,
-    std::process::Command::new("vault")
+    std::process::Command::new("bao")
       .arg("kv")
       .arg("get")
       .arg("-format=yaml")
@@ -139,9 +139,9 @@ pub fn import_vault(
       save_atomic(path, value.as_slice(), true, false)?;
     }
   }
-  if let Ok(Some(vault_files)) = &vault_result {
-    let vault_listing = list_directory(vault_files, &listing, allow_fail, "/")?;
-    for (key, value) in vault_listing {
+  if let Ok(Some(bao_files)) = &bao_result {
+    let bao_listing = list_directory(bao_files, &listing, allow_fail, "/")?;
+    for (key, value) in bao_listing {
       let path = PathBuf::from_iter(key.split("/"));
       save_atomic(path, value.as_slice(), true, false)?;
     }
@@ -150,13 +150,13 @@ pub fn import_vault(
   // Exit if both failed
   // medusa fails if the target doesn't exist
   // or if the target is just a secret and not a directory
-  // vault is the opposite
+  // bao is the opposite
   // so we only return an error if they both fail
   // not a perfect implementation but a pragmatic one
   if let Err(medusa_error) = medusa_result
-    && let Err(vault_error) = vault_result
+    && let Err(bao_error) = bao_result
   {
-    return Err(CrylError::multiple([medusa_error, vault_error]));
+    return Err(CrylError::multiple([medusa_error, bao_error]));
   }
 
   Ok(())
@@ -165,7 +165,7 @@ pub fn import_vault(
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::common::{TempCurrentDir, vault_container};
+  use crate::common::{TempCurrentDir, openbao_container};
   use serial_test::serial;
   use std::collections::HashMap;
   use std::process::Command;
@@ -173,13 +173,13 @@ mod tests {
   #[tokio::test]
   #[serial(environment)]
   #[serial(working_directory)]
-  async fn test_import_vault_with_real_vault() -> anyhow::Result<()> {
-    let _container = vault_container("vault-import-test").await?;
+  async fn test_import_openbao_with_real_openbao() -> anyhow::Result<()> {
+    let _container = openbao_container("openbao-import-test").await?;
     let key = "kv/my-app";
     let file = "secret.txt";
     let content = "top-secret";
 
-    Command::new("vault")
+    Command::new("bao")
       .args(["kv", "put", &key, &format!("{file}={content}")])
       .output()?;
 
@@ -192,7 +192,7 @@ mod tests {
       &DirectoryListing::Map(listing),
     )?;
 
-    import_vault(key, Format::Json, &listing_path, false)?;
+    import_openbao(key, Format::Json, &listing_path, false)?;
 
     let result = std::fs::read_to_string(file)?;
     assert_eq!(result, content);
@@ -203,15 +203,15 @@ mod tests {
   #[tokio::test]
   #[serial(environment)]
   #[serial(working_directory)]
-  async fn test_import_vault_multiple_with_real_vault() -> anyhow::Result<()> {
-    let _container = vault_container("vault-file-test").await?;
+  async fn test_import_openbao_multiple_with_real_openbao() -> anyhow::Result<()> {
+    let _container = openbao_container("openbao-file-test").await?;
     let key = "kv/my-app";
     let first_file = "secret.txt";
     let first_content = "top-secret";
     let second_file = "config.yaml";
     let second_content = "port: 8080";
 
-    Command::new("vault")
+    Command::new("bao")
       .args([
         "kv",
         "put",
@@ -231,7 +231,7 @@ mod tests {
       &DirectoryListing::Map(listing),
     )?;
 
-    import_vault(key, Format::Json, &listing_path, false)?;
+    import_openbao(key, Format::Json, &listing_path, false)?;
 
     assert_eq!(std::fs::read_to_string(first_file)?, first_content);
     assert_eq!(std::fs::read_to_string(second_file)?, second_content);
@@ -242,8 +242,8 @@ mod tests {
   #[tokio::test]
   #[serial(environment)]
   #[serial(working_directory)]
-  async fn test_import_vault_mixed_depth() -> anyhow::Result<()> {
-    let _container = vault_container("vault-mixed-test").await?;
+  async fn test_import_openbao_mixed_depth() -> anyhow::Result<()> {
+    let _container = openbao_container("openbao-mixed-test").await?;
     let key = "kv/my-app";
     let root_file = "config.yaml";
     let root_content = "port: 8080";
@@ -251,7 +251,7 @@ mod tests {
     let nested_file = "api-key.txt";
     let nested_content = "abc123";
 
-    Command::new("vault")
+    Command::new("bao")
       .args([
         "kv",
         "put",
@@ -274,7 +274,7 @@ mod tests {
       &DirectoryListing::Map(listing),
     )?;
 
-    import_vault(key, Format::Json, &listing_path, false)?;
+    import_openbao(key, Format::Json, &listing_path, false)?;
 
     assert_eq!(std::fs::read_to_string(root_file)?, root_content);
     assert_eq!(
@@ -288,14 +288,14 @@ mod tests {
   #[tokio::test]
   #[serial(environment)]
   #[serial(working_directory)]
-  async fn test_import_vault_deep_nesting() -> anyhow::Result<()> {
-    let _container = vault_container("vault-nested-test").await?;
+  async fn test_import_openbao_deep_nesting() -> anyhow::Result<()> {
+    let _container = openbao_container("openbao-nested-test").await?;
     let key = "kv/my-app";
     let deep_path = "config/production/database";
     let deep_file = "connection.yaml";
     let deep_content = "host: localhost\nport: 5432";
 
-    Command::new("vault")
+    Command::new("bao")
       .args([
         "kv",
         "put",
@@ -316,7 +316,7 @@ mod tests {
       &DirectoryListing::Map(listing),
     )?;
 
-    import_vault(key, Format::Json, &listing_path, false)?;
+    import_openbao(key, Format::Json, &listing_path, false)?;
 
     assert!(Path::new(&deep_path).exists());
     assert_eq!(
@@ -331,7 +331,7 @@ mod tests {
       .collect();
     assert!(
       !root_entries.contains(&deep_file.to_string()),
-      "Should have no root files with this vault structure"
+      "Should have no root files with this OpenBao structure"
     );
 
     Ok(())
@@ -340,8 +340,8 @@ mod tests {
   #[tokio::test]
   #[serial(environment)]
   #[serial(working_directory)]
-  async fn test_import_vault_missing_path_allow_fail() -> anyhow::Result<()> {
-    let _container = vault_container("vault-missing-test").await?;
+  async fn test_import_openbao_missing_path_allow_fail() -> anyhow::Result<()> {
+    let _container = openbao_container("openbao-missing-test").await?;
     let _temp = TempCurrentDir::new()?;
 
     // Empty listing — no files expected
@@ -352,7 +352,7 @@ mod tests {
       &DirectoryListing::Map(listing),
     )?;
 
-    import_vault("kv/nonexistent", Format::Json, &listing_path, true)?;
+    import_openbao("kv/nonexistent", Format::Json, &listing_path, true)?;
 
     Ok(())
   }

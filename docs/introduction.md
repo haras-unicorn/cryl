@@ -112,7 +112,7 @@ In addition to the main commands above, `cryl` provides several other commands:
   stdout. This can be useful for IDE integration or validation tools.
 
 - `cryl import <importer> [args]`: Run a specific importer directly. This allows
-  you to test any importer (copy, vault, vault-file) without a full
+  you to test any importer (copy, openbao) without a full
   specification. See the [Importers](importers.md) chapter for available
   importers and their arguments.
 
@@ -122,7 +122,7 @@ In addition to the main commands above, `cryl` provides several other commands:
   generators and their arguments.
 
 - `cryl export <exporter> [args]`: Run a specific exporter directly. This allows
-  you to test any exporter (copy, vault, vault-file) without a full
+  you to test any exporter (copy, openbao) without a full
   specification. See the [Exporters](exporters.md) chapter for available
   exporters and their arguments.
 
@@ -240,8 +240,8 @@ variants:
   ```
 
 Some generators/importers/exporters will interpret keys/paths in a flat manner
-while some will interpret them in a deep manner. In example, the `vault`
-exporter will export to vault following the directory structure when using
+while some will interpret them in a deep manner. In example, the `openbao`
+exporter will export to OpenBao following the directory structure when using
 non-map variants and split keys with a forward slash (`/`) when using the map
 variant. On the other hand, the SOPS generator will flatten all keys/paths using
 a dash (`-`) to form kebab-cased keys in the private YAML file.

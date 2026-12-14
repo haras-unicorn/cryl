@@ -17,7 +17,7 @@
             mkpasswd
             openssh
             wireguard-tools
-            vault
+            openbao
             vault-medusa
             libargon2
             ssss
@@ -55,24 +55,6 @@
 
         vendor = craneLib.vendorCargoDeps {
           src = craneLib.cleanCargoSource self;
-        };
-
-        goArch = final.stdenv.hostPlatform.go.GOARCH;
-
-        vaultImageHashes = {
-          amd64 = "sha256-LjRbqQykPXWgpjZqq09bAjcqLKxSmz+Y0uGYP8TmUII=";
-        };
-
-        vaultImage = final.harasPackages.makePodmanImage {
-          imageName = "hashicorp/vault";
-          imageDigest = "sha256:14be0a8eb323181a56d10facab3b424809d9921e85d2f2678126ce232766a8e1";
-          hash =
-            vaultImageHashes.${goArch}
-              or (builtins.throw "hashicorp/vault has no ${goArch} hash, get it with nix-prefetch-docker");
-          os = "linux";
-          arch = goArch;
-          finalImageName = "docker.io/hashicorp/vault";
-          finalImageTag = "1.14";
         };
 
         versionPatches = lib.concatStringsSep "\n" (
@@ -140,7 +122,6 @@
         cryl-toolchain = rust;
         cryl-tools = toolbox;
         cryl-vendor = vendor;
-        cryl-image-vault = vaultImage;
         cryl-unwrapped = unwrapped;
         cryl-standalone = bundled;
         cryl = wrapped;

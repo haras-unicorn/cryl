@@ -4,8 +4,8 @@ use crate::common::{
 };
 use std::path::Path;
 
-/// Vault exporter - exports all files in directory listing
-pub fn export_vault(
+/// OpenBao exporter - exports all files in directory listing
+pub fn export_openbao(
   path: &str,
   format: Format,
   listing: &Path,
@@ -33,7 +33,7 @@ pub fn export_vault(
   // Convert to yaml string
   let yaml_content =
     serde_yaml::to_string(&yaml_map).map_err(|e| CrylError::Export {
-      exporter: "vault".to_string(),
+      exporter: "openbao".to_string(),
       message: format!("Failed to serialize YAML: {}", e),
     })?;
 
@@ -47,7 +47,7 @@ pub fn export_vault(
     .stderr(std::process::Stdio::piped())
     .spawn()
     .map_err(|e| CrylError::Export {
-      exporter: "vault".to_string(),
+      exporter: "openbao".to_string(),
       message: format!("Failed to spawn medusa import: {}", e),
     })?;
 
@@ -55,25 +55,25 @@ pub fn export_vault(
   use std::io::Write;
   {
     let stdin = output.stdin.as_mut().ok_or_else(|| CrylError::Export {
-      exporter: "vault".to_string(),
+      exporter: "openbao".to_string(),
       message: "Failed to open medusa stdin".to_string(),
     })?;
     stdin.write_all(yaml_content.as_bytes()).map_err(|e| {
       CrylError::Export {
-        exporter: "vault".to_string(),
+        exporter: "openbao".to_string(),
         message: format!("Failed to write to medusa stdin: {}", e),
       }
     })?;
   }
 
   let output = output.wait_with_output().map_err(|e| CrylError::Export {
-    exporter: "vault".to_string(),
+    exporter: "openbao".to_string(),
     message: format!("Failed to wait for medusa import: {}", e),
   })?;
 
   if !output.status.success() {
     return Err(CrylError::Export {
-      exporter: "vault".to_string(),
+      exporter: "openbao".to_string(),
       message: format!(
         "medusa import failed with status: {}\nstderr: {}",
         output.status,
@@ -87,7 +87,7 @@ pub fn export_vault(
 
 #[cfg(test)]
 mod tests {
-  use crate::common::{Format, TempCurrentDir, vault_container};
+  use crate::common::{Format, TempCurrentDir, openbao_container};
   use serial_test::serial;
   use std::{
     path::{Path, PathBuf},
@@ -98,8 +98,8 @@ mod tests {
   #[tokio::test]
   #[serial(environment)]
   #[serial(working_directory)]
-  async fn test_export_vault_success() -> anyhow::Result<()> {
-    let _container = vault_container("vault-export-test").await?;
+  async fn test_export_openbao_success() -> anyhow::Result<()> {
+    let _container = openbao_container("openbao-export-test").await?;
 
     // Create test files
     let _temp = TempCurrentDir::new()?;
@@ -107,17 +107,17 @@ mod tests {
     std::fs::write("config.yaml", "port: 8080")?;
     std::fs::write("listing.json", r#"{ "type": "flat" }"#)?;
 
-    // Export to vault
-    super::export_vault("kv/my-app", Format::Json, &Path::new("listing.json"))?;
+    // Export to OpenBao
+    super::export_openbao("kv/my-app", Format::Json, &Path::new("listing.json"))?;
 
-    // Verify using vault CLI
-    let output = Command::new("vault")
+    // Verify using the bao CLI
+    let output = Command::new("bao")
       .args(["kv", "get", "-format=json", "kv/my-app"])
       .output()?;
 
     if !output.status.success() {
       anyhow::bail!(
-        "vault kv get failed: {}",
+        "bao kv get failed: {}",
         String::from_utf8_lossy(&output.stderr)
       );
     }
@@ -132,14 +132,14 @@ mod tests {
   #[tokio::test]
   #[serial(environment)]
   #[serial(working_directory)]
-  async fn test_export_vault_empty_directory() -> anyhow::Result<()> {
-    let _container = vault_container("vault-export-empty-test").await?;
+  async fn test_export_openbao_empty_directory() -> anyhow::Result<()> {
+    let _container = openbao_container("openbao-export-empty-test").await?;
 
     let _temp = TempCurrentDir::new()?;
     std::fs::write("listing.json", r#"{ "type": "flat" }"#)?;
 
     // Export from empty directory should succeed
-    super::export_vault(
+    super::export_openbao(
       "kv/empty-app",
       Format::Json,
       &Path::new("listing.json"),
@@ -151,22 +151,22 @@ mod tests {
   #[tokio::test]
   #[serial(environment)]
   #[serial(working_directory)]
-  async fn test_export_vault_with_trailing_slash() -> anyhow::Result<()> {
-    let _container = vault_container("vault-export-slash-test").await?;
+  async fn test_export_openbao_with_trailing_slash() -> anyhow::Result<()> {
+    let _container = openbao_container("openbao-export-slash-test").await?;
 
     let _temp = TempCurrentDir::new()?;
     std::fs::write("data.txt", "test-data")?;
     std::fs::write("listing.json", r#"{ "type": "flat" }"#)?;
 
     // Path with trailing slash should work
-    super::export_vault(
+    super::export_openbao(
       "kv/slash-app/",
       Format::Json,
       &Path::new("listing.json"),
     )?;
 
     // Verify
-    let output = Command::new("vault")
+    let output = Command::new("bao")
       .args(["kv", "get", "-format=json", "kv/slash-app"])
       .output()?;
 
@@ -179,8 +179,8 @@ mod tests {
   #[tokio::test]
   #[serial(environment)]
   #[serial(working_directory)]
-  async fn test_export_vault_subdir() -> anyhow::Result<()> {
-    let _container = vault_container("vault-export-subdir-test").await?;
+  async fn test_export_openbao_subdir() -> anyhow::Result<()> {
+    let _container = openbao_container("openbao-export-subdir-test").await?;
     let _temp = TempCurrentDir::new()?;
 
     let dir = PathBuf::from_str("subdir").unwrap();
@@ -198,15 +198,15 @@ mod tests {
     std::fs::write(second_file, second_content)?;
     std::fs::write("listing.json", r#"{ "type": "deep" }"#)?;
 
-    // Export to vault
-    super::export_vault(key, Format::Json, &Path::new("listing.json"))?;
+    // Export to OpenBao
+    super::export_openbao(key, Format::Json, &Path::new("listing.json"))?;
 
     // Verify using medusa
     let output = Command::new("medusa").args(["export", "kv"]).output()?;
 
     if !output.status.success() {
       anyhow::bail!(
-        "vault kv get failed: {}",
+        "bao kv get failed: {}",
         String::from_utf8_lossy(&output.stderr)
       );
     }

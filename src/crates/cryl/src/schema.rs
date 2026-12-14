@@ -19,8 +19,8 @@ pub struct Specification {
 #[derive(Serialize, Deserialize, Debug, JsonSchema)]
 #[serde(tag = "importer", rename_all = "kebab-case")]
 pub enum Import {
-  /// Import specified files from a Vault KV path.
-  Vault { arguments: VaultImportArgs },
+  /// Import specified files from an OpenBao KV path.
+  Openbao { arguments: OpenbaoImportArgs },
   /// Copy specified files from a base file path.
   Copy { arguments: CopyImportArgs },
   /// Change working directory for subsequent import operations.
@@ -98,8 +98,8 @@ pub enum Generation {
 #[derive(Serialize, Deserialize, Debug, JsonSchema)]
 #[serde(tag = "exporter", rename_all = "kebab-case")]
 pub enum Export {
-  /// Export specified files in current directory to Vault KV path.
-  Vault { arguments: VaultExportArgs },
+  /// Export specified files in current directory to an OpenBao KV path.
+  Openbao { arguments: OpenbaoExportArgs },
   /// Copy specified files in the current directory to a filesystem path.
   Copy { arguments: CopyExportArgs },
   /// Change working directory for subsequent export operations.
@@ -109,10 +109,10 @@ pub enum Export {
   },
 }
 
-/// Arguments for Vault KV import.
+/// Arguments for OpenBao KV import.
 #[derive(Serialize, Deserialize, Debug, JsonSchema)]
-pub struct VaultImportArgs {
-  /// Vault KV path to import from (e.g., "kv/my‑app").
+pub struct OpenbaoImportArgs {
+  /// OpenBao KV path to import from (e.g., "kv/my‑app").
   pub path: String,
   /// Listing of secrets to import from the base path.
   pub listing: DirectoryListing,
@@ -386,10 +386,10 @@ pub struct WorkingDirectoryArgs {
   pub path: String,
 }
 
-/// Arguments for Vault KV export.
+/// Arguments for OpenBao KV export.
 #[derive(Serialize, Deserialize, Debug, JsonSchema)]
-pub struct VaultExportArgs {
-  /// Base Vault KV path (e.g., "kv/my‑app").
+pub struct OpenbaoExportArgs {
+  /// Base OpenBao KV path (e.g., "kv/my‑app").
   pub path: String,
   /// Source file listing.
   pub listing: DirectoryListing,

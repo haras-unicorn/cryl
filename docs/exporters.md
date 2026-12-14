@@ -17,12 +17,12 @@ Copies files overwriting destinations if they already exist.
     `key` file in the `<to>/secret` directory from the `file` file in the
     `subdir` subdirectory of the working directory).
 
-## Vault
+## OpenBao
 
-Exports all files in the current directory into a [Vault] KV store path using
-[`medusa`] and [Vault] CLI.
+Exports all files in the current directory into an [OpenBao] KV store path using
+[`medusa`]. It reads the address and token from `VAULT_ADDR` and `VAULT_TOKEN`.
 
-- Type: `vault`
+- Type: `openbao`
 - Arguments:
   - `path` (`string`): Base KV path. Leading/trailing slashes are trimmed.
   - `listing` (`DirectoryListing`): Determines which files will be inserted into
@@ -39,4 +39,4 @@ Changes the working directory optionally creating it if it doesn't exist.
   - `path` (`path`): Path to the new working directory (relative to current).
 
 [`medusa`]: https://github.com/jonasvinther/medusa
-[Vault]: https://www.vaultproject.io/
+[OpenBao]: https://openbao.org/

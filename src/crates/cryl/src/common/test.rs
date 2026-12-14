@@ -13,13 +13,12 @@ mod test {
   };
   use tokio::net::TcpStream;
 
-  pub async fn vault_container(
+  pub async fn openbao_container(
     root_token: &str,
   ) -> anyhow::Result<ContainerAsync<GenericImage>> {
-    let container = GenericImage::new("hashicorp/vault", "1.14")
+    let container = GenericImage::new("openbao/openbao", "2.7.2")
       .with_exposed_port(8200.tcp())
-      .with_env_var("VAULT_DEV_ROOT_TOKEN_ID", root_token)
-      .with_env_var("SKIP_SETCAP", "true")
+      .with_env_var("BAO_DEV_ROOT_TOKEN_ID", root_token)
       .start()
       .await?;
 
@@ -38,7 +37,7 @@ mod test {
         }
         Err(e) => {
           return Err(anyhow::anyhow!(
-            "Vault port never became reachable: {}\n{}",
+            "OpenBao port never became reachable: {}\n{}",
             e,
             container_logs(&container).await
           ));
@@ -46,13 +45,13 @@ mod test {
       }
     }
 
-    let vault_addr = format!("http://{}", addr);
+    let address = format!("http://{}", addr);
     let client = reqwest::Client::new();
     let health_timeout = Duration::from_secs(10);
 
     loop {
       match client
-        .get(format!("{}/v1/sys/health", vault_addr))
+        .get(format!("{}/v1/sys/health", address))
         .timeout(health_timeout)
         .send()
         .await
@@ -64,7 +63,7 @@ mod test {
         }
         _ => {
           return Err(anyhow::anyhow!(
-            "Vault health check never passed\n{}",
+            "OpenBao health check never passed\n{}",
             container_logs(&container).await
           ));
         }
@@ -73,12 +72,12 @@ mod test {
 
     #[allow(unsafe_code, reason = "Tested in serial tests")]
     unsafe {
-      std::env::set_var("VAULT_ADDR", &vault_addr);
+      std::env::set_var("VAULT_ADDR", &address);
       std::env::set_var("VAULT_TOKEN", root_token);
       std::env::set_var("VAULT_SKIP_VERIFY", "true");
     }
 
-    Command::new("vault")
+    Command::new("bao")
       .args(["secrets", "enable", "-path=kv", "kv-v2"])
       .output()?;
 

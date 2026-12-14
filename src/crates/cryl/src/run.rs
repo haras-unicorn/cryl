@@ -375,7 +375,7 @@ fn run_sandbox(
     "sops",
     "ssh-keygen",
     "wg",
-    "vault",
+    "bao",
     "medusa",
     "nu",
     "argon2",

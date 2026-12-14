@@ -156,9 +156,9 @@ pub enum ImportCommands {
     allow_fail: bool,
   },
 
-  /// Import from Vault
-  Vault {
-    /// Vault path to import from
+  /// Import from OpenBao
+  Openbao {
+    /// OpenBao path to import from
     path: String,
     /// Input format for listing file
     format: Format,
@@ -657,9 +657,9 @@ pub enum ExportCommands {
     to: String,
   },
 
-  /// Export to Vault
-  Vault {
-    /// Base vault path
+  /// Export to OpenBao
+  Openbao {
+    /// Base OpenBao path
     path: String,
     /// Input format for listing file
     format: Format,

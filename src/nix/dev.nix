@@ -61,6 +61,7 @@
             "acreateserial"
             "attrset"
             "authtool"
+            "bao"
             "bubblewrap"
             "bwrap"
             "cachix"
@@ -99,6 +100,7 @@
             "nixpkgs"
             "nosandbox"
             "nushell"
+            "openbao"
             "paramgen"
             "pathlen"
             "pkeyopt"
@@ -603,7 +605,7 @@
           test = {
             podman = {
               enable = true;
-              images = [ self.packages.${system}.cryl-image-vault ];
+              images = [ pkgs.harasPackages.image-openbao-2 ];
             };
             packages = [
               rust
