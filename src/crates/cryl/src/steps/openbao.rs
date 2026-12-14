@@ -12,6 +12,7 @@ use crate::common::{
 };
 use crate::context::Context;
 use crate::steps::Step;
+use crate::tools;
 
 /// Copy listed files between the working directory and an OpenBao KV path,
 /// overwriting what is on the side they go to.
@@ -108,13 +109,13 @@ impl Openbao {
     };
 
     let below = context
-      .tool("medusa")
+      .tool(tools::MEDUSA)
       .arg("export")
       .arg(path)
       .run()
       .and_then(|output| yaml_at(&output, &[name]));
     let at = context
-      .tool("bao")
+      .tool(tools::BAO)
       .arg("kv")
       .arg("get")
       .arg("-format=yaml")
@@ -163,7 +164,7 @@ impl Openbao {
     let secrets: serde_yaml::Value =
       InMemoryFilesystem::from_listing(files, "/").into();
     context
-      .tool("medusa")
+      .tool(tools::MEDUSA)
       .arg("import")
       .arg(path)
       .arg("-")

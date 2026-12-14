@@ -1,15 +1,14 @@
 //! The `manifest` step: write a manifest of the working directory
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use crate::common::Access;
 use crate::common::{
-  CrylResult, DirectoryListing, Format, relative_inside, serialize,
+  Access, CrylResult, DirectoryListing, Format, relative_inside, serialize,
 };
-use crate::context::Context;
-use crate::manifest::Manifest;
+use crate::context::{Context, Invocation};
 use crate::steps::Step;
-use crate::versions::tool_names;
+use crate::tools;
 
 /// Write a manifest of the working directory: the cryl and tool versions,
 /// hashes of how cryl was started, and a hash of every file in the working
@@ -35,11 +34,43 @@ pub struct Arguments {
 
 /// See [`Arguments`]
 #[derive(Debug)]
-pub struct ManifestStep {
+pub struct Manifest {
   arguments: Arguments,
 }
 
-impl Step for ManifestStep {
+/// What a manifest records
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Record {
+  /// Version of cryl itself
+  pub cryl_version: String,
+  /// When the manifest was written, in RFC 3339
+  pub timestamp: String,
+  /// SHA256 of each environment variable cryl was started with
+  pub environment_hashes: HashMap<String, String>,
+  /// The tools found on `PATH`, by their name
+  pub tools: HashMap<String, ToolRecord>,
+  /// SHA256 of the canonical working directory cryl was started in
+  pub working_directory_hash: String,
+  /// SHA256 of the command line, space delimited
+  pub cli_hash: String,
+  /// SHA256 of the specification, when the run had one
+  pub spec_hash: Option<String>,
+  /// Format of the specification, when the run had one
+  pub spec_format: Option<String>,
+  /// SHA256 of each file of the working directory, by its `/` delimited path
+  pub output_hashes: HashMap<String, String>,
+}
+
+/// What a manifest records about a tool
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct ToolRecord {
+  /// Version of the package that provides it
+  pub version: String,
+  /// Canonical path of its binary
+  pub path: String,
+}
+
+impl Step for Manifest {
   type Schema = Arguments;
   type Command = Arguments;
   type Arguments = Arguments;
@@ -56,25 +87,74 @@ impl Step for ManifestStep {
     };
     let itself = own_key(path);
 
-    let mut manifest = Manifest::new(context.invocation());
-    for tool in tool_names() {
-      manifest.record_tool(tool);
+    let mut record = Record::new(context.invocation());
+    for (binary, package) in tools::binaries() {
+      record.record_tool(binary, package.version);
     }
     let files =
       context.list(Path::new("."), &DirectoryListing::Deep, false, "/")?;
     for (key, content) in files {
       if Some(&key) != itself.as_ref() {
-        manifest.record_output(&key, &content);
+        record.record_output(&key, &content);
       }
     }
 
-    let content = serialize(&manifest, format)?;
+    let content = serialize(&record, format)?;
     context.write(path, content.as_bytes(), Access::Public, true)
   }
 
   fn exports(&self) -> bool {
     false
   }
+}
+
+impl Record {
+  /// Start the record of a run started as `invocation`
+  pub fn new(invocation: &Invocation) -> Self {
+    let specification = invocation.specification.as_ref();
+    Self {
+      cryl_version: tools::cryl_version().to_string(),
+      timestamp: chrono::Utc::now().to_rfc3339(),
+      environment_hashes: invocation
+        .environment
+        .iter()
+        .map(|(key, value)| (key.clone(), hash(value.as_bytes())))
+        .collect(),
+      tools: HashMap::new(),
+      working_directory_hash: hash(invocation.working_directory.as_bytes()),
+      cli_hash: hash(invocation.command_line.as_bytes()),
+      spec_hash: specification.map(|source| hash(source.content.as_bytes())),
+      spec_format: specification.map(|source| source.format.to_string()),
+      output_hashes: HashMap::new(),
+    }
+  }
+
+  /// Record the tool `binary` with the `version` of its package, if it is on
+  /// `PATH`
+  pub fn record_tool(&mut self, binary: &str, version: &str) {
+    if let Ok(found) = which::which(binary)
+      && let Ok(canonical) = std::fs::canonicalize(&found)
+    {
+      self.tools.insert(
+        binary.to_string(),
+        ToolRecord {
+          version: version.to_string(),
+          path: canonical.to_string_lossy().to_string(),
+        },
+      );
+    }
+  }
+
+  /// Record an output file, by its `/` delimited path, and its hash
+  pub fn record_output(&mut self, path: &str, content: &[u8]) {
+    self.output_hashes.insert(path.to_string(), hash(content));
+  }
+}
+
+/// SHA256 of `content` in hex
+pub fn hash(content: &[u8]) -> String {
+  use sha2::{Digest, Sha256};
+  hex::encode(Sha256::digest(content))
 }
 
 /// The key the manifest at `path` gets in a deep listing of the working
@@ -92,10 +172,8 @@ fn own_key(path: &Path) -> Option<String> {
 mod tests {
   use super::*;
   use crate::common::TempCurrentDir;
-  use crate::context::DiskContext;
-  use crate::context::{Invocation, SpecificationSource};
+  use crate::context::{DiskContext, SpecificationSource};
   use serial_test::serial;
-  use std::collections::HashMap;
 
   fn manifest(path: &str, format: Option<Format>) -> CrylResult<()> {
     let invocation = Invocation {
@@ -107,20 +185,28 @@ mod tests {
         format: Format::Json,
       }),
     };
-    ManifestStep::new(Arguments {
+    Manifest::new(Arguments {
       path: PathBuf::from(path),
       format,
     })
     .run(&DiskContext::new(false, invocation))
   }
 
-  fn read(path: &str) -> anyhow::Result<Manifest> {
+  fn read(path: &str) -> anyhow::Result<Record> {
     Ok(serde_json::from_str(&std::fs::read_to_string(path)?)?)
   }
 
   #[test]
+  fn test_hash() {
+    assert_eq!(
+      hash(b"test data"),
+      "916f0027a575074ce72a331777c3478d6513f786a591bd892da1a577bf2335f9"
+    );
+  }
+
+  #[test]
   #[serial(working_directory)]
-  fn test_manifest_hashes_working_directory() -> anyhow::Result<()> {
+  fn test_manifest() -> anyhow::Result<()> {
     let _temp = TempCurrentDir::new()?;
     std::fs::create_dir_all("sub")?;
     std::fs::write("file.txt", "content")?;
@@ -129,25 +215,28 @@ mod tests {
     manifest("cryl-manifest.json", None)?;
 
     let written = read("cryl-manifest.json")?;
-    assert_eq!(written.output_hashes.len(), 2);
     assert_eq!(
-      written.output_hashes.get("file.txt"),
-      Some(&Manifest::compute_hash(b"content"))
+      written.output_hashes,
+      HashMap::from([
+        ("file.txt".to_string(), hash(b"content")),
+        ("sub/nested.txt".to_string(), hash(b"nested")),
+      ])
     );
-    assert_eq!(
-      written.output_hashes.get("sub/nested.txt"),
-      Some(&Manifest::compute_hash(b"nested"))
-    );
-    assert_eq!(
-      written.cli_hash,
-      Manifest::compute_hash(b"cryl path spec.json")
-    );
-    assert_eq!(written.spec_hash, Some(Manifest::compute_hash(b"{}")));
-    assert_eq!(
-      written.environment_hashes.get("KEY"),
-      Some(&Manifest::compute_hash(b"value"))
-    );
+    assert_eq!(written.cli_hash, hash(b"cryl path spec.json"));
+    assert_eq!(written.working_directory_hash, hash(b"/start"));
+    assert_eq!(written.spec_hash, Some(hash(b"{}")));
+    assert_eq!(written.spec_format.as_deref(), Some("json"));
+    assert_eq!(written.environment_hashes.get("KEY"), Some(&hash(b"value")));
+    assert_eq!(written.cryl_version, tools::cryl_version());
+    assert!(written.tools.contains_key(tools::OPENSSL));
     Ok(())
+  }
+
+  #[test]
+  fn test_record_without_specification() {
+    let record = Record::new(&Invocation::default());
+    assert_eq!(record.spec_hash, None);
+    assert_eq!(record.spec_format, None);
   }
 
   #[test]
@@ -173,10 +262,10 @@ mod tests {
     manifest("manifest.yaml", None)?;
     manifest("manifest.out", Some(Format::Toml))?;
 
-    let yaml: Manifest =
+    let yaml: Record =
       serde_yaml::from_str(&std::fs::read_to_string("manifest.yaml")?)?;
     assert!(yaml.output_hashes.is_empty());
-    let toml: Manifest =
+    let toml: Record =
       toml::from_str(&std::fs::read_to_string("manifest.out")?)?;
     assert!(toml.output_hashes.contains_key("manifest.yaml"));
     assert!(manifest("manifest.out", None).is_err());

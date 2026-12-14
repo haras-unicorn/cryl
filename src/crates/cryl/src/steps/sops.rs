@@ -12,6 +12,7 @@ use crate::common::{
 };
 use crate::context::Context;
 use crate::steps::Step;
+use crate::tools;
 
 /// Collect the listed files of the working directory into a YAML file, and
 /// encrypt it with `sops` for an age recipient. Keys are the listed paths with
@@ -102,7 +103,7 @@ impl Step for Sops {
       let input = scratch.path().join("secrets.yaml");
       context.write(&input, plain, Access::Private, true)?;
       context
-        .tool("sops")
+        .tool(tools::SOPS)
         .arg("encrypt")
         .arg("--input-type")
         .arg("yaml")

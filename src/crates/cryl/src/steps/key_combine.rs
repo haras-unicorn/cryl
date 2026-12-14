@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use crate::common::{Access, CrylError, CrylResult};
 use crate::context::Context;
 use crate::steps::Step;
+use crate::tools;
 
 /// Rebuild a key from the Shamir shares `key-split` made. The key ends with a
 /// newline, see `key-split`.
@@ -71,7 +72,7 @@ impl Step for KeyCombine {
       input.push('\n');
     }
     let rebuilt = context
-      .tool("ssss-combine")
+      .tool(tools::SSSS_COMBINE)
       .arg("-t")
       .arg(threshold.to_string())
       .arg("-q")

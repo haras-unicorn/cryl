@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use crate::common::CrylResult;
 use crate::context::Context;
 use crate::steps::Step;
+use crate::tools;
 
 /// Generate a WireGuard key pair. Without `renew`, an existing private key is
 /// kept and a missing public key is derived from it, so the two always match.
@@ -50,10 +51,11 @@ impl Step for WireguardKey {
       renew,
     } = &self.arguments;
 
-    let derive =
-      |private: &[u8]| context.tool("wg").arg("pubkey").stdin(private).run();
+    let derive = |private: &[u8]| {
+      context.tool(tools::WG).arg("pubkey").stdin(private).run()
+    };
     let generate = || -> CrylResult<(Vec<u8>, Vec<u8>)> {
-      let private = context.tool("wg").arg("genkey").run()?;
+      let private = context.tool(tools::WG).arg("genkey").run()?;
       let public = derive(&private)?;
       Ok((private, public))
     };

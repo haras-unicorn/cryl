@@ -50,6 +50,7 @@ pub fn save_atomic<P: AsRef<Path>>(
   Ok(())
 }
 
+/// Which files of a directory, or of a tree of values, a step reads
 #[derive(
   Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]

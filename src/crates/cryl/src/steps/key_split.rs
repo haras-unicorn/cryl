@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use crate::common::{Access, CrylError, CrylResult};
 use crate::context::Context;
 use crate::steps::Step;
+use crate::tools;
 
 /// Split a key into Shamir shares, saved as `<prefix>-0`, `<prefix>-1` and so
 /// on. Any `threshold` of them rebuild the key with `key-combine`.
@@ -88,7 +89,7 @@ impl Step for KeySplit {
 
     let content = context.read(key)?;
     let output = context
-      .tool("ssss-split")
+      .tool(tools::SSSS_SPLIT)
       .arg("-t")
       .arg(threshold.to_string())
       .arg("-n")

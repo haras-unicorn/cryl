@@ -1,8 +1,7 @@
 //! CLI argument parsing for cryl
 
-use crate::common::Format;
-use crate::steps::Commanded;
-use clap::{Args, Parser, Subcommand};
+use clap::{ArgAction, Args, Parser, Subcommand};
+use cryl::prelude::*;
 
 /// cryl - Secret generation tool
 ///
@@ -41,8 +40,12 @@ pub enum Commands {
     sandbox: SandboxArgs,
   },
 
-  /// Print JSON schema to stdout
-  Schema,
+  /// Print the JSON Schema of specifications to stdout
+  Schema {
+    /// Indent the schema
+    #[arg(long, default_value_t = true, action = ArgAction::Set)]
+    pretty: bool,
+  },
 
   /// Run one step in the current working directory, without the sandbox
   #[command(subcommand)]

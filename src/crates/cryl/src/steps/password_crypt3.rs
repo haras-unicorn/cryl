@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use crate::common::{CrylError, CrylResult, generate_random_alphanumeric};
 use crate::context::Context;
 use crate::steps::Step;
+use crate::tools;
 
 /// Generate a random alphanumeric password and its yescrypt hash in the
 /// crypt(3) format that `/etc/shadow` uses, made with `mkpasswd`. Without
@@ -65,7 +66,7 @@ impl Step for PasswordCrypt3 {
 
     let hash = |password: &[u8]| {
       context
-        .tool("mkpasswd")
+        .tool(tools::MKPASSWD)
         .arg("--stdin")
         .arg("--method=yescrypt")
         .stdin(password)

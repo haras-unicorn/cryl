@@ -6,6 +6,7 @@ use crate::common::Access;
 use crate::common::CrylResult;
 use crate::context::Context;
 use crate::steps::Step;
+use crate::tools;
 
 /// Generate a CephFS key
 #[derive(
@@ -46,7 +47,10 @@ impl Step for CephKey {
     if context.existing(name, *renew)?.is_some() {
       return Ok(());
     }
-    let key = context.tool("ceph-authtool").arg("--gen-print-key").run()?;
+    let key = context
+      .tool(tools::CEPH_AUTHTOOL)
+      .arg("--gen-print-key")
+      .run()?;
     context.write(name, &key, Access::Private, true)
   }
 

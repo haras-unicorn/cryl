@@ -1,7 +1,10 @@
 //! cryl - Secret generation tool
 //!
-//! A high-performance, sandboxed CLI tool for generating, encrypting, and
-//! managing infrastructure secrets.
+//! Runs the steps of a specification that import, generate and export
+//! secrets. A [`Specification`](schema::Specification) lists
+//! [`Specified`](steps::Specified) steps, and each runs in a
+//! [`Context`](context::Context), which [`DiskContext`](context::DiskContext)
+//! implements on disk. `use cryl::prelude::*` brings in what that takes.
 
 #![deny(unsafe_code)]
 #![deny(
@@ -16,8 +19,24 @@
 
 mod common;
 pub mod context;
-mod manifest;
+pub mod schema;
 pub mod steps;
-mod versions;
+pub mod tools;
 
-pub use common::*;
+pub use common::{
+  Access, CrylError, CrylResult, Direction, DirectoryListing, Format,
+  MultiCrylError, TlsAlgorithm, deserialize, serialize,
+};
+
+/// What running steps takes, for `use cryl::prelude::*`
+pub mod prelude {
+  pub use crate::common::{
+    Access, CrylError, CrylResult, Direction, DirectoryListing, Format,
+    deserialize,
+  };
+  pub use crate::context::{
+    Context, DiskContext, Invocation, SpecificationSource,
+  };
+  pub use crate::schema::Specification;
+  pub use crate::steps::{Commanded, Specified, Step};
+}

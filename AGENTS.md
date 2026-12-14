@@ -8,10 +8,15 @@ Nix flake built on haraspkgs. `README.md` is the user-facing overview, and
 
 ## Structure
 
-- `src/crates/cryl/`: the only crate, both a library and a binary.
-  - `src/main.rs` is the entry point and `src/cli.rs` has the `clap` structs.
-  - `src/run.rs` runs a specification, and `src/schema.rs` is its top level
-    type. `assets/schema.json` is the JSON Schema generated from it.
+- `src/crates/cryl/`: the only crate, a library and a binary that uses it.
+  - The library is `src/lib.rs` and its modules. Its `prelude` has what running
+    steps takes, and everything public is meant to be.
+  - The binary is `src/main.rs`, `src/cli.rs` with the `clap` structs,
+    `src/run.rs` that reads specifications and runs their steps, and
+    `src/sandbox.rs` that runs them again inside `bwrap` and hands over how cryl
+    was started.
+  - `src/schema.rs` is the top level type of a specification, and
+    `assets/schema.json` is the JSON Schema generated from it.
   - `src/steps/` has one file per step. Each implements the `Step` trait in
     `src/steps/mod.rs` with its arguments as written in a specification and as
     given to `cryl step`. The `steps!` list in `mod.rs` names every step once
@@ -20,14 +25,13 @@ Nix flake built on haraspkgs. `README.md` is the user-facing overview, and
   - `src/context.rs` has the `Context` trait that steps run in: the settings of
     the run and the operations steps share (reading, listing and writing files,
     running tools). `DiskContext` implements it on disk.
-  - `src/manifest.rs` has the manifest the `manifest` step writes: cryl version,
-    tool versions, hashes of how cryl was started and of every file in the
-    working directory.
-  - `src/versions.rs` records the versions of the external tools a run used.
+  - `src/tools.rs` is the one list of the external tools cryl runs and the
+    packages that provide them. Steps run its binaries, the sandbox links them
+    in, and the Nix build patches their versions in for the manifest.
   - `src/common/` has what the rest shares: errors, formats, file helpers and
     the OpenSSL configurations.
   - `tests/` has the end-to-end tests that run the binary, with their shared
-    helpers in `tests/common/`.
+    helpers in `tests/common.rs`.
 - `src/nix/`: all the Nix, each file is a haraspkgs flake module.
   - `dev.nix` is the dev shell, its checks, formatters, generated files and
     workflows.
@@ -49,10 +53,11 @@ dry run skips the steps that export. Without `--nosandbox`, the binary starts
 itself again inside `bwrap` with `CRYL_SANDBOX` set and an empty environment.
 That second process, the worker, sees only what the sandbox mounts and runs the
 steps. If `CRYL_SANDBOX` is already set, the process is the worker. The sandbox
-construction is in `src/run.rs`. `cryl step` runs one step, without the sandbox.
+construction is in `src/sandbox.rs`. `cryl step` runs one step, without the
+sandbox.
 
-The external tools (for example `openssl`, `age`, `sops`, `ssh-keygen`) are
-found on `PATH`. The Nix package wraps the binary so they are there.
+The external tools (for example `openssl`, `age-keygen`, `sops`, `ssh-keygen`)
+are found on `PATH`. The Nix package wraps the binary so they are there.
 
 ## Conventions
 
@@ -65,7 +70,8 @@ found on `PATH`. The Nix package wraps the binary so they are there.
 - Public items have `///` docs. Explain with names and doc comments rather than
   inline comments.
 - A new step needs its file in `src/steps/`, a line in the `steps!` list, and
-  then `dev schema`.
+  then `dev schema`. A new tool needs its constant and package in
+  `src/tools.rs`, and the package in the tool set in `src/nix/packages.nix`.
 
 ## Testing
 

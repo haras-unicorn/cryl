@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use crate::common::{CrylError, CrylResult, generate_random_alphanumeric};
 use crate::context::Context;
 use crate::steps::Step;
+use crate::tools;
 
 /// Generate a random alphanumeric password and its argon2id hash, with 19 MiB
 /// of memory, 2 iterations and 1 thread. Without `renew`, an existing password
@@ -63,13 +64,13 @@ impl Step for Password {
 
     let hash = |password: &[u8]| -> CrylResult<Vec<u8>> {
       let salt = context
-        .tool("openssl")
+        .tool(tools::OPENSSL)
         .arg("rand")
         .arg("-base64")
         .arg("32")
         .run()?;
       context
-        .tool("argon2")
+        .tool(tools::ARGON2)
         .arg(String::from_utf8_lossy(&salt).trim())
         .arg("-e")
         .arg("-id")

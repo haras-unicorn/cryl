@@ -59,7 +59,7 @@
 
         versionPatches = lib.concatStringsSep "\n" (
           lib.mapAttrsToList (name: tool: ''
-            sed -i 's|versions.insert("${name}", "dev")|versions.insert("${name}", "${tool.version or "unknown"}")|' ${cratePath}/src/versions.rs
+            sed -i 's|package("${name}", "dev"|package("${name}", "${tool.version or "unknown"}"|' ${cratePath}/src/tools.rs
           '') tools
         );
 

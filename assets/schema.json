@@ -123,6 +123,7 @@
       ]
     },
     "DirectoryListing": {
+      "description": "Which files of a directory, or of a tree of values, a step reads",
       "oneOf": [
         {
           "description": "List only files in current directory",
@@ -581,6 +582,7 @@
       "description": "A step as a specification lists it, named in its `step` field",
       "oneOf": [
         {
+          "description": "The `copy` step",
           "type": "object",
           "properties": {
             "step": {
@@ -594,6 +596,7 @@
           ]
         },
         {
+          "description": "The `openbao` step",
           "type": "object",
           "properties": {
             "step": {
@@ -607,6 +610,7 @@
           ]
         },
         {
+          "description": "The `working-directory` step",
           "type": "object",
           "properties": {
             "step": {
@@ -620,6 +624,7 @@
           ]
         },
         {
+          "description": "The `manifest` step",
           "type": "object",
           "properties": {
             "step": {
@@ -633,6 +638,7 @@
           ]
         },
         {
+          "description": "The `text` step",
           "type": "object",
           "properties": {
             "step": {
@@ -646,6 +652,7 @@
           ]
         },
         {
+          "description": "The `json` step",
           "type": "object",
           "properties": {
             "step": {
@@ -659,6 +666,7 @@
           ]
         },
         {
+          "description": "The `yaml` step",
           "type": "object",
           "properties": {
             "step": {
@@ -672,6 +680,7 @@
           ]
         },
         {
+          "description": "The `toml` step",
           "type": "object",
           "properties": {
             "step": {
@@ -685,6 +694,7 @@
           ]
         },
         {
+          "description": "The `env` step",
           "type": "object",
           "properties": {
             "step": {
@@ -698,6 +708,7 @@
           ]
         },
         {
+          "description": "The `mustache` step",
           "type": "object",
           "properties": {
             "step": {
@@ -711,6 +722,7 @@
           ]
         },
         {
+          "description": "The `script` step",
           "type": "object",
           "properties": {
             "step": {
@@ -724,6 +736,7 @@
           ]
         },
         {
+          "description": "The `id` step",
           "type": "object",
           "properties": {
             "step": {
@@ -737,6 +750,7 @@
           ]
         },
         {
+          "description": "The `key` step",
           "type": "object",
           "properties": {
             "step": {
@@ -750,6 +764,7 @@
           ]
         },
         {
+          "description": "The `pin` step",
           "type": "object",
           "properties": {
             "step": {
@@ -763,6 +778,7 @@
           ]
         },
         {
+          "description": "The `password` step",
           "type": "object",
           "properties": {
             "step": {
@@ -776,6 +792,7 @@
           ]
         },
         {
+          "description": "The `password-crypt-3` step",
           "type": "object",
           "properties": {
             "step": {
@@ -789,6 +806,7 @@
           ]
         },
         {
+          "description": "The `age-key` step",
           "type": "object",
           "properties": {
             "step": {
@@ -802,6 +820,7 @@
           ]
         },
         {
+          "description": "The `ssh-key` step",
           "type": "object",
           "properties": {
             "step": {
@@ -815,6 +834,7 @@
           ]
         },
         {
+          "description": "The `wireguard-key` step",
           "type": "object",
           "properties": {
             "step": {
@@ -828,6 +848,7 @@
           ]
         },
         {
+          "description": "The `ceph-key` step",
           "type": "object",
           "properties": {
             "step": {
@@ -841,6 +862,7 @@
           ]
         },
         {
+          "description": "The `key-split` step",
           "type": "object",
           "properties": {
             "step": {
@@ -854,6 +876,7 @@
           ]
         },
         {
+          "description": "The `key-combine` step",
           "type": "object",
           "properties": {
             "step": {
@@ -867,6 +890,7 @@
           ]
         },
         {
+          "description": "The `sops` step",
           "type": "object",
           "properties": {
             "step": {
@@ -880,6 +904,7 @@
           ]
         },
         {
+          "description": "The `tls-root` step",
           "type": "object",
           "properties": {
             "step": {
@@ -893,6 +918,7 @@
           ]
         },
         {
+          "description": "The `tls-intermediary` step",
           "type": "object",
           "properties": {
             "step": {
@@ -906,6 +932,7 @@
           ]
         },
         {
+          "description": "The `tls-leaf` step",
           "type": "object",
           "properties": {
             "step": {
@@ -914,19 +941,6 @@
             }
           },
           "$ref": "#/$defs/TlsLeafArguments",
-          "required": [
-            "step"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "step": {
-              "type": "string",
-              "const": "tls-dhparam"
-            }
-          },
-          "$ref": "#/$defs/TlsDhparamArguments",
           "required": [
             "step"
           ]
@@ -1005,24 +1019,6 @@
           "type": "string",
           "const": "rsa"
         }
-      ]
-    },
-    "TlsDhparamArguments": {
-      "description": "Generate 2048 bit Diffie-Hellman parameters. They take a while, so they are\nonly generated when the file is missing or `renew` is on.",
-      "type": "object",
-      "properties": {
-        "name": {
-          "description": "Path of the parameters",
-          "type": "string"
-        },
-        "renew": {
-          "description": "Overwrite the parameters if they exist",
-          "type": "boolean",
-          "default": false
-        }
-      },
-      "required": [
-        "name"
       ]
     },
     "TlsIntermediaryArguments": {

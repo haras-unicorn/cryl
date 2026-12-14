@@ -6,6 +6,7 @@ use std::path::Path;
 
 use crate::common::{Access, CrylResult, TlsAlgorithm};
 use crate::context::Context;
+use crate::tools;
 
 /// A new private key
 pub fn private_key<C: Context>(
@@ -13,7 +14,7 @@ pub fn private_key<C: Context>(
   algorithm: TlsAlgorithm,
 ) -> CrylResult<Vec<u8>> {
   context
-    .tool("openssl")
+    .tool(tools::OPENSSL)
     .arg("genpkey")
     .arg("-algorithm")
     .arg(algorithm.name())
@@ -36,7 +37,7 @@ pub fn self_signed<C: Context>(
   context.write(&key_path, key, Access::Private, true)?;
   context.write(&config_path, config.as_bytes(), Access::Private, true)?;
   context
-    .tool("openssl")
+    .tool(tools::OPENSSL)
     .arg("req")
     .arg("-x509")
     .arg("-key")
@@ -60,7 +61,7 @@ pub fn request<C: Context>(
   context.write(&key_path, key, Access::Private, true)?;
   context.write(&config_path, config.as_bytes(), Access::Private, true)?;
   context
-    .tool("openssl")
+    .tool(tools::OPENSSL)
     .arg("req")
     .arg("-new")
     .arg("-key")
@@ -106,7 +107,7 @@ pub fn sign<C: Context>(
   context.write(&ca_private, &ca_key, Access::Private, true)?;
 
   let mut tool = context
-    .tool("openssl")
+    .tool(tools::OPENSSL)
     .arg("x509")
     .arg("-req")
     .arg("-in")

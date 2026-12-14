@@ -21,7 +21,6 @@ pub mod sops;
 pub mod ssh_key;
 pub mod text;
 mod tls;
-pub mod tls_dhparam;
 pub mod tls_intermediary;
 pub mod tls_leaf;
 pub mod tls_root;
@@ -73,6 +72,7 @@ macro_rules! steps {
     #[serde(tag = "step")]
     pub enum Specified {
       $(
+        #[doc = concat!("The `", $name, "` step")]
         #[serde(rename = $name)]
         $variant(<$step as Step>::Schema),
       )*
@@ -121,7 +121,7 @@ steps! {
   "copy" => Copy(copy::Copy),
   "openbao" => Openbao(openbao::Openbao),
   "working-directory" => WorkingDirectory(working_directory::WorkingDirectory),
-  "manifest" => Manifest(manifest::ManifestStep),
+  "manifest" => Manifest(manifest::Manifest),
   "text" => Text(text::Text),
   "json" => Json(data::Data<data::Json>),
   "yaml" => Yaml(data::Data<data::Yaml>),
@@ -144,7 +144,6 @@ steps! {
   "tls-root" => TlsRoot(tls_root::TlsRoot),
   "tls-intermediary" => TlsIntermediary(tls_intermediary::TlsIntermediary),
   "tls-leaf" => TlsLeaf(tls_leaf::TlsLeaf),
-  "tls-dhparam" => TlsDhparam(tls_dhparam::TlsDhparam),
 }
 
 fn run_step<S: Step, C: Context>(

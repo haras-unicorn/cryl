@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use crate::common::CrylResult;
 use crate::context::Context;
 use crate::steps::Step;
+use crate::tools;
 
 /// Generate an age key pair. Without `renew`, an existing private key is kept
 /// and a missing public key is derived from it, so the two always match.
@@ -51,10 +52,14 @@ impl Step for AgeKey {
     } = &self.arguments;
 
     let derive = |private: &[u8]| {
-      context.tool("age-keygen").arg("-y").stdin(private).run()
+      context
+        .tool(tools::AGE_KEYGEN)
+        .arg("-y")
+        .stdin(private)
+        .run()
     };
     let generate = || -> CrylResult<(Vec<u8>, Vec<u8>)> {
-      let private = context.tool("age-keygen").run()?;
+      let private = context.tool(tools::AGE_KEYGEN).run()?;
       let public = derive(&private)?;
       Ok((private, public))
     };

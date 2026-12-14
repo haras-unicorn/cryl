@@ -6,6 +6,7 @@ use crate::common::Access;
 use crate::common::CrylResult;
 use crate::context::Context;
 use crate::steps::Step;
+use crate::tools;
 
 /// Generate an ed25519 SSH key pair. Without `renew`, an existing private key
 /// is kept and a missing public key is derived from it, so the two always
@@ -70,7 +71,7 @@ impl Step for SshKey {
       let scratch = context.scratch()?;
       let key = scratch.path().join("key");
       context
-        .tool("ssh-keygen")
+        .tool(tools::SSH_KEYGEN)
         .arg("-q")
         .arg("-a")
         .arg("100")
@@ -93,7 +94,7 @@ impl Step for SshKey {
       let key = scratch.path().join("key");
       context.write(&key, kept, Access::Private, true)?;
       context
-        .tool("ssh-keygen")
+        .tool(tools::SSH_KEYGEN)
         .arg("-y")
         .arg("-P")
         .arg(&passphrase)
@@ -174,7 +175,7 @@ mod tests {
     let public_before = std::fs::read_to_string(&public)?;
 
     let unlocked = DiskContext::default()
-      .tool("ssh-keygen")
+      .tool(tools::SSH_KEYGEN)
       .arg("-y")
       .arg("-P")
       .arg("my_secret_password")
@@ -186,7 +187,7 @@ mod tests {
       key_part(&public_before)
     );
     let locked = DiskContext::default()
-      .tool("ssh-keygen")
+      .tool(tools::SSH_KEYGEN)
       .arg("-y")
       .arg("-P")
       .arg("")

@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use crate::common::{Access, CrylError, CrylResult};
 use crate::context::Context;
 use crate::steps::Step;
+use crate::tools;
 
 /// Save a Nushell script and run it with `nu` in the working directory. A
 /// specification can only use it with `--allow-script`. Without `renew`, an
@@ -56,7 +57,7 @@ impl Step for Script {
       return Ok(());
     }
     context.write(name, text.as_bytes(), Access::Private, true)?;
-    context.tool("nu").arg(name).run()?;
+    context.tool(tools::NU).arg(name).run()?;
     Ok(())
   }
 
