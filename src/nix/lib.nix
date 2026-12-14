@@ -6,8 +6,6 @@
 }:
 
 {
-  # TODO: add extra args and sandbox stuff here too
-  # TODO: generate from schema
   self.lib.cryl.submodules.specification =
     { lib, ... }:
     {

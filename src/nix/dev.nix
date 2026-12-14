@@ -470,6 +470,13 @@
           changelog_path = "./CHANGELOG.md"
         '';
 
+        # NOTE: a file in the repository and not an option of the formatter,
+        # so `cargo fmt` and rust-analyzer find the same settings
+        file."rustfmt.toml".text = ''
+          max_width = 80
+          tab_spaces = 2
+        '';
+
         file.".cargo/config.toml".source = "${vendor}/config.toml";
 
         file."docs/flake-or-test-submodule.md".text =
