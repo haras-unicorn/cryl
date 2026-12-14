@@ -3,8 +3,8 @@ use itertools::{Either, Itertools};
 use super::{CrylError, CrylResult};
 use std::{
   any::Any,
-  collections::HashMap,
-  path::{Path, PathBuf},
+  collections::{HashMap, HashSet},
+  path::{Component, Path, PathBuf},
 };
 
 /// Save content to a file atomically
@@ -155,40 +155,6 @@ impl TryFrom<&toml::Value> for InMemoryFilesystem {
       "Failed parsing TOML value of type '{:?}'",
       value.type_id(),
     )))
-  }
-}
-
-impl TryFrom<&Path> for InMemoryFilesystem {
-  type Error = CrylError;
-
-  fn try_from(value: &Path) -> Result<Self, Self::Error> {
-    if value.is_file() {
-      return Ok(Self::File(std::fs::read(value)?));
-    }
-
-    let mut result = HashMap::new();
-    for entry_result in value.read_dir()? {
-      let entry = entry_result?;
-
-      let key = entry
-        .path()
-        .strip_prefix(value)
-        .unwrap_or(&entry.path())
-        .as_os_str()
-        .to_string_lossy()
-        .to_string();
-      let value = Self::try_from(entry.path())?;
-      result.insert(key, value);
-    }
-    Ok(Self::Dir(result))
-  }
-}
-
-impl TryFrom<PathBuf> for InMemoryFilesystem {
-  type Error = CrylError;
-
-  fn try_from(value: PathBuf) -> Result<Self, Self::Error> {
-    Self::try_from(value.as_path())
   }
 }
 
@@ -408,6 +374,126 @@ pub fn list_directory<
   }
 }
 
+/// Read the files `listing` names under the directory `root`.
+///
+/// Only the named files are read, so a list or map over a big directory stays
+/// cheap. Flat and deep listings and lists key each file by its path under
+/// `root` with the components joined by `separator`, and a map keys each file
+/// by its own key. Listed paths have to be relative and stay inside `root`. A
+/// listed file that is missing is an error unless `allow_fail` is on. A deep
+/// listing enters every directory once, so a symbolic link loop ends.
+pub fn list_files(
+  root: &Path,
+  listing: &DirectoryListing,
+  allow_fail: bool,
+  separator: &str,
+) -> CrylResult<HashMap<String, Vec<u8>>> {
+  let mut files = HashMap::new();
+  match listing {
+    DirectoryListing::Flat => {
+      for entry in root.read_dir()? {
+        let path = entry?.path();
+        if path.is_file() {
+          files.insert(file_name(&path), std::fs::read(&path)?);
+        }
+      }
+    }
+    DirectoryListing::Deep => {
+      let mut visited = HashSet::new();
+      read_deep(root, None, separator, &mut visited, &mut files)?;
+    }
+    DirectoryListing::List(paths) => {
+      for path in paths {
+        let relative = listed_relative(path)?;
+        if let Some(content) = read_listed(root, &relative, allow_fail)? {
+          files.insert(join_components(&relative, separator), content);
+        }
+      }
+    }
+    DirectoryListing::Map(map) => {
+      for (key, path) in map {
+        let relative = listed_relative(path)?;
+        if let Some(content) = read_listed(root, &relative, allow_fail)? {
+          files.insert(key.clone(), content);
+        }
+      }
+    }
+  }
+  Ok(files)
+}
+
+fn read_deep(
+  dir: &Path,
+  prefix: Option<&str>,
+  separator: &str,
+  visited: &mut HashSet<PathBuf>,
+  files: &mut HashMap<String, Vec<u8>>,
+) -> CrylResult<()> {
+  if !visited.insert(dir.canonicalize()?) {
+    return Ok(());
+  }
+  for entry in dir.read_dir()? {
+    let path = entry?.path();
+    let name = file_name(&path);
+    let key = match prefix {
+      Some(prefix) => format!("{prefix}{separator}{name}"),
+      None => name,
+    };
+    if path.is_dir() {
+      read_deep(&path, Some(&key), separator, visited, files)?;
+    } else if path.is_file() {
+      files.insert(key, std::fs::read(&path)?);
+    }
+  }
+  Ok(())
+}
+
+fn read_listed(
+  root: &Path,
+  relative: &Path,
+  allow_fail: bool,
+) -> CrylResult<Option<Vec<u8>>> {
+  let path = root.join(relative);
+  if path.is_file() {
+    return Ok(Some(std::fs::read(&path)?));
+  }
+  if allow_fail {
+    return Ok(None);
+  }
+  Err(CrylError::DirectoryListing(relative.to_path_buf()))
+}
+
+fn listed_relative(path: &Path) -> CrylResult<PathBuf> {
+  let mut relative = PathBuf::new();
+  for component in path.components() {
+    match component {
+      Component::CurDir => {}
+      Component::Normal(part) => relative.push(part),
+      Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+        return Err(CrylError::Validation(format!(
+          "Listed path {path:?} has to be relative and stay inside the \
+           listed directory"
+        )));
+      }
+    }
+  }
+  Ok(relative)
+}
+
+fn join_components(path: &Path, separator: &str) -> String {
+  path
+    .iter()
+    .map(|component| component.to_string_lossy())
+    .join(separator)
+}
+
+fn file_name(path: &Path) -> String {
+  path
+    .file_name()
+    .map(|name| name.to_string_lossy().to_string())
+    .unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
   use std::str::FromStr;
@@ -521,7 +607,7 @@ mod tests {
     std::fs::write(temp.path().join("b.rs"), "b").unwrap();
 
     let result =
-      list_directory(temp.path(), &DirectoryListing::Flat, false, "/").unwrap();
+      list_files(temp.path(), &DirectoryListing::Flat, false, "/").unwrap();
 
     assert_eq!(result.len(), 2);
     assert!(result.contains_key("a.txt"));
@@ -536,7 +622,7 @@ mod tests {
     std::fs::write(sub.join("nested.txt"), "test").unwrap();
 
     let result =
-      list_directory(temp.path(), &DirectoryListing::Deep, false, "/").unwrap();
+      list_files(temp.path(), &DirectoryListing::Deep, false, "/").unwrap();
 
     assert_eq!(result.len(), 1);
     assert!(result.contains_key("sub/nested.txt"));
@@ -556,7 +642,7 @@ mod tests {
       file2.strip_prefix(temp.path()).unwrap().to_owned(),
     ];
     let result =
-      list_directory(temp.path(), &DirectoryListing::List(list), false, "/")
+      list_files(temp.path(), &DirectoryListing::List(list), false, "/")
         .unwrap();
 
     assert_eq!(result.len(), 2);
@@ -581,11 +667,10 @@ mod tests {
   #[test]
   fn test_list_directory_custom_list_missing() {
     let temp = TempDir::new().unwrap();
-    let missing = temp.path().join("ghost.txt");
-    let list = vec![missing];
+    let list = vec![PathBuf::from("ghost.txt")];
 
     let result =
-      list_directory(temp.path(), &DirectoryListing::List(list), false, "/");
+      list_files(temp.path(), &DirectoryListing::List(list), false, "/");
     assert!(result.is_err());
     assert!(matches!(result, Err(CrylError::DirectoryListing(_))));
   }
@@ -608,13 +693,9 @@ mod tests {
       file2.strip_prefix(temp.path()).unwrap().to_owned(),
     );
 
-    let result = list_directory(
-      temp.path(),
-      &DirectoryListing::Map(map.clone()),
-      false,
-      "/",
-    )
-    .unwrap();
+    let result =
+      list_files(temp.path(), &DirectoryListing::Map(map.clone()), false, "/")
+        .unwrap();
 
     assert_eq!(
       result,
@@ -629,10 +710,10 @@ mod tests {
   fn test_list_directory_custom_map_missing() {
     let temp = TempDir::new().unwrap();
     let mut map = HashMap::new();
-    map.insert("ghost".to_string(), temp.path().join("nonexistent.txt"));
+    map.insert("ghost".to_string(), PathBuf::from("nonexistent.txt"));
 
     let result =
-      list_directory(temp.path(), &DirectoryListing::Map(map), false, "/");
+      list_files(temp.path(), &DirectoryListing::Map(map), false, "/");
     assert!(result.is_err());
     assert!(matches!(result, Err(CrylError::DirectoryListing(_))));
   }
@@ -643,22 +724,22 @@ mod tests {
 
     // Flat on empty dir
     let flat =
-      list_directory(temp.path(), &DirectoryListing::Flat, false, "/").unwrap();
+      list_files(temp.path(), &DirectoryListing::Flat, false, "/").unwrap();
     assert!(flat.is_empty());
 
     // Deep on empty dir
     let deep =
-      list_directory(temp.path(), &DirectoryListing::Deep, false, "/").unwrap();
+      list_files(temp.path(), &DirectoryListing::Deep, false, "/").unwrap();
     assert!(deep.is_empty());
 
     // Custom list with no files should error
     let list = &DirectoryListing::List(vec![]);
-    let result = list_directory(temp.path(), list, false, "/").unwrap();
+    let result = list_files(temp.path(), list, false, "/").unwrap();
     assert!(result.is_empty());
 
     // Custom map with no files
     let map = &DirectoryListing::Map(HashMap::new());
-    let result = list_directory(temp.path(), map, false, "/").unwrap();
+    let result = list_files(temp.path(), map, false, "/").unwrap();
     assert!(result.is_empty());
   }
 
@@ -671,7 +752,7 @@ mod tests {
     symbolic_link(&target, &link).unwrap();
 
     let result =
-      list_directory(temp.path(), &DirectoryListing::Flat, false, "/").unwrap();
+      list_files(temp.path(), &DirectoryListing::Flat, false, "/").unwrap();
 
     // Should include symlink file entry
     assert_eq!(result.len(), 2);
@@ -687,10 +768,68 @@ mod tests {
   }
 
   #[test]
+  fn test_list_files_refuses_paths_outside_root() {
+    let temp = TempDir::new().unwrap();
+    let root = temp.path().join("root");
+    std::fs::create_dir(&root).unwrap();
+    std::fs::write(temp.path().join("outside.txt"), "secret").unwrap();
+
+    for path in ["../outside.txt", "/etc/hostname"] {
+      let list = DirectoryListing::List(vec![PathBuf::from(path)]);
+      let result = list_files(&root, &list, true, "/");
+      assert!(matches!(result, Err(CrylError::Validation(_))), "{path}");
+    }
+  }
+
+  #[test]
+  fn test_list_files_reads_only_listed_files() {
+    let temp = TempDir::new().unwrap();
+    std::fs::write(temp.path().join("wanted.txt"), "a").unwrap();
+    std::fs::create_dir(temp.path().join("unreadable")).unwrap();
+    std::fs::write(temp.path().join("unreadable/file"), "b").unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(
+      temp.path().join("unreadable"),
+      std::fs::Permissions::from_mode(0o000),
+    )
+    .unwrap();
+
+    let list = DirectoryListing::List(vec![PathBuf::from("wanted.txt")]);
+    let result = list_files(temp.path(), &list, false, "/");
+
+    std::fs::set_permissions(
+      temp.path().join("unreadable"),
+      std::fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    assert_eq!(
+      result.unwrap(),
+      HashMap::from([("wanted.txt".to_string(), b"a".to_vec())])
+    );
+  }
+
+  #[test]
+  fn test_list_files_deep_ends_on_symlink_loop() {
+    let temp = TempDir::new().unwrap();
+    let sub = temp.path().join("sub");
+    std::fs::create_dir(&sub).unwrap();
+    std::fs::write(sub.join("file.txt"), "a").unwrap();
+    symbolic_link(temp.path(), sub.join("loop")).unwrap();
+
+    let result =
+      list_files(temp.path(), &DirectoryListing::Deep, false, "/").unwrap();
+
+    assert_eq!(
+      result,
+      HashMap::from([("sub/file.txt".to_string(), b"a".to_vec())])
+    );
+  }
+
+  #[test]
   fn test_list_directory_list_allow_fail() {
     let temp = TempDir::new().unwrap();
 
-    let result = list_directory(
+    let result = list_files(
       temp.path(),
       &DirectoryListing::List(vec![PathBuf::from_str("some-file").unwrap()]),
       true,
@@ -712,8 +851,7 @@ mod tests {
       PathBuf::from_str("some-file").unwrap(),
     );
     let result =
-      list_directory(temp.path(), &DirectoryListing::Map(map), true, "/")
-        .unwrap();
+      list_files(temp.path(), &DirectoryListing::Map(map), true, "/").unwrap();
 
     // Should be empty
     assert_eq!(result.len(), 0);

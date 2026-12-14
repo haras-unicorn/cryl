@@ -1,6 +1,6 @@
 use crate::common::{
   CrylError, CrylResult, DirectoryListing, Format, InMemoryFilesystem,
-  deserialize_from_file, list_directory,
+  deserialize_from_file, list_files,
 };
 use std::path::Path;
 
@@ -17,7 +17,7 @@ pub fn export_openbao(
   let trimmed_path = path.trim_end_matches('/');
 
   // List directory
-  let files = list_directory(std::env::current_dir()?, &listing, false, "/")?;
+  let files = list_files(&std::env::current_dir()?, &listing, false, "/")?;
 
   // Return early to avoid sending an empty request
   if files.is_empty() {

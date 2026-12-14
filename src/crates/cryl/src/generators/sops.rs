@@ -4,7 +4,7 @@ use std::process::Command;
 
 use crate::common::{
   CrylError, CrylResult, DirectoryListing, Format, deserialize_from_file,
-  list_directory, save_atomic, serialize,
+  list_files, save_atomic, serialize,
 };
 
 /// Generate SOPS-encrypted secrets from key-value inputs
@@ -39,7 +39,7 @@ pub fn generate_sops(
   let listing: DirectoryListing = deserialize_from_file(listing, Some(format))?;
 
   // list directory
-  let listed = list_directory(std::env::current_dir()?, &listing, false, "-")?;
+  let listed = list_files(&std::env::current_dir()?, &listing, false, "-")?;
 
   // Serialize to YAML for the private file
   let yaml_content = serialize(

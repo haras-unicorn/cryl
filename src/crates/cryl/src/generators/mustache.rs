@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use crate::common::{
-  CrylResult, DirectoryListing, Format, deserialize_from_file, list_directory,
+  CrylResult, DirectoryListing, Format, deserialize_from_file, list_files,
   save_atomic,
 };
 
@@ -40,7 +40,7 @@ pub fn generate_mustache(
 
   // List directory
   let context =
-    list_directory(std::env::current_dir()?, &input.listing, false, "_")?
+    list_files(&std::env::current_dir()?, &input.listing, false, "_")?
       .iter()
       .map(|(key, value)| {
         (

@@ -1,5 +1,5 @@
 use crate::common::{
-  CrylResult, DirectoryListing, Format, list_directory, serialize,
+  CrylResult, DirectoryListing, Format, list_files, serialize,
 };
 use crate::versions::{cryl_version, tool_version};
 use std::collections::HashMap;
@@ -110,8 +110,8 @@ impl Manifest {
 
   /// Record all files in the current directory as outputs
   pub fn record_all_outputs(&mut self) -> CrylResult<()> {
-    for (key, value) in list_directory(
-      std::env::current_dir()?,
+    for (key, value) in list_files(
+      &std::env::current_dir()?,
       &DirectoryListing::Deep,
       false,
       "/",

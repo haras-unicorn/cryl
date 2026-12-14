@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use crate::common::{
-  CrylResult, DirectoryListing, Format, deserialize_from_file, list_directory,
+  CrylResult, DirectoryListing, Format, deserialize_from_file, list_files,
   save_atomic,
 };
 
@@ -28,7 +28,7 @@ pub fn generate_env(
   // Process each variable
   let mut lines: Vec<String> = Vec::new();
   for (key, value) in
-    list_directory(std::env::current_dir()?, &listing, false, "_")?
+    list_files(&std::env::current_dir()?, &listing, false, "_")?
   {
     // Escape special characters: backslash, newline, double quote
     let escaped = String::from_utf8_lossy(value.as_slice())

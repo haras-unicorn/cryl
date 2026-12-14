@@ -1,5 +1,5 @@
 use crate::common::{
-  CrylResult, DirectoryListing, Format, deserialize_from_file, list_directory,
+  CrylResult, DirectoryListing, Format, deserialize_from_file, list_files,
 };
 use std::path::{Path, PathBuf};
 
@@ -14,7 +14,7 @@ pub fn export_copy(
 
   // List directory
   for (key, content) in
-    list_directory(std::env::current_dir()?, &listing, false, "/")?
+    list_files(&std::env::current_dir()?, &listing, false, "/")?
   {
     let path = to.join(PathBuf::from_iter(key.split("/")));
     if let Some(parent) = path.parent() {

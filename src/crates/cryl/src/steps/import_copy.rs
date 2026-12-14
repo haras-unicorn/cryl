@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use clap_stdin::FileOrStdin;
 
 use crate::common::{
-  CrylError, CrylResult, DirectoryListing, Format, deserialize, list_directory,
+  CrylError, CrylResult, DirectoryListing, Format, deserialize, list_files,
 };
 use crate::steps::{Access, Context, Step};
 
@@ -84,7 +84,7 @@ impl Step for ImportCopy {
       });
     }
 
-    let files = list_directory(from.as_path(), listing, *allow_fail, "/")?;
+    let files = list_files(from, listing, *allow_fail, "/")?;
     for (key, content) in files {
       let path = PathBuf::from_iter(key.split('/'));
       context.write(&path, &content, Access::Private, true)?;
