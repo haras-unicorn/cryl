@@ -169,7 +169,9 @@ arguments.text = "my-secret-key-123"
 #[serial]
 async fn test_openbao_file_export() {
   let _container: ContainerAsync<GenericImage> =
-    openbao_container("cryl-openbao-file-export-e2e").await.unwrap();
+    openbao_container("cryl-openbao-file-export-e2e")
+      .await
+      .unwrap();
 
   let temp_dir = TempDir::new().unwrap();
   let spec_path = temp_dir.path().join("spec.toml");

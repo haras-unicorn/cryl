@@ -112,9 +112,8 @@ In addition to the main commands above, `cryl` provides several other commands:
   stdout. This can be useful for IDE integration or validation tools.
 
 - `cryl import <importer> [args]`: Run a specific importer directly. This allows
-  you to test any importer (copy, openbao) without a full
-  specification. See the [Importers](importers.md) chapter for available
-  importers and their arguments.
+  you to test any importer (copy, openbao) without a full specification. See the
+  [Importers](importers.md) chapter for available importers and their arguments.
 
 - `cryl generate <generator> [args]`: Run a specific generator directly. This
   allows you to test any generator (id, key, password, tls-root, etc.) without a
@@ -122,9 +121,8 @@ In addition to the main commands above, `cryl` provides several other commands:
   generators and their arguments.
 
 - `cryl export <exporter> [args]`: Run a specific exporter directly. This allows
-  you to test any exporter (copy, openbao) without a full
-  specification. See the [Exporters](exporters.md) chapter for available
-  exporters and their arguments.
+  you to test any exporter (copy, openbao) without a full specification. See the
+  [Exporters](exporters.md) chapter for available exporters and their arguments.
 
 ## Specification
 

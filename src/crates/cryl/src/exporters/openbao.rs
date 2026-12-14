@@ -108,7 +108,11 @@ mod tests {
     std::fs::write("listing.json", r#"{ "type": "flat" }"#)?;
 
     // Export to OpenBao
-    super::export_openbao("kv/my-app", Format::Json, &Path::new("listing.json"))?;
+    super::export_openbao(
+      "kv/my-app",
+      Format::Json,
+      &Path::new("listing.json"),
+    )?;
 
     // Verify using the bao CLI
     let output = Command::new("bao")

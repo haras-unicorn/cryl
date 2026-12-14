@@ -203,7 +203,8 @@ mod tests {
   #[tokio::test]
   #[serial(environment)]
   #[serial(working_directory)]
-  async fn test_import_openbao_multiple_with_real_openbao() -> anyhow::Result<()> {
+  async fn test_import_openbao_multiple_with_real_openbao() -> anyhow::Result<()>
+  {
     let _container = openbao_container("openbao-file-test").await?;
     let key = "kv/my-app";
     let first_file = "secret.txt";
