@@ -13,10 +13,10 @@ Nix flake built on haraspkgs. `README.md` is the user-facing overview, and
     steps takes, and everything public is meant to be.
   - The binary is `src/main.rs`, `src/cli.rs` with the `clap` structs,
     `src/settings.rs` that merges the settings of a run from the defaults, the
-    environment and the command line with the `config` crate, `src/run.rs` that
-    reads specifications and runs their steps, and `src/sandbox.rs` that runs
-    them again inside `bwrap` and hands over the settings and how cryl was
-    started.
+    environment and the command line with the `config` crate, `src/logging.rs`
+    that sets up the JSON logs on stderr, `src/run.rs` that reads specifications
+    and runs their steps, and `src/sandbox.rs` that runs them again inside
+    `bwrap` and hands over the settings and how cryl was started.
   - `src/schema.rs` is the top level type of a specification, and
     `assets/schema.json` is the JSON Schema generated from it.
   - `src/steps/` has one file per step. Each implements the `Step` trait in

@@ -96,7 +96,7 @@ macro_rules! steps {
       ) -> CrylResult<()> {
         match self {
           $(Self::$variant(schema) => {
-            run_step(<$step>::new(schema.into()), context, dry_run)
+            run_step($name, <$step>::new(schema.into()), context, dry_run)
           })*
         }
       }
@@ -109,7 +109,7 @@ macro_rules! steps {
           $(Self::$variant(command) => {
             let arguments = <$step as Step>::Arguments::try_from(command)
               .map_err(Into::<CrylError>::into)?;
-            run_step(<$step>::new(arguments), context, false)
+            run_step($name, <$step>::new(arguments), context, false)
           })*
         }
       }
@@ -147,13 +147,16 @@ steps! {
 }
 
 fn run_step<S: Step, C: Context>(
+  name: &str,
   step: S,
   context: &C,
   dry_run: bool,
 ) -> CrylResult<()> {
   if dry_run && step.exports() {
+    tracing::info!(step = name, "Skipping the step in a dry run");
     return Ok(());
   }
+  tracing::info!(step = name, "Running the step");
   step.run(context)
 }
 

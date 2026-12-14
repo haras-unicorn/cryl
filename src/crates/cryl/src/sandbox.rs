@@ -124,6 +124,12 @@ pub fn run(
   path: Option<&Path>,
   content: &str,
 ) -> CrylResult<()> {
+  tracing::debug!(
+    ro_binds = settings.ro_binds.len(),
+    binds = settings.binds.len(),
+    allow_net = settings.allow_net,
+    "Starting the sandbox"
+  );
   let scratch = tempfile::tempdir()?;
   let mut arguments = Bwrap::default();
   arguments.extend(STATIC_ARGS);

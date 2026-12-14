@@ -215,9 +215,11 @@ impl Tool {
   /// Run the tool and return what it printed to standard output.
   ///
   /// Standard input is fed from its own thread, so a tool that writes a lot
-  /// before it reads everything cannot deadlock against us. The error names
-  /// only the tool and not its arguments, because arguments can carry secrets.
+  /// before it reads everything cannot deadlock against us. The error and the
+  /// log name only the tool and not its arguments or output, because they can
+  /// carry secrets.
   pub fn run(mut self) -> CrylResult<Vec<u8>> {
+    tracing::debug!(tool = self.name, "Running the tool");
     let stdin = if self.stdin.is_some() {
       Stdio::piped()
     } else {
@@ -238,6 +240,11 @@ impl Tool {
     };
 
     let output = child.wait_with_output()?;
+    tracing::debug!(
+      tool = self.name,
+      exit_code = output.status.code(),
+      "The tool finished"
+    );
     if !output.status.success() {
       return Err(CrylError::ToolExecution {
         tool: self.name,

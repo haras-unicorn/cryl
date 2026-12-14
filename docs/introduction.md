@@ -33,12 +33,22 @@ You can invoke `cryl` in two ways:
 - `--dry-run` - don't run the steps that send files out of the working directory
   (`copy` and `openbao` exports)
 - `--allow-script` - allow the `script` step
+- `--log: string = "warn"` - what to log to stderr: a level like `info` or
+  `debug`, or filters like `cryl=debug,warn`
 - `--max-steps: int = 1024` - maximum allowed steps
 - `--max-specification-size: int = (1024 * 1024)` - maximum allowed
   specification size in bytes
 - `--envsubst` - replace `$NAME` and `${NAME}` in the specification string with
   environment variables before running. In the sandbox only the variables passed
   with `--env` are replaced, and the rest stay as they are.
+
+### Logging
+
+`cryl` logs to stderr, one JSON object per line, with the text of the event in
+`message` and details like the `step` or the `tool` next to it. By default only
+warnings and errors are logged. With `info` it logs every step it runs or skips,
+and with `debug` it also logs every tool it runs, by name. It never logs the
+arguments or the output of a tool, because they can carry secrets.
 
 ### Settings in the environment
 

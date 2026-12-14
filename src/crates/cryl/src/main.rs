@@ -13,6 +13,7 @@
 #![deny(clippy::allow_attributes_without_reason)]
 
 mod cli;
+mod logging;
 mod run;
 mod sandbox;
 mod settings;

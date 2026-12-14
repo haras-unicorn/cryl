@@ -5,6 +5,7 @@ use std::path::Path;
 
 use cryl::prelude::*;
 
+use crate::logging;
 use crate::sandbox;
 use crate::settings::{Flags, Settings};
 
@@ -37,6 +38,7 @@ pub fn run_from_stdin(format: Format, flags: &Flags) -> CrylResult<()> {
 
 /// Run one step given on the command line, here and without the sandbox
 pub fn run_commanded(step: Commanded) -> CrylResult<()> {
+  logging::init(&Settings::resolve(&Flags::default())?.log)?;
   let invocation = sandbox::invocation(sandbox::received()?, None)?;
   step.run(&DiskContext::new(true, invocation))
 }
@@ -55,6 +57,7 @@ fn run(
     Some(handoff) => handoff.settings.clone(),
     None => Settings::resolve(flags)?,
   };
+  logging::init(&settings.log)?;
 
   if content.len() > settings.max_specification_size {
     return Err(CrylError::Validation(format!(
@@ -76,6 +79,11 @@ fn run(
     return sandbox::run(&settings, path, &content);
   }
 
+  tracing::info!(
+    steps = specification.steps.len(),
+    dry_run = settings.dry_run,
+    "Running the specification"
+  );
   let invocation =
     sandbox::invocation(handoff, Some(SpecificationSource { content, format }))?;
   let context = DiskContext::new(settings.allow_script, invocation);
