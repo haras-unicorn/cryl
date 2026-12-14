@@ -149,6 +149,32 @@ fn test_sandbox_passes_arguments() -> anyhow::Result<()> {
   Ok(())
 }
 
+/// Settings from the environment are resolved outside the sandbox and reach
+/// the run inside it, where the environment is empty
+#[test]
+fn test_sandbox_settings_from_the_environment() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let script = workspace.spec(json!([
+    {
+      "step": "script",
+      "name": "script.nu",
+      "text": "\"ran\" | save --force /out/output.txt"
+    }
+  ]))?;
+
+  workspace
+    .run_sandboxed(&script)
+    .env("CRYL_ALLOW_SCRIPT", "true")
+    .env("CRYL_BINDS", bind_out(&workspace)?)
+    .assert()
+    .success();
+  assert_eq!(
+    std::fs::read_to_string(workspace.outside("outbox/output.txt"))?,
+    "ran"
+  );
+  Ok(())
+}
+
 /// The manifest in the sandbox describes how cryl was started outside it
 #[test]
 fn test_sandbox_manifest() -> anyhow::Result<()> {

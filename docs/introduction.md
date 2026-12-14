@@ -28,7 +28,7 @@ You can invoke `cryl` in two ways:
    standard input. In this mode you have to tell `cryl` the format of the
    specification.
 
-`cryl` will always take these arguments into account:
+`cryl` will always take these settings into account:
 
 - `--dry-run` - don't run the steps that send files out of the working directory
   (`copy` and `openbao` exports)
@@ -39,6 +39,19 @@ You can invoke `cryl` in two ways:
 - `--envsubst` - replace `$NAME` and `${NAME}` in the specification string with
   environment variables before running. In the sandbox only the variables passed
   with `--env` are replaced, and the rest stay as they are.
+
+### Settings in the environment
+
+Every setting in this chapter can also be set in the environment, as `CRYL_`
+and the name of the argument in upper case with underscores, for example
+`CRYL_MAX_STEPS=2048` or `CRYL_DRY_RUN=true`. Lists have commas between their
+items, as in `CRYL_BINDS=./state:/state,./other:/other`. The command line wins
+over the environment, which wins over the defaults. A command line argument can
+turn an on/off setting on, but not off.
+
+The sandbox has an empty environment, so `cryl` resolves the settings outside
+it and hands the result in. Environment variables that start with
+`CRYL_INTERNAL_` are for `cryl` itself and are never settings.
 
 ### Sandbox
 

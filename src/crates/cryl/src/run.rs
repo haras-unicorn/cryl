@@ -5,8 +5,8 @@ use std::path::Path;
 
 use cryl::prelude::*;
 
-use crate::cli::{CommonArgs, SandboxArgs};
 use crate::sandbox;
+use crate::settings::{Flags, Settings};
 
 /// Print the JSON Schema of specifications, indented when `pretty`
 pub fn print_schema(pretty: bool) -> CrylResult<()> {
@@ -22,66 +22,65 @@ pub fn print_schema(pretty: bool) -> CrylResult<()> {
 
 /// Run the specification in the file at `path`, in the format of its
 /// extension
-pub fn run_from_path(
-  path: &Path,
-  common: &CommonArgs,
-  sandbox: &SandboxArgs,
-) -> CrylResult<()> {
+pub fn run_from_path(path: &Path, flags: &Flags) -> CrylResult<()> {
   let format = Format::detect_from_path(path)?;
   let content = std::fs::read_to_string(path)?;
-  run(content, format, Some(path), common, sandbox)
+  run(content, format, Some(path), flags)
 }
 
 /// Run the specification on stdin, in `format`
-pub fn run_from_stdin(
-  format: Format,
-  common: &CommonArgs,
-  sandbox: &SandboxArgs,
-) -> CrylResult<()> {
+pub fn run_from_stdin(format: Format, flags: &Flags) -> CrylResult<()> {
   let mut content = String::new();
   std::io::stdin().read_to_string(&mut content)?;
-  run(content, format, None, common, sandbox)
+  run(content, format, None, flags)
 }
 
 /// Run one step given on the command line, here and without the sandbox
 pub fn run_commanded(step: Commanded) -> CrylResult<()> {
-  step.run(&DiskContext::new(true, sandbox::invocation(None)?))
+  let invocation = sandbox::invocation(sandbox::received()?, None)?;
+  step.run(&DiskContext::new(true, invocation))
 }
 
 /// Check the specification, and run its steps here, or in the sandbox unless
-/// it is turned off or this already is the sandbox
+/// it is turned off or this already is the sandbox. Inside the sandbox the
+/// settings are the ones that were resolved outside it.
 fn run(
   content: String,
   format: Format,
   path: Option<&Path>,
-  common: &CommonArgs,
-  sandbox: &SandboxArgs,
+  flags: &Flags,
 ) -> CrylResult<()> {
-  if content.len() > common.max_specification_size {
+  let handoff = sandbox::received()?;
+  let settings = match &handoff {
+    Some(handoff) => handoff.settings.clone(),
+    None => Settings::resolve(flags)?,
+  };
+
+  if content.len() > settings.max_specification_size {
     return Err(CrylError::Validation(format!(
       "Specification size ({} bytes) exceeds maximum allowed ({} bytes)",
       content.len(),
-      common.max_specification_size
+      settings.max_specification_size
     )));
   }
-  let specification = parse(&content, format, common.envsubst)?;
-  if specification.steps.len() > common.max_steps {
+  let specification = parse(&content, format, settings.envsubst)?;
+  if specification.steps.len() > settings.max_steps {
     return Err(CrylError::Validation(format!(
       "Step count ({}) exceeds maximum allowed ({})",
       specification.steps.len(),
-      common.max_steps
+      settings.max_steps
     )));
   }
 
-  if !sandbox.nosandbox && !sandbox::inside() {
-    return sandbox::run(common, sandbox, path, &content);
+  if handoff.is_none() && !settings.nosandbox {
+    return sandbox::run(&settings, path, &content);
   }
 
   let invocation =
-    sandbox::invocation(Some(SpecificationSource { content, format }))?;
-  let context = DiskContext::new(common.allow_script, invocation);
+    sandbox::invocation(handoff, Some(SpecificationSource { content, format }))?;
+  let context = DiskContext::new(settings.allow_script, invocation);
   for step in specification.steps {
-    step.run(&context, common.dry_run)?;
+    step.run(&context, settings.dry_run)?;
   }
   Ok(())
 }

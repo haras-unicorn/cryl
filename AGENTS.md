@@ -12,9 +12,11 @@ Nix flake built on haraspkgs. `README.md` is the user-facing overview, and
   - The library is `src/lib.rs` and its modules. Its `prelude` has what running
     steps takes, and everything public is meant to be.
   - The binary is `src/main.rs`, `src/cli.rs` with the `clap` structs,
-    `src/run.rs` that reads specifications and runs their steps, and
-    `src/sandbox.rs` that runs them again inside `bwrap` and hands over how cryl
-    was started.
+    `src/settings.rs` that merges the settings of a run from the defaults, the
+    environment and the command line with the `config` crate, `src/run.rs` that
+    reads specifications and runs their steps, and `src/sandbox.rs` that runs
+    them again inside `bwrap` and hands over the settings and how cryl was
+    started.
   - `src/schema.rs` is the top level type of a specification, and
     `assets/schema.json` is the JSON Schema generated from it.
   - `src/steps/` has one file per step. Each implements the `Step` trait in
@@ -50,9 +52,12 @@ Nix flake built on haraspkgs. `README.md` is the user-facing overview, and
 A run is a specification with a list of steps that run in order. A
 `working-directory` step changes the working directory of the steps after it. A
 dry run skips the steps that export. Without `--nosandbox`, the binary starts
-itself again inside `bwrap` with `CRYL_SANDBOX` set and an empty environment.
-That second process, the worker, sees only what the sandbox mounts and runs the
-steps. If `CRYL_SANDBOX` is already set, the process is the worker. The sandbox
+itself again inside `bwrap` with an empty environment except for
+`CRYL_INTERNAL_HANDOFF`, one JSON blob with the settings, resolved outside, and
+how cryl was started. That second process, the worker, sees only what the
+sandbox mounts and runs the steps. If `CRYL_INTERNAL_HANDOFF` is set, the
+process is the worker. Environment variables that start with `CRYL_INTERNAL_`
+are cryl's own, and all other `CRYL_` ones are settings. The sandbox
 construction is in `src/sandbox.rs`. `cryl step` runs one step, without the
 sandbox.
 

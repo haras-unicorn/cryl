@@ -15,6 +15,7 @@
 mod cli;
 mod run;
 mod sandbox;
+mod settings;
 
 use std::path::Path;
 
@@ -26,16 +27,10 @@ use crate::cli::{Cli, Commands};
 fn main() -> CrylResult<()> {
   match Cli::parse().command {
     Commands::Schema { pretty } => run::print_schema(pretty),
-    Commands::Path {
-      spec,
-      common,
-      sandbox,
-    } => run::run_from_path(Path::new(&spec), &common, &sandbox),
-    Commands::Stdin {
-      format,
-      common,
-      sandbox,
-    } => run::run_from_stdin(format, &common, &sandbox),
+    Commands::Path { spec, flags } => {
+      run::run_from_path(Path::new(&spec), &flags)
+    }
+    Commands::Stdin { format, flags } => run::run_from_stdin(format, &flags),
     Commands::Step(step) => run::run_commanded(step),
   }
 }

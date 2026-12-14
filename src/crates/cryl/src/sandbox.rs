@@ -9,17 +9,14 @@ use std::process::{Command, Stdio};
 use cryl::prelude::*;
 use cryl::tools;
 use itertools::Itertools;
+use serde::{Deserialize, Serialize};
 
-use crate::cli::{CommonArgs, SandboxArgs};
+use crate::settings::Settings;
 
-/// Set inside the sandbox, so the process there runs the steps itself
-const SANDBOX: &str = "CRYL_SANDBOX";
-/// The command line cryl was started with outside the sandbox
-const COMMAND_LINE: &str = "CRYL_CLI_INVOCATION";
-/// The canonical working directory outside the sandbox
-const WORKING_DIRECTORY: &str = "CRYL_WORKING_DIRECTORY";
-/// The environment outside the sandbox, as a JSON object
-const ENVIRONMENT: &str = "CRYL_ENVIRONMENT";
+/// Set inside the sandbox to the [`Handoff`] as JSON, which also tells the
+/// process that it is inside. Names that start with `CRYL_INTERNAL_` are
+/// cryl's own and not settings.
+const HANDOFF: &str = "CRYL_INTERNAL_HANDOFF";
 
 /// Where the sandbox has its tools, its only `PATH`
 const TOOLS: &str = "/tools";
@@ -41,9 +38,6 @@ const STATIC_ARGS: &[&str] = &[
   "--gid",
   "0",
   "--clearenv",
-  "--setenv",
-  SANDBOX,
-  "1",
   "--setenv",
   "LC_ALL",
   "C.UTF-8",
@@ -75,54 +69,75 @@ const STATIC_ARGS: &[&str] = &[
   "/work",
 ];
 
-/// Whether this process runs inside the sandbox
-pub fn inside() -> bool {
-  std::env::var_os(SANDBOX).is_some()
+/// What the process outside the sandbox hands to the one inside, because the
+/// sandbox has its own working directory and an empty environment
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Handoff {
+  /// The settings, resolved outside
+  pub settings: Settings,
+  /// The command line cryl was started with, space delimited
+  command_line: String,
+  /// The canonical working directory cryl was started in
+  working_directory: String,
+  /// The environment cryl was started with
+  environment: HashMap<String, String>,
+}
+
+/// What the process outside handed over, when this process is inside the
+/// sandbox
+pub fn received() -> CrylResult<Option<Handoff>> {
+  let Some(handoff) = std::env::var_os(HANDOFF) else {
+    return Ok(None);
+  };
+  let handoff = handoff.into_string().map_err(|_| {
+    CrylError::Sandbox(String::from("The handoff is not valid UTF-8"))
+  })?;
+  Ok(Some(serde_json::from_str(&handoff)?))
 }
 
 /// How the user started cryl. Inside the sandbox that is what the process
-/// outside handed over, because the sandbox has its own working directory
-/// and environment.
+/// outside handed over.
 pub fn invocation(
+  handoff: Option<Handoff>,
   specification: Option<SpecificationSource>,
 ) -> CrylResult<Invocation> {
-  let command_line =
-    std::env::var(COMMAND_LINE).unwrap_or_else(|_| std::env::args().join(" "));
-  let environment = std::env::var(ENVIRONMENT)
-    .ok()
-    .and_then(|environment| serde_json::from_str(&environment).ok())
-    .unwrap_or_else(|| std::env::vars().collect());
-  let working_directory = match std::env::var(WORKING_DIRECTORY) {
-    Ok(working_directory) => working_directory,
-    Err(_) => canonical_working_directory()?,
-  };
-  Ok(Invocation {
-    command_line,
-    working_directory,
-    environment,
-    specification,
+  Ok(match handoff {
+    Some(handoff) => Invocation {
+      command_line: handoff.command_line,
+      working_directory: handoff.working_directory,
+      environment: handoff.environment,
+      specification,
+    },
+    None => Invocation {
+      command_line: std::env::args().join(" "),
+      working_directory: canonical_working_directory()?,
+      environment: std::env::vars().collect(),
+      specification,
+    },
   })
 }
 
 /// Run the specification `content` again inside the sandbox. What the
 /// process inside prints goes straight to this process' output.
 pub fn run(
-  common: &CommonArgs,
-  sandbox: &SandboxArgs,
+  settings: &Settings,
   path: Option<&Path>,
   content: &str,
 ) -> CrylResult<()> {
   let scratch = tempfile::tempdir()?;
-  let mut arguments = Arguments::default();
+  let mut arguments = Bwrap::default();
   arguments.extend(STATIC_ARGS);
-  if sandbox.allow_net {
+  if settings.allow_net {
     arguments.push("--share-net");
   }
-  arguments.setenv(COMMAND_LINE, std::env::args().join(" "));
-  arguments.setenv(WORKING_DIRECTORY, canonical_working_directory()?);
-  let environment = std::env::vars().collect::<HashMap<_, _>>();
-  arguments.setenv(ENVIRONMENT, serde_json::to_string(&environment)?);
-  for name in &sandbox.env {
+  let handoff = Handoff {
+    settings: settings.clone(),
+    command_line: std::env::args().join(" "),
+    working_directory: canonical_working_directory()?,
+    environment: std::env::vars().collect(),
+  };
+  arguments.setenv(HANDOFF, serde_json::to_string(&handoff)?);
+  for name in &settings.env {
     arguments.setenv(name, std::env::var(name)?);
   }
 
@@ -140,22 +155,18 @@ pub fn run(
   let specification_inside = Path::new(SPECIFICATION).join(&name);
   arguments.bind("--ro-bind", &specification, &specification_inside);
 
-  for bind in &sandbox.ro_binds {
-    arguments.bind_from_cli(
-      "--ro-bind",
-      &bind.source,
-      bind.target.as_deref(),
-    )?;
+  for bind in &settings.ro_binds {
+    arguments.bind_from_settings("--ro-bind", bind)?;
   }
-  for bind in &sandbox.binds {
-    arguments.bind_from_cli("--bind", &bind.source, bind.target.as_deref())?;
+  for bind in &settings.binds {
+    arguments.bind_from_settings("--bind", bind)?;
   }
 
   let tools_outside = scratch.path().join("tools");
   std::fs::create_dir(&tools_outside)?;
   let wanted = tools::binaries()
     .map(|(binary, _)| binary)
-    .chain(sandbox.tools.iter().map(String::as_str));
+    .chain(settings.tools.iter().map(String::as_str));
   for tool in wanted {
     link_tool(&tools_outside, tool)?;
   }
@@ -165,8 +176,6 @@ pub fn run(
   arguments.push(cryl);
   arguments.push("path");
   arguments.push(specification_inside);
-  arguments.push("--nosandbox");
-  arguments.extend(forwarded(common));
 
   let status = Command::new(tools::BWRAP)
     .args(arguments.0)
@@ -183,29 +192,9 @@ pub fn run(
   Ok(())
 }
 
-/// The arguments of the run inside the sandbox that it shares with this one
-fn forwarded(common: &CommonArgs) -> Vec<String> {
-  let flags = [
-    (common.dry_run, "--dry-run"),
-    (common.allow_script, "--allow-script"),
-    (common.verbose, "--verbose"),
-    (common.very_verbose, "--very-verbose"),
-    (common.envsubst, "--envsubst"),
-  ];
-  flags
-    .into_iter()
-    .filter(|(set, _)| *set)
-    .map(|(_, flag)| flag.to_string())
-    .chain([
-      format!("--max-steps={}", common.max_steps),
-      format!("--max-specification-size={}", common.max_specification_size),
-    ])
-    .collect()
-}
-
 /// Where cryl is inside the sandbox: its own path in the Nix store, or
 /// mounted at [`CRYL`] otherwise
-fn cryl_inside(arguments: &mut Arguments) -> CrylResult<PathBuf> {
+fn cryl_inside(arguments: &mut Bwrap) -> CrylResult<PathBuf> {
   let exe = std::env::current_exe()?;
   if exe.starts_with(NIX_STORE) {
     return Ok(exe);
@@ -237,11 +226,40 @@ fn canonical_working_directory() -> CrylResult<String> {
     .map_err(|_| CrylError::WorkingDirectory)
 }
 
+/// A bind mount as a setting has it: the source, and the target when it is not
+/// the same path
+#[derive(Debug)]
+struct BindMount {
+  source: String,
+  target: Option<String>,
+}
+
+impl std::str::FromStr for BindMount {
+  type Err = CrylError;
+
+  fn from_str(s: &str) -> Result<Self, Self::Err> {
+    let parts = s.split(':').collect::<Vec<_>>();
+    match parts.as_slice() {
+      [source] => Ok(BindMount {
+        source: String::from(*source),
+        target: None,
+      }),
+      [source, target] => Ok(BindMount {
+        source: String::from(*source),
+        target: Some(String::from(*target)),
+      }),
+      _ => Err(CrylError::Validation(format!(
+        "Invalid bind mount '{s}'. Use 'path' or 'source:target'"
+      ))),
+    }
+  }
+}
+
 /// bwrap arguments, built up in order
 #[derive(Debug, Default)]
-struct Arguments(Vec<OsString>);
+struct Bwrap(Vec<OsString>);
 
-impl Arguments {
+impl Bwrap {
   fn push(&mut self, argument: impl Into<OsString>) {
     self.0.push(argument.into());
   }
@@ -270,14 +288,10 @@ impl Arguments {
     self.push(target.as_ref());
   }
 
-  /// A bind from the command line: the source as given, canonical, and the
-  /// target the same path unless one is given
-  fn bind_from_cli(
-    &mut self,
-    kind: &str,
-    source: &str,
-    target: Option<&str>,
-  ) -> CrylResult<()> {
+  /// A bind from a setting: the source canonical, and the target the same
+  /// path unless one is given
+  fn bind_from_settings(&mut self, kind: &str, bind: &str) -> CrylResult<()> {
+    let BindMount { source, target } = bind.parse()?;
     let source = std::fs::canonicalize(source)?;
     let target = target.map(PathBuf::from).unwrap_or_else(|| source.clone());
     self.bind(kind, &source, &target);

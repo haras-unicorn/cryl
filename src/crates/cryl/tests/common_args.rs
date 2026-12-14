@@ -1,5 +1,5 @@
-//! End-to-end tests of the arguments every run takes: `--dry-run`,
-//! `--allow-script` and the limits
+//! End-to-end tests of the settings every run takes: `--dry-run`,
+//! `--allow-script` and the limits, from the command line and the environment
 
 mod common;
 
@@ -60,6 +60,70 @@ fn test_max_steps() -> anyhow::Result<()> {
 
   workspace.run(&spec).arg("--max-steps=3").assert().success();
   assert!(workspace.work("2.txt").exists());
+  Ok(())
+}
+
+/// Settings can come from `CRYL_` environment variables, and flags win
+#[test]
+fn test_settings_from_the_environment() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let spec = workspace.spec(texts(3))?;
+
+  workspace
+    .run(&spec)
+    .env("CRYL_MAX_STEPS", "2")
+    .assert()
+    .failure()
+    .stderr(contains("exceeds maximum allowed"));
+
+  workspace
+    .run(&spec)
+    .env("CRYL_MAX_STEPS", "2")
+    .arg("--max-steps=3")
+    .assert()
+    .success();
+  assert!(workspace.work("2.txt").exists());
+  Ok(())
+}
+
+/// A boolean setting in the environment turns the setting on
+#[test]
+fn test_dry_run_from_the_environment() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let spec = workspace.spec(json!([
+    { "step": "text", "name": "generated.txt", "text": "generated" },
+    {
+      "step": "copy",
+      "direction": "export",
+      "path": workspace.outside("outbox"),
+      "listing": { "type": "flat" }
+    }
+  ]))?;
+
+  workspace
+    .run(&spec)
+    .env("CRYL_DRY_RUN", "true")
+    .assert()
+    .success();
+
+  assert_eq!(workspace.read("generated.txt")?, "generated");
+  assert!(!workspace.outside("outbox").exists());
+  Ok(())
+}
+
+/// A value that is not valid for its setting is refused
+#[test]
+fn test_invalid_setting_is_refused() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let spec = workspace.spec(texts(1))?;
+
+  workspace
+    .run(&spec)
+    .env("CRYL_MAX_STEPS", "many")
+    .assert()
+    .failure()
+    .stderr(contains("Invalid settings"));
+  assert!(!workspace.work("0.txt").exists());
   Ok(())
 }
 
