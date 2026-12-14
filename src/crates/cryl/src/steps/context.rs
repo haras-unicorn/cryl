@@ -1,14 +1,40 @@
+use std::collections::HashMap;
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use crate::common::{CrylError, CrylResult, save_atomic};
+use crate::common::{CrylError, CrylResult, Format, save_atomic};
 
 /// What a step can use while it runs: settings of the run it is part of, and
 /// the operations steps share
 #[derive(Debug, Default)]
 pub struct Context {
   allow_script: bool,
+  invocation: Invocation,
+}
+
+/// How cryl was started, as the user started it. Inside the sandbox this is
+/// handed over from outside, because the sandbox has its own working
+/// directory and environment.
+#[derive(Debug, Default, Clone)]
+pub struct Invocation {
+  /// The command line, space delimited
+  pub command_line: String,
+  /// The canonical working directory cryl was started in
+  pub working_directory: String,
+  /// The environment cryl was started with
+  pub environment: HashMap<String, String>,
+  /// The specification of the run, when there is one
+  pub specification: Option<SpecificationSource>,
+}
+
+/// The text of a specification as it was read, before any substitution
+#[derive(Debug, Clone)]
+pub struct SpecificationSource {
+  /// The text
+  pub content: String,
+  /// The format it is written in
+  pub format: Format,
 }
 
 /// Who may read a file a step writes
@@ -31,8 +57,16 @@ pub struct Tool {
 
 impl Context {
   /// Make the context of a run
-  pub fn new(allow_script: bool) -> Self {
-    Self { allow_script }
+  pub fn new(allow_script: bool, invocation: Invocation) -> Self {
+    Self {
+      allow_script,
+      invocation,
+    }
+  }
+
+  /// How cryl was started
+  pub fn invocation(&self) -> &Invocation {
+    &self.invocation
   }
 
   /// Whether the run allows steps that run scripts
@@ -68,6 +102,43 @@ impl Context {
       Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
       Err(error) => Err(error.into()),
     }
+  }
+
+  /// Write a private file and the public file derived from it so that they
+  /// always belong together.
+  ///
+  /// Without `renew`, an existing private file is kept, and the public file is
+  /// derived from it only when it is missing, so a salted hash or a signed
+  /// certificate does not change on every run. Otherwise `generate` makes a new
+  /// pair and both files are overwritten.
+  pub fn write_pair<G, D>(
+    &self,
+    private: &Path,
+    public: &Path,
+    renew: bool,
+    generate: G,
+    derive: D,
+  ) -> CrylResult<()>
+  where
+    G: FnOnce() -> CrylResult<(Vec<u8>, Vec<u8>)>,
+    D: FnOnce(&[u8]) -> CrylResult<Vec<u8>>,
+  {
+    if let Some(kept) = self.existing(private, renew)? {
+      if !public.exists() {
+        self.write(public, &derive(&kept)?, Access::Public, false)?;
+      }
+      return Ok(());
+    }
+
+    let (private_content, public_content) = generate()?;
+    self.write(private, &private_content, Access::Private, true)?;
+    self.write(public, &public_content, Access::Public, true)
+  }
+
+  /// A temporary directory for tools that only write their output to files.
+  /// It is removed when the returned value is dropped.
+  pub fn scratch(&self) -> CrylResult<tempfile::TempDir> {
+    Ok(tempfile::tempdir()?)
   }
 
   /// Start building a call to the tool `name`, found on `PATH`
@@ -207,6 +278,41 @@ mod tests {
     std::fs::write(&path, "old")?;
     assert_eq!(context.existing(&path, false)?, Some(b"old".to_vec()));
     assert_eq!(context.existing(&path, true)?, None);
+    Ok(())
+  }
+
+  #[test]
+  fn test_write_pair() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
+    let private = temp.path().join("private");
+    let public = temp.path().join("public");
+    let context = Context::default();
+    let pair = |renew: bool, new: &'static str| {
+      context.write_pair(
+        &private,
+        &public,
+        renew,
+        || Ok((new.as_bytes().to_vec(), format!("{new}-public").into())),
+        |kept| Ok([kept, b"-derived"].concat()),
+      )
+    };
+
+    pair(false, "first")?;
+    assert_eq!(std::fs::read_to_string(&private)?, "first");
+    assert_eq!(std::fs::read_to_string(&public)?, "first-public");
+
+    pair(false, "second")?;
+    assert_eq!(std::fs::read_to_string(&private)?, "first");
+    assert_eq!(std::fs::read_to_string(&public)?, "first-public");
+
+    std::fs::remove_file(&public)?;
+    pair(false, "third")?;
+    assert_eq!(std::fs::read_to_string(&private)?, "first");
+    assert_eq!(std::fs::read_to_string(&public)?, "first-derived");
+
+    pair(true, "fourth")?;
+    assert_eq!(std::fs::read_to_string(&private)?, "fourth");
+    assert_eq!(std::fs::read_to_string(&public)?, "fourth-public");
     Ok(())
   }
 

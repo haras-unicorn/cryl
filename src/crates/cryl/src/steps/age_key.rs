@@ -3,10 +3,10 @@
 use std::path::PathBuf;
 
 use crate::common::CrylResult;
-use crate::steps::{Access, Context, Step};
+use crate::steps::{Context, Step};
 
 /// Generate an age key pair. Without `renew`, an existing private key is kept
-/// and the public key is derived from it, so the two always match.
+/// and a missing public key is derived from it, so the two always match.
 #[derive(
   Debug,
   Clone,
@@ -44,23 +44,20 @@ impl Step for AgeKey {
 
   fn run(&self, context: &Context) -> CrylResult<()> {
     let Arguments {
-      public: public_path,
-      private: private_path,
+      public,
+      private,
       renew,
     } = &self.arguments;
 
-    let private = match context.existing(private_path, *renew)? {
-      Some(private) => private,
-      None => context.tool("age-keygen").run()?,
+    let derive = |private: &[u8]| {
+      context.tool("age-keygen").arg("-y").stdin(private).run()
     };
-    let public = context
-      .tool("age-keygen")
-      .arg("-y")
-      .stdin(private.clone())
-      .run()?;
-
-    context.write(private_path, &private, Access::Private, *renew)?;
-    context.write(public_path, &public, Access::Public, true)
+    let generate = || -> CrylResult<(Vec<u8>, Vec<u8>)> {
+      let private = context.tool("age-keygen").run()?;
+      let public = derive(&private)?;
+      Ok((private, public))
+    };
+    context.write_pair(private, public, *renew, generate, derive)
   }
 
   fn exports(&self) -> bool {

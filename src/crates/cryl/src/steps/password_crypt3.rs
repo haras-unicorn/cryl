@@ -1,0 +1,174 @@
+//! The `password-crypt-3` step: generate a random password and its yescrypt
+//! hash in the crypt(3) format
+
+use std::path::PathBuf;
+
+use crate::common::{CrylError, CrylResult, generate_random_alphanumeric};
+use crate::steps::{Context, Step};
+
+/// Generate a random alphanumeric password and its yescrypt hash in the
+/// crypt(3) format that `/etc/shadow` uses, made with `mkpasswd`. Without
+/// `renew`, an existing password is kept and a missing hash is made from it,
+/// so the two always match.
+#[derive(
+  Debug,
+  Clone,
+  serde::Serialize,
+  serde::Deserialize,
+  schemars::JsonSchema,
+  clap::Args,
+)]
+#[schemars(rename = "PasswordCrypt3Arguments")]
+pub struct Arguments {
+  /// Path of the hash, readable by everyone
+  pub public: PathBuf,
+  /// Path of the password, readable only by the owner
+  pub private: PathBuf,
+  /// Number of characters in the password
+  #[serde(default = "default_length")]
+  #[arg(long, default_value_t = default_length())]
+  pub length: u32,
+  /// Overwrite the password and the hash if they exist
+  #[serde(default)]
+  #[arg(long)]
+  pub renew: bool,
+}
+
+/// See [`Arguments`]
+#[derive(Debug)]
+pub struct PasswordCrypt3 {
+  arguments: Arguments,
+}
+
+impl Step for PasswordCrypt3 {
+  type Schema = Arguments;
+  type Command = Arguments;
+  type Arguments = Arguments;
+
+  fn new(arguments: Arguments) -> Self {
+    Self { arguments }
+  }
+
+  fn run(&self, context: &Context) -> CrylResult<()> {
+    let Arguments {
+      public,
+      private,
+      length,
+      renew,
+    } = &self.arguments;
+    if *length == 0 {
+      return Err(CrylError::Validation(
+        "A password needs at least one character".to_string(),
+      ));
+    }
+
+    let hash = |password: &[u8]| {
+      context
+        .tool("mkpasswd")
+        .arg("--stdin")
+        .arg("--method=yescrypt")
+        .stdin(password)
+        .run()
+    };
+    let generate = || -> CrylResult<(Vec<u8>, Vec<u8>)> {
+      let password = generate_random_alphanumeric(*length as usize)?;
+      let hashed = hash(password.as_bytes())?;
+      Ok((password.into_bytes(), hashed))
+    };
+    context.write_pair(private, public, *renew, generate, hash)
+  }
+
+  fn exports(&self) -> bool {
+    false
+  }
+}
+
+fn default_length() -> u32 {
+  16
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use std::os::unix::fs::PermissionsExt;
+  use std::path::Path;
+  use tempfile::TempDir;
+
+  fn password(
+    public: &Path,
+    private: &Path,
+    length: u32,
+    renew: bool,
+  ) -> CrylResult<()> {
+    PasswordCrypt3::new(Arguments {
+      public: public.to_path_buf(),
+      private: private.to_path_buf(),
+      length,
+      renew,
+    })
+    .run(&Context::default())
+  }
+
+  fn mode(path: &Path) -> anyhow::Result<u32> {
+    Ok(std::fs::metadata(path)?.permissions().mode() & 0o777)
+  }
+
+  #[test]
+  fn test_password_crypt3_default_length() -> anyhow::Result<()> {
+    let arguments: Arguments =
+      serde_json::from_str(r#"{ "public": "hash", "private": "password" }"#)?;
+    assert_eq!(arguments.length, 16);
+    Ok(())
+  }
+
+  #[test]
+  fn test_password_crypt3() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
+    let public = temp.path().join("subdir1").join("hash");
+    let private = temp.path().join("subdir2").join("password");
+
+    password(&public, &private, 24, false)?;
+
+    let content = std::fs::read_to_string(&private)?;
+    assert_eq!(content.len(), 24);
+    assert!(content.chars().all(|c| c.is_ascii_alphanumeric()));
+    assert!(std::fs::read_to_string(&public)?.starts_with("$y$"));
+    assert_eq!(mode(&private)?, 0o600);
+    assert_eq!(mode(&public)?, 0o644);
+    Ok(())
+  }
+
+  #[test]
+  fn test_password_crypt3_no_renew_keeps_and_hashes() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
+    let public = temp.path().join("hash");
+    let private = temp.path().join("password");
+    std::fs::write(&public, "existing_hash")?;
+    std::fs::write(&private, "existing_password")?;
+
+    password(&public, &private, 16, false)?;
+    assert_eq!(std::fs::read_to_string(&public)?, "existing_hash");
+    assert_eq!(std::fs::read_to_string(&private)?, "existing_password");
+
+    std::fs::remove_file(&public)?;
+    password(&public, &private, 16, false)?;
+    assert_eq!(std::fs::read_to_string(&private)?, "existing_password");
+    assert!(std::fs::read_to_string(&public)?.starts_with("$y$"));
+    Ok(())
+  }
+
+  #[test]
+  fn test_password_crypt3_renew() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
+    let public = temp.path().join("hash");
+    let private = temp.path().join("password");
+    std::fs::write(&public, "existing_hash")?;
+    std::fs::write(&private, "existing_password")?;
+
+    password(&public, &private, 16, true)?;
+
+    assert_eq!(std::fs::read_to_string(&private)?.len(), 16);
+    assert!(std::fs::read_to_string(&public)?.starts_with("$y$"));
+    Ok(())
+  }
+}

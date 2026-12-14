@@ -1,9 +1,9 @@
-use crate::common::{
-  CrylResult, DirectoryListing, Format, list_files, serialize,
-};
+//! The manifest the `manifest` step writes: what made the files in a
+//! directory, and hashes of them
+
+use crate::steps::Invocation;
 use crate::versions::{cryl_version, tool_version};
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
 
 /// Information about a tool used during execution
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -25,40 +25,38 @@ pub struct Manifest {
   pub environment_hashes: HashMap<String, String>,
   /// Map of tool names to their version information
   pub tools: HashMap<String, ToolInfo>,
-  /// SHA256 of the canonicalized working directory
+  /// SHA256 of the canonical working directory cryl was started in
   pub working_directory_hash: String,
   /// SHA256 hash of the command line invocation in format `<command> ...<args>` (space-delimited)
   pub cli_hash: String,
-  /// SHA256 hash of the input specification content
-  pub spec_hash: String,
-  /// Format of the specification (json, yaml, toml)
-  pub spec_format: String,
+  /// SHA256 hash of the specification, when the run had one
+  pub spec_hash: Option<String>,
+  /// Format of the specification (json, yaml, toml), when the run had one
+  pub spec_format: Option<String>,
   /// Map of output file paths to their SHA256 hashes
   pub output_hashes: HashMap<String, String>,
 }
 
 impl Manifest {
-  /// Create a new manifest for the given specification
-  pub fn new<'a, E: Iterator<Item = (&'a str, &'a str)>>(
-    cli_invocation: &str,
-    working_directory: &str,
-    environment: E,
-    spec_content: &str,
-    spec_format: Format,
-  ) -> Self {
+  /// Start a manifest of a run started as `invocation`
+  pub fn new(invocation: &Invocation) -> Self {
+    let specification = invocation.specification.as_ref();
     Self {
-      working_directory_hash: Self::compute_hash(working_directory.as_bytes()),
       cryl_version: cryl_version().to_string(),
       timestamp: chrono::Utc::now().to_rfc3339(),
-      environment_hashes: environment
-        .map(|(key, value)| {
-          (key.to_string(), Self::compute_hash(value.as_bytes()))
-        })
-        .collect::<HashMap<_, _>>(),
+      environment_hashes: invocation
+        .environment
+        .iter()
+        .map(|(key, value)| (key.clone(), Self::compute_hash(value.as_bytes())))
+        .collect(),
       tools: HashMap::new(),
-      cli_hash: Self::compute_hash(cli_invocation.as_bytes()),
-      spec_hash: Self::compute_hash(spec_content.as_bytes()),
-      spec_format: format!("{:?}", spec_format).to_lowercase(),
+      working_directory_hash: Self::compute_hash(
+        invocation.working_directory.as_bytes(),
+      ),
+      cli_hash: Self::compute_hash(invocation.command_line.as_bytes()),
+      spec_hash: specification
+        .map(|source| Self::compute_hash(source.content.as_bytes())),
+      spec_format: specification.map(|source| source.format.to_string()),
       output_hashes: HashMap::new(),
     }
   }
@@ -90,80 +88,65 @@ impl Manifest {
     }
   }
 
-  /// Record an output file and its hash
-  pub fn record_output(
-    &mut self,
-    path: &Path,
-    value: Vec<u8>,
-  ) -> CrylResult<()> {
-    let hash = Self::compute_hash(value.as_slice());
-    let path_str = path.to_string_lossy().to_string();
-    // Strip leading "./" if present for cleaner paths
-    let clean_path = if let Some(stripped) = path_str.strip_prefix("./") {
-      stripped.to_string()
-    } else {
-      path_str
-    };
-    self.output_hashes.insert(clean_path, hash);
-    Ok(())
-  }
-
-  /// Record all files in the current directory as outputs
-  pub fn record_all_outputs(&mut self) -> CrylResult<()> {
-    for (key, value) in list_files(
-      &std::env::current_dir()?,
-      &DirectoryListing::Deep,
-      false,
-      "/",
-    )? {
-      let path = PathBuf::from_iter(key.split("/"));
-      self.record_output(&path, value)?;
-    }
-
-    Ok(())
-  }
-
-  /// Save the manifest to a file
-  pub fn save(&self, format: Format) -> CrylResult<()> {
-    let filename = format!("cryl-manifest.{}", format.extension());
-    let content = serialize(self, format)?;
-    std::fs::write(&filename, content)?;
-    Ok(())
+  /// Record an output file, by its `/` delimited path, and its hash
+  pub fn record_output(&mut self, path: &str, content: &[u8]) {
+    self
+      .output_hashes
+      .insert(path.to_string(), Self::compute_hash(content));
   }
 }
 
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::common::Format;
+  use crate::steps::SpecificationSource;
 
   #[test]
   fn test_manifest_compute_hash() {
-    let data = b"test data";
-    let hash = Manifest::compute_hash(data);
-    assert_eq!(hash.len(), 64); // SHA256 hex is 64 chars
+    let hash = Manifest::compute_hash(b"test data");
+    assert_eq!(hash.len(), 64);
   }
 
   #[test]
   fn test_manifest_new() {
-    let manifest =
-      Manifest::new("cryl", "/work", [].into_iter(), "test spec", Format::Json);
+    let manifest = Manifest::new(&Invocation {
+      command_line: "cryl".to_string(),
+      working_directory: "/work".to_string(),
+      environment: HashMap::new(),
+      specification: Some(SpecificationSource {
+        content: "test spec".to_string(),
+        format: Format::Json,
+      }),
+    });
     assert!(manifest.environment_hashes.is_empty());
     assert!(manifest.tools.is_empty());
-    assert!(!manifest.cli_hash.is_empty());
-    assert!(!manifest.working_directory_hash.is_empty());
+    assert_eq!(manifest.cli_hash, Manifest::compute_hash(b"cryl"));
+    assert_eq!(
+      manifest.working_directory_hash,
+      Manifest::compute_hash(b"/work")
+    );
     assert!(!manifest.cryl_version.is_empty());
     assert!(!manifest.timestamp.is_empty());
-    assert!(!manifest.spec_hash.is_empty());
-    assert_eq!(manifest.spec_format, "json");
+    assert_eq!(
+      manifest.spec_hash,
+      Some(Manifest::compute_hash(b"test spec"))
+    );
+    assert_eq!(manifest.spec_format.as_deref(), Some("json"));
     assert!(manifest.output_hashes.is_empty());
   }
 
   #[test]
+  fn test_manifest_without_specification() {
+    let manifest = Manifest::new(&Invocation::default());
+    assert_eq!(manifest.spec_hash, None);
+    assert_eq!(manifest.spec_format, None);
+  }
+
+  #[test]
   fn test_manifest_record_tool() {
-    let mut manifest =
-      Manifest::new("cryl", "/work", [].into_iter(), "test", Format::Json);
+    let mut manifest = Manifest::new(&Invocation::default());
     manifest.record_tool("openssl");
-    // In dev environment, version will be "dev" or "unknown"
     assert!(manifest.tools.contains_key("openssl"));
   }
 }

@@ -404,7 +404,7 @@ pub fn list_files(
     }
     DirectoryListing::List(paths) => {
       for path in paths {
-        let relative = listed_relative(path)?;
+        let relative = relative_inside(path)?;
         if let Some(content) = read_listed(root, &relative, allow_fail)? {
           files.insert(join_components(&relative, separator), content);
         }
@@ -412,7 +412,7 @@ pub fn list_files(
     }
     DirectoryListing::Map(map) => {
       for (key, path) in map {
-        let relative = listed_relative(path)?;
+        let relative = relative_inside(path)?;
         if let Some(content) = read_listed(root, &relative, allow_fail)? {
           files.insert(key.clone(), content);
         }
@@ -463,7 +463,9 @@ fn read_listed(
   Err(CrylError::DirectoryListing(relative.to_path_buf()))
 }
 
-fn listed_relative(path: &Path) -> CrylResult<PathBuf> {
+/// `path` without `.` components, refused when it is absolute or climbs out
+/// with `..`, so joining it to a directory stays inside that directory
+pub fn relative_inside(path: &Path) -> CrylResult<PathBuf> {
   let mut relative = PathBuf::new();
   for component in path.components() {
     match component {
@@ -471,8 +473,7 @@ fn listed_relative(path: &Path) -> CrylResult<PathBuf> {
       Component::Normal(part) => relative.push(part),
       Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
         return Err(CrylError::Validation(format!(
-          "Listed path {path:?} has to be relative and stay inside the \
-           listed directory"
+          "Path {path:?} has to be relative and stay inside its directory"
         )));
       }
     }

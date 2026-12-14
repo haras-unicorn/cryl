@@ -1,10 +1,7 @@
 use crate::cli::*;
 use crate::common::{CrylError, CrylResult, Format, deserialize};
-use crate::dispatch::*;
-use crate::manifest::Manifest;
 use crate::schema::*;
-use crate::steps::Context;
-use crate::versions::tool_names;
+use crate::steps::{Commanded, Context, Invocation, SpecificationSource};
 use itertools::Itertools;
 use schemars::schema_for;
 use std::collections::HashMap;
@@ -37,9 +34,12 @@ pub fn run_from_path(
   let spec: Specification =
     deserialize_spec(&content, format, common.envsubst)?;
 
-  run(&spec, common, sandbox, Some(spec_path), &content, format)?;
+  run(spec, common, sandbox, Some(spec_path), content, format)
+}
 
-  Ok(())
+/// Run one step given on the command line, here and without the sandbox
+pub fn run_commanded(step: Commanded) -> CrylResult<()> {
+  step.run(&Context::new(true, invocation(None)?))
 }
 
 pub fn run_from_stdin(
@@ -62,9 +62,7 @@ pub fn run_from_stdin(
   let spec: Specification =
     deserialize_spec(&content, format, common.envsubst)?;
 
-  run(&spec, common, sandbox, None, &content, format)?;
-
-  Ok(())
+  run(spec, common, sandbox, None, content, format)
 }
 
 fn deserialize_spec(
@@ -89,134 +87,70 @@ fn deserialize_spec(
 }
 
 fn run(
-  spec: &Specification,
+  spec: Specification,
   common: &CommonArgs,
   sandbox: &SandboxArgs,
   spec_path: Option<&Path>,
-  spec_content: &str,
+  spec_content: String,
   spec_format: Format,
 ) -> CrylResult<()> {
-  // Check if we need to enter sandbox mode
   if !sandbox.nosandbox && std::env::var("CRYL_SANDBOX").is_err() {
-    return run_sandbox(
-      spec,
-      common,
-      sandbox,
-      spec_path,
-      spec_content,
-      spec_format,
-    );
+    return run_sandbox(common, sandbox, spec_path, &spec_content);
   }
 
-  // Record for manifest for hash if not in sandbox
-  // and to save it in the original working directory
-  let working_directory = std::env::current_dir()
-    .ok()
-    .and_then(|path| path.canonicalize().ok())
-    .map(|path| path.to_string_lossy().to_string())
-    .ok_or(CrylError::WorkingDirectory)?;
-
-  // Create manifest if not disabled
-  let manifest = if common.no_manifest {
-    None
-  } else {
-    let cli_invocation = std::env::var("CRYL_CLI_INVOCATION")
-      .unwrap_or_else(|_| std::env::args().join(" "));
-    let environment = std::env::var("CRYL_ENVIRONMENT")
-      .ok()
-      .and_then(|cli_invocation| {
-        serde_json::from_str::<HashMap<String, String>>(&cli_invocation).ok()
-      })
-      .unwrap_or_else(|| std::env::vars().collect::<HashMap<_, _>>());
-    let working_directory = std::env::var("CRYL_WORKING_DIRECTORY")
-      .ok()
-      .unwrap_or(working_directory.clone());
-    Some(Manifest::new(
-      &cli_invocation,
-      &working_directory,
-      environment
-        .iter()
-        .map(|(key, value)| (key.as_str(), value.as_str())),
-      spec_content,
-      spec_format,
-    ))
-  };
-
-  // Validate import count
-  if spec.imports.len() > common.max_imports {
+  if spec.steps.len() > common.max_steps {
     return Err(CrylError::Validation(format!(
-      "Import count ({}) exceeds maximum allowed ({})",
-      spec.imports.len(),
-      common.max_imports
+      "Step count ({}) exceeds maximum allowed ({})",
+      spec.steps.len(),
+      common.max_steps
     )));
   }
 
-  // Validate generation count
-  if spec.generations.len() > common.max_generations {
-    return Err(CrylError::Validation(format!(
-      "Generation count ({}) exceeds maximum allowed ({})",
-      spec.generations.len(),
-      common.max_generations
-    )));
-  }
-
-  // Validate export count
-  if spec.exports.len() > common.max_exports {
-    return Err(CrylError::Validation(format!(
-      "Export count ({}) exceeds maximum allowed ({})",
-      spec.exports.len(),
-      common.max_exports
-    )));
-  }
-
-  let context = Context::new(common.allow_script);
-
-  for import in spec.imports.iter() {
-    run_import_spec(import, &context)?;
-  }
-  // In case the working-directory importer left it in some other directory
-  std::env::set_current_dir(&working_directory)?;
-
-  for generation in spec.generations.iter() {
-    run_generate_spec(generation, &context)?;
-  }
-  // In case the working-directory generator left it in some other directory
-  std::env::set_current_dir(&working_directory)?;
-
-  if common.dry_run {
-    return Ok(());
-  }
-
-  for export in spec.exports.iter() {
-    run_export_spec(export)?;
-  }
-  // In case the working-directory exporter left it in some other directory
-  std::env::set_current_dir(&working_directory)?;
-
-  // Save manifest on successful completion
-  if let Some(mut manifest) = manifest {
-    // Record all tools that are available
-    for tool in tool_names() {
-      manifest.record_tool(tool);
-    }
-
-    // Record all output files
-    manifest.record_all_outputs()?;
-
-    // Parse manifest format from string
-    manifest.save(common.manifest_format)?;
+  let invocation = invocation(Some(SpecificationSource {
+    content: spec_content,
+    format: spec_format,
+  }))?;
+  let context = Context::new(common.allow_script, invocation);
+  for step in spec.steps {
+    step.run(&context, common.dry_run)?;
   }
 
   Ok(())
 }
 
+/// How the user started cryl. The worker inside the sandbox gets it from the
+/// `CRYL_*` variables the process outside set for it.
+fn invocation(
+  specification: Option<SpecificationSource>,
+) -> CrylResult<Invocation> {
+  let command_line = std::env::var("CRYL_CLI_INVOCATION")
+    .unwrap_or_else(|_| std::env::args().join(" "));
+  let environment = std::env::var("CRYL_ENVIRONMENT")
+    .ok()
+    .and_then(|environment| {
+      serde_json::from_str::<HashMap<String, String>>(&environment).ok()
+    })
+    .unwrap_or_else(|| std::env::vars().collect());
+  let working_directory = match std::env::var("CRYL_WORKING_DIRECTORY") {
+    Ok(working_directory) => working_directory,
+    Err(_) => std::env::current_dir()
+      .and_then(|path| path.canonicalize())
+      .map(|path| path.to_string_lossy().to_string())
+      .map_err(|_| CrylError::WorkingDirectory)?,
+  };
+  Ok(Invocation {
+    command_line,
+    working_directory,
+    environment,
+    specification,
+  })
+}
+
 fn run_sandbox(
-  _spec: &Specification,
   common: &CommonArgs,
   sandbox: &SandboxArgs,
   spec_path: Option<&Path>,
   spec_content: &str,
-  _spec_format: Format,
 ) -> CrylResult<()> {
   use std::process::Command;
 
@@ -478,21 +412,11 @@ fn run_sandbox(
   }
 
   // Add max limits
-  bwrap_args.push(format!("--max-imports={}", common.max_imports));
-  bwrap_args.push(format!("--max-generations={}", common.max_generations));
-  bwrap_args.push(format!("--max-exports={}", common.max_exports));
+  bwrap_args.push(format!("--max-steps={}", common.max_steps));
   bwrap_args.push(format!(
     "--max-specification-size={}",
     common.max_specification_size
   ));
-
-  // Add manifest format
-  bwrap_args.push(format!("--manifest-format={}", common.manifest_format));
-
-  // Add no-manifest flag if set
-  if common.no_manifest {
-    bwrap_args.push("--no-manifest".to_string());
-  }
 
   // Run bwrap
   let output =

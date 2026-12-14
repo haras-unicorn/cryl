@@ -1,0 +1,148 @@
+//! The `wireguard-key` step: generate a WireGuard key pair with `wg`
+
+use std::path::PathBuf;
+
+use crate::common::CrylResult;
+use crate::steps::{Context, Step};
+
+/// Generate a WireGuard key pair. Without `renew`, an existing private key is
+/// kept and a missing public key is derived from it, so the two always match.
+#[derive(
+  Debug,
+  Clone,
+  serde::Serialize,
+  serde::Deserialize,
+  schemars::JsonSchema,
+  clap::Args,
+)]
+#[schemars(rename = "WireguardKeyArguments")]
+pub struct Arguments {
+  /// Path of the public key, readable by everyone
+  pub public: PathBuf,
+  /// Path of the private key, readable only by the owner
+  pub private: PathBuf,
+  /// Overwrite both keys if they exist
+  #[serde(default)]
+  #[arg(long)]
+  pub renew: bool,
+}
+
+/// See [`Arguments`]
+#[derive(Debug)]
+pub struct WireguardKey {
+  arguments: Arguments,
+}
+
+impl Step for WireguardKey {
+  type Schema = Arguments;
+  type Command = Arguments;
+  type Arguments = Arguments;
+
+  fn new(arguments: Arguments) -> Self {
+    Self { arguments }
+  }
+
+  fn run(&self, context: &Context) -> CrylResult<()> {
+    let Arguments {
+      public,
+      private,
+      renew,
+    } = &self.arguments;
+
+    let derive =
+      |private: &[u8]| context.tool("wg").arg("pubkey").stdin(private).run();
+    let generate = || -> CrylResult<(Vec<u8>, Vec<u8>)> {
+      let private = context.tool("wg").arg("genkey").run()?;
+      let public = derive(&private)?;
+      Ok((private, public))
+    };
+    context.write_pair(private, public, *renew, generate, derive)
+  }
+
+  fn exports(&self) -> bool {
+    false
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use std::os::unix::fs::PermissionsExt;
+  use std::path::Path;
+  use tempfile::TempDir;
+
+  fn wireguard_key(
+    public: &Path,
+    private: &Path,
+    renew: bool,
+  ) -> CrylResult<()> {
+    WireguardKey::new(Arguments {
+      public: public.to_path_buf(),
+      private: private.to_path_buf(),
+      renew,
+    })
+    .run(&Context::default())
+  }
+
+  fn mode(path: &Path) -> anyhow::Result<u32> {
+    Ok(std::fs::metadata(path)?.permissions().mode() & 0o777)
+  }
+
+  fn is_key(content: &str) -> bool {
+    content.len() == 45
+      && content.ends_with('\n')
+      && content
+        .trim_end()
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '/' || c == '=')
+  }
+
+  #[test]
+  fn test_wireguard_key_success() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
+    let public = temp.path().join("subdir1").join("wg.pub");
+    let private = temp.path().join("subdir2").join("wg.key");
+
+    wireguard_key(&public, &private, false)?;
+
+    assert!(is_key(&std::fs::read_to_string(&private)?));
+    assert!(is_key(&std::fs::read_to_string(&public)?));
+    assert_eq!(mode(&private)?, 0o600);
+    assert_eq!(mode(&public)?, 0o644);
+    Ok(())
+  }
+
+  #[test]
+  fn test_wireguard_key_no_renew_keeps_and_derives() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
+    let public = temp.path().join("wg.pub");
+    let private = temp.path().join("wg.key");
+    wireguard_key(&public, &private, false)?;
+    let private_before = std::fs::read_to_string(&private)?;
+    let public_before = std::fs::read_to_string(&public)?;
+
+    wireguard_key(&public, &private, false)?;
+    assert_eq!(std::fs::read_to_string(&private)?, private_before);
+    assert_eq!(std::fs::read_to_string(&public)?, public_before);
+
+    std::fs::remove_file(&public)?;
+    wireguard_key(&public, &private, false)?;
+    assert_eq!(std::fs::read_to_string(&public)?, public_before);
+    Ok(())
+  }
+
+  #[test]
+  fn test_wireguard_key_renew() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
+    let public = temp.path().join("wg.pub");
+    let private = temp.path().join("wg.key");
+    std::fs::write(&public, "existing_public")?;
+    std::fs::write(&private, "existing_private")?;
+
+    wireguard_key(&public, &private, true)?;
+
+    assert!(is_key(&std::fs::read_to_string(&private)?));
+    assert!(is_key(&std::fs::read_to_string(&public)?));
+    Ok(())
+  }
+}

@@ -4,8 +4,20 @@
 mod context;
 
 pub mod age_key;
-pub mod import_copy;
+pub mod ceph_key;
+pub mod copy;
+pub mod id;
+pub mod key;
+pub mod manifest;
+pub mod openbao;
+pub mod password;
+pub mod password_crypt3;
+pub mod pin;
+pub mod ssh_key;
 pub mod text;
+pub mod tls_dhparam;
+pub mod wireguard_key;
+pub mod working_directory;
 
 pub use context::*;
 
@@ -37,23 +49,98 @@ pub trait Step: Sized {
   fn exports(&self) -> bool;
 }
 
-/// Run a step from the arguments a specification gave it, unless it exports
-/// and this is a dry run
-pub fn run_specified<S: Step>(
-  schema: S::Schema,
-  context: &Context,
-  dry_run: bool,
-) -> CrylResult<()> {
-  run_step(S::new(schema.into()), context, dry_run)
+/// Which way a step moves files across the edge of the working directory
+#[derive(
+  Debug,
+  Clone,
+  Copy,
+  PartialEq,
+  Eq,
+  serde::Serialize,
+  serde::Deserialize,
+  schemars::JsonSchema,
+  clap::ValueEnum,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum Direction {
+  /// Into the working directory
+  Import,
+  /// Out of the working directory
+  Export,
 }
 
-/// Run a step from the arguments the command line gave it
-pub fn run_commanded<S: Step>(
-  command: S::Command,
-  context: &Context,
-) -> CrylResult<()> {
-  let arguments = S::Arguments::try_from(command).map_err(Into::into)?;
-  run_step(S::new(arguments), context, false)
+/// Declares every step once, by its name and its type, and makes from that
+/// list [`Specified`] for specifications and [`Commanded`] for the command
+/// line, so the two can not list different steps.
+macro_rules! steps {
+  ($($name:literal => $variant:ident($step:ty),)*) => {
+    /// A step as a specification lists it, named in its `step` field
+    #[derive(
+      Debug,
+      Clone,
+      serde::Serialize,
+      serde::Deserialize,
+      schemars::JsonSchema,
+    )]
+    #[serde(tag = "step")]
+    pub enum Specified {
+      $(
+        #[serde(rename = $name)]
+        $variant(<$step as Step>::Schema),
+      )*
+    }
+
+    /// A step as the `step` command names it
+    #[derive(Debug, Clone, clap::Subcommand)]
+    pub enum Commanded {
+      $(
+        #[command(name = $name)]
+        $variant(<$step as Step>::Command),
+      )*
+    }
+
+    impl Specified {
+      /// Run the step, unless it exports and this is a dry run
+      pub fn run(self, context: &Context, dry_run: bool) -> CrylResult<()> {
+        match self {
+          $(Self::$variant(schema) => {
+            run_step(<$step>::new(schema.into()), context, dry_run)
+          })*
+        }
+      }
+    }
+
+    impl Commanded {
+      /// Run the step
+      pub fn run(self, context: &Context) -> CrylResult<()> {
+        match self {
+          $(Self::$variant(command) => {
+            let arguments = <$step as Step>::Arguments::try_from(command)
+              .map_err(Into::<CrylError>::into)?;
+            run_step(<$step>::new(arguments), context, false)
+          })*
+        }
+      }
+    }
+  };
+}
+
+steps! {
+  "copy" => Copy(copy::Copy),
+  "openbao" => Openbao(openbao::Openbao),
+  "working-directory" => WorkingDirectory(working_directory::WorkingDirectory),
+  "manifest" => Manifest(manifest::ManifestStep),
+  "text" => Text(text::Text),
+  "id" => Id(id::Id),
+  "key" => Key(key::Key),
+  "pin" => Pin(pin::Pin),
+  "password" => Password(password::Password),
+  "password-crypt-3" => PasswordCrypt3(password_crypt3::PasswordCrypt3),
+  "age-key" => AgeKey(age_key::AgeKey),
+  "ssh-key" => SshKey(ssh_key::SshKey),
+  "wireguard-key" => WireguardKey(wireguard_key::WireguardKey),
+  "ceph-key" => CephKey(ceph_key::CephKey),
+  "tls-dhparam" => TlsDhparam(tls_dhparam::TlsDhparam),
 }
 
 fn run_step<S: Step>(
@@ -65,4 +152,52 @@ fn run_step<S: Step>(
     return Ok(());
   }
   step.run(context)
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::common::TempCurrentDir;
+  use serial_test::serial;
+  use std::path::Path;
+
+  fn specified(json: &str) -> anyhow::Result<Specified> {
+    Ok(serde_json::from_str(json)?)
+  }
+
+  #[test]
+  fn test_specified_reads_the_step_tag() -> anyhow::Result<()> {
+    let step = specified(
+      r#"{ "step": "password-crypt-3", "public": "hash", "private": "pass" }"#,
+    )?;
+    assert!(matches!(step, Specified::PasswordCrypt3(_)));
+    Ok(())
+  }
+
+  #[test]
+  fn test_specified_refuses_unknown_steps() {
+    assert!(specified(r#"{ "step": "nebula", "name": "x" }"#).is_err());
+  }
+
+  #[test]
+  #[serial(working_directory)]
+  fn test_dry_run_skips_exports_only() -> anyhow::Result<()> {
+    let temp = TempCurrentDir::new()?;
+    std::fs::write("file.txt", "content")?;
+    let copy = |direction: &str| {
+      specified(&format!(
+        r#"{{ "step": "copy", "direction": "{direction}",
+              "path": "other", "listing": {{ "type": "flat" }} }}"#
+      ))
+    };
+
+    copy("export")?.run(&Context::default(), true)?;
+    assert!(!temp.path().join("other").exists());
+
+    std::fs::create_dir("other")?;
+    std::fs::write("other/imported.txt", "imported")?;
+    copy("import")?.run(&Context::default(), true)?;
+    assert!(Path::new("imported.txt").exists());
+    Ok(())
+  }
 }
