@@ -1,27 +1,33 @@
 # AGENTS.md
 
-`cryl` is a Rust tool that imports, generates and exports secrets from a
-specification (json, yaml or toml), plus a Nix flake module and a NixOS test
-module that wire it into `sops-nix`. It is a Cargo workspace inside a Nix flake
-built on haraspkgs. `README.md` is the user-facing overview, and `docs/` is the
-mdbook.
+`cryl` is a Rust tool that imports, generates and exports secrets by running the
+steps of a specification (json, yaml or toml), plus a Nix flake module and a
+NixOS test module that wire it into `sops-nix`. It is a Cargo workspace inside a
+Nix flake built on haraspkgs. `README.md` is the user-facing overview, and
+`docs/` is the mdbook.
 
 ## Structure
 
 - `src/crates/cryl/`: the only crate, both a library and a binary.
   - `src/main.rs` is the entry point and `src/cli.rs` has the `clap` structs.
-  - `src/run.rs` runs a specification. `src/dispatch.rs` maps the importer,
-    generator and exporter names in a specification to their code.
-  - `src/schema.rs` has the specification types, and `assets/schema.json` is the
-    JSON Schema generated from them.
-  - `src/manifest.rs` has the manifest written next to the outputs: cryl
-    version, tool versions, hashes of the specification, the working directory
-    and every output.
+  - `src/run.rs` runs a specification, and `src/schema.rs` is its top level
+    type. `assets/schema.json` is the JSON Schema generated from it.
+  - `src/steps/` has one file per step. Each implements the `Step` trait in
+    `src/steps/mod.rs` with its arguments as written in a specification and as
+    given to `cryl step`. The `steps!` list in `mod.rs` names every step once
+    and makes the specification enum and the `cryl step` subcommands from it.
+    `src/steps/tls.rs` is not a step but what the TLS steps share.
+  - `src/context.rs` has the `Context` trait that steps run in: the settings of
+    the run and the operations steps share (reading, listing and writing files,
+    running tools). `DiskContext` implements it on disk.
+  - `src/manifest.rs` has the manifest the `manifest` step writes: cryl version,
+    tool versions, hashes of how cryl was started and of every file in the
+    working directory.
   - `src/versions.rs` records the versions of the external tools a run used.
-  - `src/{importers,generators,exporters}/` hold one file per importer,
-    generator and exporter. `src/common/` has what they share: errors, formats,
-    file helpers and the `openssl` helpers.
-  - `tests/` has the end-to-end tests that run the binary.
+  - `src/common/` has what the rest shares: errors, formats, file helpers and
+    the OpenSSL configurations.
+  - `tests/` has the end-to-end tests that run the binary, with their shared
+    helpers in `tests/common/`.
 - `src/nix/`: all the Nix, each file is a haraspkgs flake module.
   - `dev.nix` is the dev shell, its checks, formatters, generated files and
     workflows.
@@ -37,12 +43,13 @@ mdbook.
 
 ## Execution
 
-A run is a specification with three phases in order: imports, generations and
-exports. Without `--nosandbox`, the binary starts itself again inside `bwrap`
-with `CRYL_SANDBOX` set and an empty environment. That second process, the
-worker, sees only what the sandbox mounts and runs the phases. If `CRYL_SANDBOX`
-is already set, the process is the worker. The sandbox construction is in
-`src/run.rs`.
+A run is a specification with a list of steps that run in order. A
+`working-directory` step changes the working directory of the steps after it. A
+dry run skips the steps that export. Without `--nosandbox`, the binary starts
+itself again inside `bwrap` with `CRYL_SANDBOX` set and an empty environment.
+That second process, the worker, sees only what the sandbox mounts and runs the
+steps. If `CRYL_SANDBOX` is already set, the process is the worker. The sandbox
+construction is in `src/run.rs`. `cryl step` runs one step, without the sandbox.
 
 The external tools (for example `openssl`, `age`, `sops`, `ssh-keygen`) are
 found on `PATH`. The Nix package wraps the binary so they are there.
@@ -52,12 +59,13 @@ found on `PATH`. The Nix package wraps the binary so they are there.
 - The `#![deny(...)]` attributes at the top of `main.rs` and `lib.rs` are the
   lint policy: no `unwrap`, `expect`, `panic!` or `unsafe`. Errors are
   `CrylError` in `src/common/error.rs`.
-- Tools are called with `std::process::Command` and an argument list, never a
-  shell string.
+- Steps go through their `Context` for files and tools, not through `std::fs` or
+  `std::process` directly. Tools are called with an argument list, never a shell
+  string.
 - Public items have `///` docs. Explain with names and doc comments rather than
   inline comments.
-- A new importer, generator or exporter needs its module, a `dispatch.rs` entry,
-  a variant in `schema.rs`, and then `dev schema`.
+- A new step needs its file in `src/steps/`, a line in the `steps!` list, and
+  then `dev schema`.
 
 ## Testing
 
