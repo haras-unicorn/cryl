@@ -4,13 +4,17 @@
 pub mod age_key;
 pub mod ceph_key;
 pub mod copy;
+pub mod data;
 pub mod id;
 pub mod key;
+pub mod key_combine;
+pub mod key_split;
 pub mod manifest;
 pub mod openbao;
 pub mod password;
 pub mod password_crypt3;
 pub mod pin;
+pub mod script;
 pub mod ssh_key;
 pub mod text;
 pub mod tls_dhparam;
@@ -112,6 +116,10 @@ steps! {
   "working-directory" => WorkingDirectory(working_directory::WorkingDirectory),
   "manifest" => Manifest(manifest::ManifestStep),
   "text" => Text(text::Text),
+  "json" => Json(data::Data<data::Json>),
+  "yaml" => Yaml(data::Data<data::Yaml>),
+  "toml" => Toml(data::Data<data::Toml>),
+  "script" => Script(script::Script),
   "id" => Id(id::Id),
   "key" => Key(key::Key),
   "pin" => Pin(pin::Pin),
@@ -121,6 +129,8 @@ steps! {
   "ssh-key" => SshKey(ssh_key::SshKey),
   "wireguard-key" => WireguardKey(wireguard_key::WireguardKey),
   "ceph-key" => CephKey(ceph_key::CephKey),
+  "key-split" => KeySplit(key_split::KeySplit),
+  "key-combine" => KeyCombine(key_combine::KeyCombine),
   "tls-dhparam" => TlsDhparam(tls_dhparam::TlsDhparam),
 }
 

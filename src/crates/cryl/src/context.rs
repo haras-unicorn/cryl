@@ -19,6 +19,9 @@ pub trait Context {
   /// Whether the run allows steps that run scripts
   fn allow_script(&self) -> bool;
 
+  /// Read a whole file
+  fn read(&self, path: &Path) -> CrylResult<Vec<u8>>;
+
   /// Write a file atomically, creating its parent directories, unless it
   /// already exists and `renew` is off
   fn write(
@@ -132,6 +135,10 @@ impl Context for DiskContext {
 
   fn allow_script(&self) -> bool {
     self.allow_script
+  }
+
+  fn read(&self, path: &Path) -> CrylResult<Vec<u8>> {
+    Ok(std::fs::read(path)?)
   }
 
   fn write(

@@ -62,7 +62,7 @@ impl Step for SshKey {
     } = &self.arguments;
 
     let passphrase = match password {
-      Some(path) => std::fs::read_to_string(path)?,
+      Some(path) => String::from_utf8_lossy(&context.read(path)?).to_string(),
       None => String::new(),
     };
 
