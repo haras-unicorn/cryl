@@ -91,11 +91,24 @@ mod tests {
 
   use super::*;
   use crate::common::TempCurrentDir;
-  use crate::generators::generate_age_key;
+  use crate::steps::{Context, Step, age_key};
   use std::fs;
   use std::os::unix::fs::PermissionsExt;
   use std::path::PathBuf;
   use std::str::FromStr;
+
+  fn generate_age_key(
+    public: &Path,
+    private: &Path,
+    renew: bool,
+  ) -> CrylResult<()> {
+    age_key::AgeKey::new(age_key::Arguments {
+      public: public.to_path_buf(),
+      private: private.to_path_buf(),
+      renew,
+    })
+    .run(&Context::default())
+  }
 
   #[test]
   #[serial(working_directory)]

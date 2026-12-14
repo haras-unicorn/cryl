@@ -3,6 +3,7 @@ use crate::common::{CrylError, CrylResult, Format, deserialize};
 use crate::dispatch::*;
 use crate::manifest::Manifest;
 use crate::schema::*;
+use crate::steps::Context;
 use crate::versions::tool_names;
 use itertools::Itertools;
 use schemars::schema_for;
@@ -168,14 +169,16 @@ fn run(
     )));
   }
 
+  let context = Context::new(common.allow_script);
+
   for import in spec.imports.iter() {
-    run_import_spec(import)?;
+    run_import_spec(import, &context)?;
   }
   // In case the working-directory importer left it in some other directory
   std::env::set_current_dir(&working_directory)?;
 
   for generation in spec.generations.iter() {
-    run_generate_spec(generation, common.allow_script)?;
+    run_generate_spec(generation, &context)?;
   }
   // In case the working-directory generator left it in some other directory
   std::env::set_current_dir(&working_directory)?;

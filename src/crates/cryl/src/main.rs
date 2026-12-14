@@ -22,6 +22,7 @@ mod importers;
 mod manifest;
 mod run;
 mod schema;
+mod steps;
 mod versions;
 
 use std::path::Path;

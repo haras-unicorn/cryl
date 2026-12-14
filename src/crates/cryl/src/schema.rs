@@ -2,6 +2,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::common::DirectoryListing;
+use crate::steps::{age_key, import_copy, text};
 
 /// Complete specification for secret generation pipeline.
 /// Contains imports, generations, and exports to execute in order.
@@ -22,7 +23,7 @@ pub enum Import {
   /// Import specified files from an OpenBao KV path.
   Openbao { arguments: OpenbaoImportArgs },
   /// Copy specified files from a base file path.
-  Copy { arguments: CopyImportArgs },
+  Copy { arguments: import_copy::Arguments },
   /// Change working directory for subsequent import operations.
   #[serde(rename = "working-directory")]
   WorkingDirectory {
@@ -37,7 +38,7 @@ pub enum Generation {
   /// Copy file during generation phase.
   Copy { arguments: CopyGenArgs },
   /// Write text file with literal content.
-  Text { arguments: TextGenArgs },
+  Text { arguments: text::Arguments },
   /// Generate JSON file from structured data.
   Json { arguments: DataGenArgs },
   /// Generate YAML file from structured data.
@@ -60,7 +61,7 @@ pub enum Generation {
   #[serde(rename = "password-crypt-3")]
   PasswordCrypt3 { arguments: PasswordGenArgs },
   /// Generate age encryption keypair.
-  AgeKey { arguments: AgeKeyArgs },
+  AgeKey { arguments: age_key::Arguments },
   /// Generate SSH keypair (ed25519).
   SshKey { arguments: SshKeyArgs },
   /// Generate WireGuard keypair.
@@ -120,17 +121,6 @@ pub struct OpenbaoImportArgs {
   pub allow_fail: Option<bool>,
 }
 
-/// Arguments for copy import.
-#[derive(Serialize, Deserialize, Debug, JsonSchema)]
-pub struct CopyImportArgs {
-  /// Source path.
-  pub from: String,
-  /// Listing of secrets to import from the source path.
-  pub listing: DirectoryListing,
-  /// If true, missing source does not cause failure.
-  pub allow_fail: Option<bool>,
-}
-
 /// Arguments for copy generation.
 #[derive(Serialize, Deserialize, Debug, JsonSchema)]
 pub struct CopyGenArgs {
@@ -138,17 +128,6 @@ pub struct CopyGenArgs {
   pub from: String,
   /// Destination file path.
   pub to: String,
-  /// Overwrite destination if it already exists.
-  pub renew: Option<bool>,
-}
-
-/// Arguments for text‑file generation.
-#[derive(Serialize, Deserialize, Debug, JsonSchema)]
-pub struct TextGenArgs {
-  /// Destination file name.
-  pub name: String,
-  /// Literal text content to write.
-  pub text: String,
   /// Overwrite destination if it already exists.
   pub renew: Option<bool>,
 }
@@ -224,17 +203,6 @@ pub struct PasswordGenArgs {
   /// Password length in characters (default: 8).
   pub length: Option<u32>,
   /// Overwrite both public and private files if they exist.
-  pub renew: Option<bool>,
-}
-
-/// Arguments for Age encryption keypair generation.
-#[derive(Serialize, Deserialize, Debug, JsonSchema)]
-pub struct AgeKeyArgs {
-  /// Path to save the public key.
-  pub public: String,
-  /// Path to save the private key.
-  pub private: String,
-  /// Overwrite both key files if they exist.
   pub renew: Option<bool>,
 }
 

@@ -1,6 +1,5 @@
 //! Generator implementations for cryl
 
-mod age_key;
 mod ceph_key;
 mod copy;
 mod env;
@@ -16,7 +15,6 @@ mod pin;
 mod script;
 mod sops;
 mod ssh_key;
-mod text;
 mod tls_dhparam;
 mod tls_intermediary;
 mod tls_leaf;
@@ -29,7 +27,6 @@ mod wireguard_key;
 mod working_directory;
 mod yaml;
 
-pub use age_key::*;
 pub use ceph_key::*;
 pub use copy::*;
 pub use env::*;
@@ -45,7 +42,6 @@ pub use pin::*;
 pub use script::*;
 pub use sops::*;
 pub use ssh_key::*;
-pub use text::*;
 pub use tls_dhparam::*;
 pub use tls_intermediary::*;
 pub use tls_leaf::*;

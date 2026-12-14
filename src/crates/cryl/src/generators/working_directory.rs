@@ -22,13 +22,26 @@ pub fn generate_working_directory(path: &Path) -> CrylResult<()> {
 
 #[cfg(test)]
 mod tests {
-  use crate::common::TempCurrentDir;
-  use crate::generators::generate_text;
+  use crate::common::{CrylResult, TempCurrentDir};
+  use crate::steps::{Context, Step, text};
 
   use super::*;
   use serial_test::serial;
   use std::{fs, path::PathBuf, str::FromStr};
   use tempfile::TempDir;
+
+  fn generate_text(
+    name: &std::path::Path,
+    content: &str,
+    renew: bool,
+  ) -> CrylResult<()> {
+    text::Text::new(text::Arguments {
+      name: name.to_path_buf(),
+      text: content.to_string(),
+      renew,
+    })
+    .run(&Context::default())
+  }
 
   #[test]
   #[serial(working_directory)]

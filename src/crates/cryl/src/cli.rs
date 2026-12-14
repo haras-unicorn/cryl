@@ -1,6 +1,7 @@
 //! CLI argument parsing for cryl
 
 use crate::common::Format;
+use crate::steps::{age_key, import_copy, text};
 use clap::{Args, Parser, Subcommand};
 use clap_stdin::FileOrStdin;
 
@@ -143,18 +144,8 @@ pub struct SandboxArgs {
 
 #[derive(Subcommand, Debug)]
 pub enum ImportCommands {
-  /// Copy a file
-  Copy {
-    /// Source path
-    from: String,
-    /// Input format for listing file
-    format: Format,
-    /// Listing of source files
-    listing: FileOrStdin,
-    /// Allow failing to copy if source missing
-    #[arg(long)]
-    allow_fail: bool,
-  },
+  /// Copy listed files from a directory
+  Copy(import_copy::Command),
 
   /// Import from OpenBao
   Openbao {
@@ -230,15 +221,7 @@ pub enum GenerateCommands {
   },
 
   /// Generate text file
-  Text {
-    /// Destination file name
-    name: String,
-    /// Text content
-    text: String,
-    /// Overwrite destination if exists
-    #[arg(long)]
-    renew: bool,
-  },
+  Text(text::Arguments),
 
   /// Convert data to JSON
   Json {
@@ -311,15 +294,7 @@ pub enum GenerateCommands {
 
   /// Generate age keypair
   #[command(name = "age-key")]
-  AgeKey {
-    /// Public key path
-    public: String,
-    /// Private key path
-    private: String,
-    /// Overwrite if exists
-    #[arg(long)]
-    renew: bool,
-  },
+  AgeKey(age_key::Arguments),
 
   /// Generate SSH keypair
   #[command(name = "ssh-key")]

@@ -1,28 +1,18 @@
 use crate::common::{CrylError, CrylResult, Format, serialize_to_file};
 use crate::generators::MustacheInput;
+use crate::steps::age_key::AgeKey;
+use crate::steps::import_copy::ImportCopy;
+use crate::steps::text::Text;
+use crate::steps::{Context, run_commanded, run_specified};
 use crate::{cli::*, exporters, importers};
 use crate::{generators, schema::*};
 use clap_stdin::FileOrStdin;
 use std::path::{Path, PathBuf};
 
-pub fn run_import_spec(cmd: &Import) -> CrylResult<()> {
+pub fn run_import_spec(cmd: &Import, context: &Context) -> CrylResult<()> {
   match cmd {
-    Import::Copy {
-      arguments:
-        CopyImportArgs {
-          from,
-          listing,
-          allow_fail,
-        },
-    } => {
-      let (listing_format, listing_path) =
-        ensure_written_arg(listing, &format!("{from}-listing"))?;
-      importers::import_copy(
-        Path::new(&from),
-        listing_format,
-        &listing_path,
-        allow_fail.unwrap_or(false),
-      )
+    Import::Copy { arguments } => {
+      run_specified::<ImportCopy>(arguments.clone(), context, false)
     }
     Import::Openbao {
       arguments:
@@ -49,7 +39,7 @@ pub fn run_import_spec(cmd: &Import) -> CrylResult<()> {
 
 pub fn run_generate_spec(
   cmd: &Generation,
-  allow_script: bool,
+  context: &Context,
 ) -> CrylResult<()> {
   match cmd {
     Generation::Copy {
@@ -59,10 +49,8 @@ pub fn run_generate_spec(
       Path::new(&to),
       renew.unwrap_or(false),
     ),
-    Generation::Text {
-      arguments: TextGenArgs { name, text, renew },
-    } => {
-      generators::generate_text(Path::new(&name), text, renew.unwrap_or(false))
+    Generation::Text { arguments } => {
+      run_specified::<Text>(arguments.clone(), context, false)
     }
     Generation::Id {
       arguments:
@@ -128,18 +116,9 @@ pub fn run_generate_spec(
       length.unwrap_or(16) as usize,
       renew.unwrap_or(false),
     ),
-    Generation::AgeKey {
-      arguments:
-        AgeKeyArgs {
-          public,
-          private,
-          renew,
-        },
-    } => generators::generate_age_key(
-      Path::new(&public),
-      Path::new(&private),
-      renew.unwrap_or(false),
-    ),
+    Generation::AgeKey { arguments } => {
+      run_specified::<AgeKey>(arguments.clone(), context, false)
+    }
     Generation::SshKey {
       arguments:
         SshKeyArgs {
@@ -498,7 +477,7 @@ pub fn run_generate_spec(
     Generation::Script {
       arguments: ScriptArgs { name, text, renew },
     } => {
-      if !allow_script {
+      if !context.allow_script() {
         return Err(CrylError::Validation(
           "Script generator not allowed. Use --allow-script to enable."
             .to_string(),
@@ -541,20 +520,8 @@ pub fn run_export_spec(cmd: &Export) -> CrylResult<()> {
 
 pub fn run_import_command(cmd: &ImportCommands) -> CrylResult<()> {
   match cmd {
-    ImportCommands::Copy {
-      from,
-      format,
-      listing,
-      allow_fail,
-    } => {
-      let listing_path =
-        ensure_written_command(listing, *format, &format!("{from}-data"))?;
-      importers::import_copy(
-        Path::new(&from),
-        *format,
-        &listing_path,
-        *allow_fail,
-      )
+    ImportCommands::Copy(command) => {
+      run_commanded::<ImportCopy>(command.clone(), &Context::new(true))
     }
     ImportCommands::Openbao {
       path,
@@ -577,8 +544,8 @@ pub fn run_generate_command(cmd: &GenerateCommands) -> CrylResult<()> {
     GenerateCommands::Copy { from, to, renew } => {
       generators::generate_copy(Path::new(&from), Path::new(&to), *renew)
     }
-    GenerateCommands::Text { name, text, renew } => {
-      generators::generate_text(Path::new(name), text, *renew)
+    GenerateCommands::Text(command) => {
+      run_commanded::<Text>(command.clone(), &Context::new(true))
     }
     GenerateCommands::Id {
       name,
@@ -617,15 +584,9 @@ pub fn run_generate_command(cmd: &GenerateCommands) -> CrylResult<()> {
       *length,
       *renew,
     ),
-    GenerateCommands::AgeKey {
-      public,
-      private,
-      renew,
-    } => generators::generate_age_key(
-      Path::new(public),
-      Path::new(private),
-      *renew,
-    ),
+    GenerateCommands::AgeKey(command) => {
+      run_commanded::<AgeKey>(command.clone(), &Context::new(true))
+    }
     GenerateCommands::SshKey {
       name,
       public,

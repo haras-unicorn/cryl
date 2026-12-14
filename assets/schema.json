@@ -32,24 +32,22 @@
     "exports"
   ],
   "$defs": {
-    "AgeKeyArgs": {
-      "description": "Arguments for Age encryption keypair generation.",
+    "AgeKeyArguments": {
+      "description": "Generate an age key pair. Without `renew`, an existing private key is kept\nand the public key is derived from it, so the two always match.",
       "type": "object",
       "properties": {
         "private": {
-          "description": "Path to save the private key.",
+          "description": "Path of the private key, readable only by the owner",
           "type": "string"
         },
         "public": {
-          "description": "Path to save the public key.",
+          "description": "Path of the public key, readable by everyone",
           "type": "string"
         },
         "renew": {
-          "description": "Overwrite both key files if they exist.",
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "description": "Overwrite both keys if they exist",
+          "type": "boolean",
+          "default": false
         }
       },
       "required": [
@@ -118,31 +116,6 @@
       "required": [
         "from",
         "to"
-      ]
-    },
-    "CopyImportArgs": {
-      "description": "Arguments for copy import.",
-      "type": "object",
-      "properties": {
-        "allow_fail": {
-          "description": "If true, missing source does not cause failure.",
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "from": {
-          "description": "Source path.",
-          "type": "string"
-        },
-        "listing": {
-          "description": "Listing of secrets to import from the source path.",
-          "$ref": "#/$defs/DirectoryListing"
-        }
-      },
-      "required": [
-        "from",
-        "listing"
       ]
     },
     "DataGenArgs": {
@@ -365,7 +338,7 @@
           "type": "object",
           "properties": {
             "arguments": {
-              "$ref": "#/$defs/TextGenArgs"
+              "$ref": "#/$defs/TextArguments"
             },
             "generator": {
               "type": "string",
@@ -552,7 +525,7 @@
           "type": "object",
           "properties": {
             "arguments": {
-              "$ref": "#/$defs/AgeKeyArgs"
+              "$ref": "#/$defs/AgeKeyArguments"
             },
             "generator": {
               "type": "string",
@@ -875,7 +848,7 @@
           "type": "object",
           "properties": {
             "arguments": {
-              "$ref": "#/$defs/CopyImportArgs"
+              "$ref": "#/$defs/ImportCopyArguments"
             },
             "importer": {
               "type": "string",
@@ -904,6 +877,29 @@
             "arguments"
           ]
         }
+      ]
+    },
+    "ImportCopyArguments": {
+      "description": "Copy listed files from a directory into the working directory",
+      "type": "object",
+      "properties": {
+        "allow_fail": {
+          "description": "Succeed without copying when `from` or a listed file is missing",
+          "type": "boolean",
+          "default": false
+        },
+        "from": {
+          "description": "Directory to copy from",
+          "type": "string"
+        },
+        "listing": {
+          "description": "Files to copy, read deeply: subdirectories of `from` become\nsubdirectories of the working directory",
+          "$ref": "#/$defs/DirectoryListing"
+        }
+      },
+      "required": [
+        "from",
+        "listing"
       ]
     },
     "KeyCombineArgs": {
@@ -1206,23 +1202,21 @@
         "private"
       ]
     },
-    "TextGenArgs": {
-      "description": "Arguments for text‑file generation.",
+    "TextArguments": {
+      "description": "Write a text file with the given content",
       "type": "object",
       "properties": {
         "name": {
-          "description": "Destination file name.",
+          "description": "Path of the file to write",
           "type": "string"
         },
         "renew": {
-          "description": "Overwrite destination if it already exists.",
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "description": "Overwrite the file if it exists",
+          "type": "boolean",
+          "default": false
         },
         "text": {
-          "description": "Literal text content to write.",
+          "description": "Content to write",
           "type": "string"
         }
       },
