@@ -108,10 +108,3 @@ pub fn sha256(content: &[u8]) -> String {
   use sha2::{Digest, Sha256};
   hex::encode(Sha256::digest(content))
 }
-
-/// Whether the bubblewrap sandbox can run here. It can not in CI, where the
-/// tests already run in a container and use temporary directories the
-/// sandbox does not see.
-pub fn sandbox_works() -> bool {
-  std::env::var("CI").is_err()
-}

@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::{Workspace, sandbox_works, sha256};
+use common::{Workspace, sha256};
 use predicates::str::contains;
 use serde_json::{Value, json};
 
@@ -29,9 +29,6 @@ fn bind_out(workspace: &Workspace) -> anyhow::Result<String> {
 /// results out through a bind mount
 #[test]
 fn test_sandbox_runs_steps() -> anyhow::Result<()> {
-  if !sandbox_works() {
-    return Ok(());
-  }
   let workspace = Workspace::new()?;
   let spec = workspace.spec(json!([
     { "step": "text", "name": "hello.txt", "text": "Hello from the sandbox!" },
@@ -57,9 +54,6 @@ fn test_sandbox_runs_steps() -> anyhow::Result<()> {
 /// another one
 #[test]
 fn test_sandbox_ro_binds() -> anyhow::Result<()> {
-  if !sandbox_works() {
-    return Ok(());
-  }
   let workspace = Workspace::new()?;
   let same = workspace.outside("same");
   let other = workspace.outside("other");
@@ -97,9 +91,6 @@ fn test_sandbox_ro_binds() -> anyhow::Result<()> {
 /// A dry run in the sandbox skips the exports too
 #[test]
 fn test_sandbox_dry_run() -> anyhow::Result<()> {
-  if !sandbox_works() {
-    return Ok(());
-  }
   let workspace = Workspace::new()?;
   let spec = workspace.spec(json!([
     { "step": "text", "name": "hello.txt", "text": "Hello!" },
@@ -121,9 +112,6 @@ fn test_sandbox_dry_run() -> anyhow::Result<()> {
 /// The run arguments reach the run inside the sandbox
 #[test]
 fn test_sandbox_passes_arguments() -> anyhow::Result<()> {
-  if !sandbox_works() {
-    return Ok(());
-  }
   let workspace = Workspace::new()?;
   let script = workspace.spec(json!([
     {
@@ -164,9 +152,6 @@ fn test_sandbox_passes_arguments() -> anyhow::Result<()> {
 /// The manifest in the sandbox describes how cryl was started outside it
 #[test]
 fn test_sandbox_manifest() -> anyhow::Result<()> {
-  if !sandbox_works() {
-    return Ok(());
-  }
   let workspace = Workspace::new()?;
   let spec = workspace.spec(json!([
     { "step": "manifest", "path": "manifest.json" },
@@ -199,9 +184,6 @@ fn test_sandbox_manifest() -> anyhow::Result<()> {
 /// An invalid specification fails in the sandbox too
 #[test]
 fn test_sandbox_invalid_specification() -> anyhow::Result<()> {
-  if !sandbox_works() {
-    return Ok(());
-  }
   let workspace = Workspace::new()?;
   let spec = workspace.spec(json!([{ "step": "nebula" }]))?;
 
