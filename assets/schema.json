@@ -77,114 +77,6 @@
         "name"
       ]
     },
-    "CockroachCaArgs": {
-      "description": "Arguments for CockroachDB CA certificate generation.",
-      "type": "object",
-      "properties": {
-        "private": {
-          "description": "Path to save the CA private key.",
-          "type": "string"
-        },
-        "public": {
-          "description": "Path to save the CA certificate.",
-          "type": "string"
-        },
-        "renew": {
-          "description": "Overwrite both CA files.",
-          "type": [
-            "boolean",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "public",
-        "private"
-      ]
-    },
-    "CockroachClientCertArgs": {
-      "description": "Arguments for CockroachDB client certificate generation.",
-      "type": "object",
-      "properties": {
-        "ca_private": {
-          "description": "Path to the CockroachDB CA private key.",
-          "type": "string"
-        },
-        "ca_public": {
-          "description": "Path to the CockroachDB CA certificate.",
-          "type": "string"
-        },
-        "private": {
-          "description": "Path to save the client private key.",
-          "type": "string"
-        },
-        "public": {
-          "description": "Path to save the client certificate.",
-          "type": "string"
-        },
-        "renew": {
-          "description": "Overwrite both certificate and key files.",
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "user": {
-          "description": "CockroachDB username for the client certificate.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "ca_public",
-        "ca_private",
-        "user",
-        "public",
-        "private"
-      ]
-    },
-    "CockroachNodeCertArgs": {
-      "description": "Arguments for CockroachDB node certificate generation.",
-      "type": "object",
-      "properties": {
-        "ca_private": {
-          "description": "Path to the CockroachDB CA private key.",
-          "type": "string"
-        },
-        "ca_public": {
-          "description": "Path to the CockroachDB CA certificate.",
-          "type": "string"
-        },
-        "hosts": {
-          "description": "Comma‑separated hostnames/IPs for Subject Alternative Names.",
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "private": {
-          "description": "Path to save the node private key.",
-          "type": "string"
-        },
-        "public": {
-          "description": "Path to save the node certificate.",
-          "type": "string"
-        },
-        "renew": {
-          "description": "Overwrite both certificate and key files.",
-          "type": [
-            "boolean",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "ca_public",
-        "ca_private",
-        "hosts",
-        "public",
-        "private"
-      ]
-    },
     "CopyExportArgs": {
       "description": "Arguments for copy export.",
       "type": "object",
@@ -396,15 +288,15 @@
       "description": "Export operation - pushes generated secrets to external systems.",
       "oneOf": [
         {
-          "description": "Export specified files in current directory to Vault KV path.",
+          "description": "Export specified files in current directory to an OpenBao KV path.",
           "type": "object",
           "properties": {
             "arguments": {
-              "$ref": "#/$defs/VaultExportArgs"
+              "$ref": "#/$defs/OpenbaoExportArgs"
             },
             "exporter": {
               "type": "string",
-              "const": "vault"
+              "const": "openbao"
             }
           },
           "required": [
@@ -843,91 +735,6 @@
           ]
         },
         {
-          "description": "Generate Nebula CA certificate.",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/NebulaCaArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "nebula-ca"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Generate Nebula node certificate.",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/NebulaCertArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "nebula-cert"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Generate CockroachDB CA certificate.",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/CockroachCaArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "cockroach-ca"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Generate CockroachDB node certificate.",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/CockroachNodeCertArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "cockroach-node-cert"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Generate CockroachDB client certificate.",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/CockroachClientCertArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "cockroach-client-cert"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
           "description": "Generate environment (.env) file from key‑value pairs.",
           "type": "object",
           "properties": {
@@ -1047,15 +854,15 @@
       "description": "Import operation - brings existing data into the working directory.",
       "oneOf": [
         {
-          "description": "Import specified files from a Vault KV path.",
+          "description": "Import specified files from an OpenBao KV path.",
           "type": "object",
           "properties": {
             "arguments": {
-              "$ref": "#/$defs/VaultImportArgs"
+              "$ref": "#/$defs/OpenbaoImportArgs"
             },
             "importer": {
               "type": "string",
-              "const": "vault"
+              "const": "openbao"
             }
           },
           "required": [
@@ -1203,88 +1010,47 @@
         "listing"
       ]
     },
-    "NebulaCaArgs": {
-      "description": "Arguments for Nebula CA certificate generation.",
+    "OpenbaoExportArgs": {
+      "description": "Arguments for OpenBao KV export.",
       "type": "object",
       "properties": {
-        "days": {
-          "description": "Certificate validity in days (default: 3650).",
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint32",
-          "minimum": 0
+        "listing": {
+          "description": "Source file listing.",
+          "$ref": "#/$defs/DirectoryListing"
         },
-        "name": {
-          "description": "Common Name for the Nebula CA.",
+        "path": {
+          "description": "Base OpenBao KV path (e.g., \"kv/my‑app\").",
           "type": "string"
-        },
-        "private": {
-          "description": "Path to save the CA private key.",
-          "type": "string"
-        },
-        "public": {
-          "description": "Path to save the CA certificate.",
-          "type": "string"
-        },
-        "renew": {
-          "description": "Overwrite both CA files.",
-          "type": [
-            "boolean",
-            "null"
-          ]
         }
       },
       "required": [
-        "name",
-        "public",
-        "private"
+        "path",
+        "listing"
       ]
     },
-    "NebulaCertArgs": {
-      "description": "Arguments for Nebula node certificate generation.",
+    "OpenbaoImportArgs": {
+      "description": "Arguments for OpenBao KV import.",
       "type": "object",
       "properties": {
-        "ca_private": {
-          "description": "Path to the Nebula CA private key.",
-          "type": "string"
-        },
-        "ca_public": {
-          "description": "Path to the Nebula CA certificate.",
-          "type": "string"
-        },
-        "ip": {
-          "description": "Node IP in CIDR or plain IP form (e.g., \"10.1.1.5/24\").",
-          "type": "string"
-        },
-        "name": {
-          "description": "Common Name for the node certificate.",
-          "type": "string"
-        },
-        "private": {
-          "description": "Path to save the node private key.",
-          "type": "string"
-        },
-        "public": {
-          "description": "Path to save the node certificate.",
-          "type": "string"
-        },
-        "renew": {
-          "description": "Overwrite both certificate and key files.",
+        "allow_fail": {
+          "description": "If true, missing source does not cause failure.",
           "type": [
             "boolean",
             "null"
           ]
+        },
+        "listing": {
+          "description": "Listing of secrets to import from the base path.",
+          "$ref": "#/$defs/DirectoryListing"
+        },
+        "path": {
+          "description": "OpenBao KV path to import from (e.g., \"kv/my‑app\").",
+          "type": "string"
         }
       },
       "required": [
-        "ca_public",
-        "ca_private",
-        "name",
-        "ip",
-        "public",
-        "private"
+        "path",
+        "listing"
       ]
     },
     "PasswordGenArgs": {
@@ -1692,49 +1458,6 @@
         "config",
         "private",
         "public"
-      ]
-    },
-    "VaultExportArgs": {
-      "description": "Arguments for Vault KV export.",
-      "type": "object",
-      "properties": {
-        "listing": {
-          "description": "Source file listing.",
-          "$ref": "#/$defs/DirectoryListing"
-        },
-        "path": {
-          "description": "Base Vault KV path (e.g., \"kv/my‑app\").",
-          "type": "string"
-        }
-      },
-      "required": [
-        "path",
-        "listing"
-      ]
-    },
-    "VaultImportArgs": {
-      "description": "Arguments for Vault KV import.",
-      "type": "object",
-      "properties": {
-        "allow_fail": {
-          "description": "If true, missing source does not cause failure.",
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "listing": {
-          "description": "Listing of secrets to import from the base path.",
-          "$ref": "#/$defs/DirectoryListing"
-        },
-        "path": {
-          "description": "Vault KV path to import from (e.g., \"kv/my‑app\").",
-          "type": "string"
-        }
-      },
-      "required": [
-        "path",
-        "listing"
       ]
     },
     "WireguardKeyArgs": {
