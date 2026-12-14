@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crate::common::Access;
 use crate::common::{
-  CrylResult, DirectoryListing, Format, list_files, relative_inside, serialize,
+  CrylResult, DirectoryListing, Format, relative_inside, serialize,
 };
 use crate::context::Context;
 use crate::manifest::Manifest;
@@ -61,7 +61,7 @@ impl Step for ManifestStep {
       manifest.record_tool(tool);
     }
     let files =
-      list_files(Path::new("."), &DirectoryListing::Deep, false, "/")?;
+      context.list(Path::new("."), &DirectoryListing::Deep, false, "/")?;
     for (key, content) in files {
       if Some(&key) != itself.as_ref() {
         manifest.record_output(&key, &content);

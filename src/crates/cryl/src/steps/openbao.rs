@@ -8,7 +8,7 @@ use clap_stdin::FileOrStdin;
 use crate::common::{Access, Direction};
 use crate::common::{
   CrylError, CrylResult, DirectoryListing, Format, InMemoryFilesystem,
-  deserialize, list_directory, list_files, relative_inside,
+  deserialize, list_directory, relative_inside,
 };
 use crate::context::Context;
 use crate::steps::Step;
@@ -146,7 +146,7 @@ impl Openbao {
     } = &self.arguments;
     let path = self.trimmed_path()?;
 
-    let files = list_files(&PathBuf::from("."), listing, *allow_fail, "/")?;
+    let files = context.list(Path::new("."), listing, *allow_fail, "/")?;
     if files.is_empty() {
       return Ok(());
     }

@@ -5,7 +5,10 @@ use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use crate::common::{Access, CrylError, CrylResult, Format, save_atomic};
+use crate::common::{
+  Access, CrylError, CrylResult, DirectoryListing, Format, list_files,
+  save_atomic,
+};
 
 /// What a step can use while it runs: settings of the run it is part of, and
 /// the operations steps share.
@@ -21,6 +24,17 @@ pub trait Context {
 
   /// Read a whole file
   fn read(&self, path: &Path) -> CrylResult<Vec<u8>>;
+
+  /// Read the files `listing` names under `root`, keyed by their path
+  /// relative to `root` with `separator` between the parts, or by their map
+  /// key. With `allow_fail`, files that are missing are left out.
+  fn list(
+    &self,
+    root: &Path,
+    listing: &DirectoryListing,
+    allow_fail: bool,
+    separator: &str,
+  ) -> CrylResult<HashMap<String, Vec<u8>>>;
 
   /// Write a file atomically, creating its parent directories, unless it
   /// already exists and `renew` is off
@@ -139,6 +153,16 @@ impl Context for DiskContext {
 
   fn read(&self, path: &Path) -> CrylResult<Vec<u8>> {
     Ok(std::fs::read(path)?)
+  }
+
+  fn list(
+    &self,
+    root: &Path,
+    listing: &DirectoryListing,
+    allow_fail: bool,
+    separator: &str,
+  ) -> CrylResult<HashMap<String, Vec<u8>>> {
+    list_files(root, listing, allow_fail, separator)
   }
 
   fn write(

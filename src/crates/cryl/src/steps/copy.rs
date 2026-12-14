@@ -6,8 +6,7 @@ use clap_stdin::FileOrStdin;
 
 use crate::common::{Access, Direction};
 use crate::common::{
-  CrylError, CrylResult, DirectoryListing, Format, deserialize, list_files,
-  relative_inside,
+  CrylError, CrylResult, DirectoryListing, Format, deserialize, relative_inside,
 };
 use crate::context::Context;
 use crate::steps::Step;
@@ -104,7 +103,7 @@ impl Step for Copy {
       )));
     }
 
-    for (key, content) in list_files(source, listing, *allow_fail, "/")? {
+    for (key, content) in context.list(source, listing, *allow_fail, "/")? {
       let relative = relative_inside(Path::new(&key))?;
       context.write(
         &destination.join(relative),
