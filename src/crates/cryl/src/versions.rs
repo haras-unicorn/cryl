@@ -18,7 +18,6 @@ pub fn tool_versions() -> HashMap<&'static str, &'static str> {
   // These are development defaults - they get patched during Nix build
   versions.insert("age", "dev");
   versions.insert("sops", "dev");
-  versions.insert("nebula", "dev");
   versions.insert("openssl", "dev");
   versions.insert("mkpasswd", "dev");
   versions.insert("openssh", "dev");
@@ -27,7 +26,6 @@ pub fn tool_versions() -> HashMap<&'static str, &'static str> {
   versions.insert("vault-medusa", "dev");
   versions.insert("libargon2", "dev");
   versions.insert("ssss", "dev");
-  versions.insert("cockroachdb", "dev");
   versions.insert("bubblewrap", "dev");
   versions.insert("nushell", "dev");
   versions.insert("ceph", "dev");
@@ -43,7 +41,6 @@ pub fn tool_binaries() -> HashMap<&'static str, &'static [&'static str]> {
 
   binaries.insert("age", &["age", "age-keygen"]);
   binaries.insert("sops", &["sops"]);
-  binaries.insert("nebula", &["nebula", "nebula-cert"]);
   binaries.insert("openssl", &["openssl"]);
   binaries.insert("mkpasswd", &["mkpasswd"]);
   binaries.insert("openssh", &["ssh-keygen"]);
@@ -52,7 +49,6 @@ pub fn tool_binaries() -> HashMap<&'static str, &'static [&'static str]> {
   binaries.insert("vault-medusa", &["medusa"]);
   binaries.insert("libargon2", &["argon2"]);
   binaries.insert("ssss", &["ssss-split", "ssss-combine"]);
-  binaries.insert("cockroachdb", &["cockroach"]);
   binaries.insert("bubblewrap", &["bwrap"]);
   binaries.insert("nushell", &["nu"]);
   binaries.insert("ceph", &["ceph-authtool"]);

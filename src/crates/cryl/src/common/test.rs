@@ -1,9 +1,6 @@
 #[cfg(test)]
 mod test {
-  use crate::generators::{
-    generate_cockroach_ca, generate_nebula_ca, generate_tls_root,
-    generate_tls_rsa_root,
-  };
+  use crate::generators::{generate_tls_root, generate_tls_rsa_root};
   use std::{
     path::{Path, PathBuf},
     process::Command,
@@ -126,33 +123,6 @@ mod test {
 
   pub fn is_ci() -> bool {
     std::env::var("CI").is_ok()
-  }
-
-  pub fn mock_cockroach_ca(
-    temp: &Path,
-  ) -> anyhow::Result<(std::path::PathBuf, std::path::PathBuf)> {
-    let ca_public = temp.join("ca.crt");
-    let ca_private = temp.join("ca.key");
-
-    generate_cockroach_ca(&ca_public, &ca_private, true)?;
-
-    Ok((ca_public, ca_private))
-  }
-
-  pub fn mock_nebula_ca(
-    temp: &Path,
-  ) -> anyhow::Result<(std::path::PathBuf, std::path::PathBuf)> {
-    let ca_public_path = temp.join("ca.crt");
-    let ca_private_path = temp.join("ca.key");
-    generate_nebula_ca(
-      "Test CA",
-      &ca_public_path,
-      &ca_private_path,
-      3650,
-      true,
-    )?;
-
-    Ok((ca_public_path, ca_private_path))
   }
 
   pub fn mock_tls_ca(

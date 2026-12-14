@@ -81,16 +81,6 @@ pub enum Generation {
   TlsRsaLeaf { arguments: TlsLeafArgs },
   /// Generate OpenSSL DH parameters (2048‑bit).
   TlsDhparam { arguments: DhparamArgs },
-  /// Generate Nebula CA certificate.
-  NebulaCa { arguments: NebulaCaArgs },
-  /// Generate Nebula node certificate.
-  NebulaCert { arguments: NebulaCertArgs },
-  /// Generate CockroachDB CA certificate.
-  CockroachCa { arguments: CockroachCaArgs },
-  /// Generate CockroachDB node certificate.
-  CockroachNodeCert { arguments: CockroachNodeCertArgs },
-  /// Generate CockroachDB client certificate.
-  CockroachClientCert { arguments: CockroachClientCertArgs },
   /// Generate environment (.env) file from key‑value pairs.
   Env { arguments: EnvArgs },
   /// Generate file from Mustache template.
@@ -336,85 +326,6 @@ pub struct DhparamArgs {
   /// Path to save the DH parameters file.
   pub name: String,
   /// Overwrite destination if it exists.
-  pub renew: Option<bool>,
-}
-
-/// Arguments for Nebula CA certificate generation.
-#[derive(Serialize, Deserialize, Debug, JsonSchema)]
-pub struct NebulaCaArgs {
-  /// Common Name for the Nebula CA.
-  pub name: String,
-  /// Path to save the CA certificate.
-  pub public: String,
-  /// Path to save the CA private key.
-  pub private: String,
-  /// Certificate validity in days (default: 3650).
-  pub days: Option<u32>,
-  /// Overwrite both CA files.
-  pub renew: Option<bool>,
-}
-
-/// Arguments for Nebula node certificate generation.
-#[derive(Serialize, Deserialize, Debug, JsonSchema)]
-pub struct NebulaCertArgs {
-  /// Path to the Nebula CA certificate.
-  pub ca_public: String,
-  /// Path to the Nebula CA private key.
-  pub ca_private: String,
-  /// Common Name for the node certificate.
-  pub name: String,
-  /// Node IP in CIDR or plain IP form (e.g., "10.1.1.5/24").
-  pub ip: String,
-  /// Path to save the node certificate.
-  pub public: String,
-  /// Path to save the node private key.
-  pub private: String,
-  /// Overwrite both certificate and key files.
-  pub renew: Option<bool>,
-}
-
-/// Arguments for CockroachDB CA certificate generation.
-#[derive(Serialize, Deserialize, Debug, JsonSchema)]
-pub struct CockroachCaArgs {
-  /// Path to save the CA certificate.
-  pub public: String,
-  /// Path to save the CA private key.
-  pub private: String,
-  /// Overwrite both CA files.
-  pub renew: Option<bool>,
-}
-
-/// Arguments for CockroachDB node certificate generation.
-#[derive(Serialize, Deserialize, Debug, JsonSchema)]
-pub struct CockroachNodeCertArgs {
-  /// Path to the CockroachDB CA certificate.
-  pub ca_public: String,
-  /// Path to the CockroachDB CA private key.
-  pub ca_private: String,
-  /// Comma‑separated hostnames/IPs for Subject Alternative Names.
-  pub hosts: Vec<String>,
-  /// Path to save the node certificate.
-  pub public: String,
-  /// Path to save the node private key.
-  pub private: String,
-  /// Overwrite both certificate and key files.
-  pub renew: Option<bool>,
-}
-
-/// Arguments for CockroachDB client certificate generation.
-#[derive(Serialize, Deserialize, Debug, JsonSchema)]
-pub struct CockroachClientCertArgs {
-  /// Path to the CockroachDB CA certificate.
-  pub ca_public: String,
-  /// Path to the CockroachDB CA private key.
-  pub ca_private: String,
-  /// CockroachDB username for the client certificate.
-  pub user: String,
-  /// Path to save the client certificate.
-  pub public: String,
-  /// Path to save the client private key.
-  pub private: String,
-  /// Overwrite both certificate and key files.
   pub renew: Option<bool>,
 }
 

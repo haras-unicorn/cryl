@@ -13,7 +13,6 @@
           inherit (final)
             age
             sops
-            nebula
             openssl
             mkpasswd
             openssh
@@ -22,7 +21,6 @@
             vault-medusa
             libargon2
             ssss
-            cockroachdb
             bubblewrap
             nushell
             ceph

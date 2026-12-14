@@ -380,8 +380,6 @@ fn run_sandbox(
     "nu",
     "argon2",
     "mkpasswd",
-    "cockroach",
-    "nebula-cert",
     "ssss-split",
     "ssss-combine",
     "ceph-authtool",
