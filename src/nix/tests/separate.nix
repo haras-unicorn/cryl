@@ -49,17 +49,13 @@
             cryl.sops.path = "sops/nixos.yaml";
             cryl.sops.age.path = "age/nixos.yaml";
 
-            cryl.specification = {
-              generations = [
-                {
-                  generator = "text";
-                  arguments = {
-                    inherit name;
-                    text = nixosText;
-                  };
-                }
-              ];
-            };
+            cryl.steps = [
+              {
+                step = "text";
+                inherit name;
+                text = nixosText;
+              }
+            ];
 
             home-manager.users.test = {
               sops.secrets.${name} = {
@@ -71,17 +67,13 @@
               cryl.sops.path = "sops/home.yaml";
               cryl.sops.age.path = "age/home.yaml";
 
-              cryl.specification = {
-                generations = [
-                  {
-                    generator = "text";
-                    arguments = {
-                      inherit name;
-                      text = homeText;
-                    };
-                  }
-                ];
-              };
+              cryl.steps = [
+                {
+                  step = "text";
+                  inherit name;
+                  text = homeText;
+                }
+              ];
             };
           };
 

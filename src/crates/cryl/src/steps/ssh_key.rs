@@ -1,0 +1,258 @@
+//! The `ssh-key` step: generate an ed25519 SSH key pair with `ssh-keygen`
+
+use std::path::PathBuf;
+
+use crate::common::Access;
+use crate::common::CrylResult;
+use crate::context::Context;
+use crate::steps::Step;
+use crate::tools;
+
+/// Generate an ed25519 SSH key pair. Without `renew`, an existing private key
+/// is kept and a missing public key is derived from it, so the two always
+/// match.
+#[derive(
+  Debug,
+  Clone,
+  serde::Serialize,
+  serde::Deserialize,
+  schemars::JsonSchema,
+  clap::Args,
+)]
+#[schemars(rename = "SshKeyArguments")]
+pub struct Arguments {
+  /// Comment of the key, for example an email or a host name
+  pub comment: String,
+  /// Path of the public key, readable by everyone
+  pub public: PathBuf,
+  /// Path of the private key, readable only by the owner
+  pub private: PathBuf,
+  /// Path of a file whose content is the passphrase that encrypts the private
+  /// key. Without it the key is not encrypted.
+  #[serde(default)]
+  #[arg(long)]
+  pub password: Option<PathBuf>,
+  /// Overwrite both keys if they exist
+  #[serde(default)]
+  #[arg(long)]
+  pub renew: bool,
+}
+
+/// See [`Arguments`]
+#[derive(Debug)]
+pub struct SshKey {
+  arguments: Arguments,
+}
+
+impl Step for SshKey {
+  type Schema = Arguments;
+  type Command = Arguments;
+  type Arguments = Arguments;
+
+  fn new(arguments: Arguments) -> Self {
+    Self { arguments }
+  }
+
+  fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
+    let Arguments {
+      comment,
+      public,
+      private,
+      password,
+      renew,
+    } = &self.arguments;
+
+    let passphrase = match password {
+      Some(path) => String::from_utf8_lossy(&context.read(path)?).to_string(),
+      None => String::new(),
+    };
+
+    let generate = || -> CrylResult<(Vec<u8>, Vec<u8>)> {
+      let scratch = context.scratch()?;
+      let key = scratch.path().join("key");
+      context
+        .tool(tools::SSH_KEYGEN)
+        .arg("-q")
+        .arg("-a")
+        .arg("100")
+        .arg("-t")
+        .arg("ed25519")
+        .arg("-C")
+        .arg(comment)
+        .arg("-N")
+        .arg(&passphrase)
+        .arg("-f")
+        .arg(&key)
+        .run()?;
+      Ok((
+        std::fs::read(&key)?,
+        std::fs::read(key.with_extension("pub"))?,
+      ))
+    };
+    let derive = |kept: &[u8]| -> CrylResult<Vec<u8>> {
+      let scratch = context.scratch()?;
+      let key = scratch.path().join("key");
+      context.write(&key, kept, Access::Private, true)?;
+      context
+        .tool(tools::SSH_KEYGEN)
+        .arg("-y")
+        .arg("-P")
+        .arg(&passphrase)
+        .arg("-f")
+        .arg(&key)
+        .run()
+    };
+    context.write_pair(private, public, *renew, generate, derive)
+  }
+
+  fn exports(&self) -> bool {
+    false
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::context::DiskContext;
+  use std::os::unix::fs::PermissionsExt;
+  use std::path::Path;
+  use tempfile::TempDir;
+
+  fn ssh_key(
+    public: &Path,
+    private: &Path,
+    password: Option<&Path>,
+    renew: bool,
+  ) -> CrylResult<()> {
+    SshKey::new(Arguments {
+      comment: "test@example.com".to_string(),
+      public: public.to_path_buf(),
+      private: private.to_path_buf(),
+      password: password.map(Path::to_path_buf),
+      renew,
+    })
+    .run(&DiskContext::default())
+  }
+
+  fn mode(path: &Path) -> anyhow::Result<u32> {
+    Ok(std::fs::metadata(path)?.permissions().mode() & 0o777)
+  }
+
+  fn key_part(public: &str) -> String {
+    public.split(' ').take(2).collect::<Vec<_>>().join(" ")
+  }
+
+  #[test]
+  fn test_ssh_key_success() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
+    let public = temp.path().join("subdir1").join("ssh_key.pub");
+    let private = temp.path().join("subdir2").join("ssh_key");
+
+    ssh_key(&public, &private, None, false)?;
+
+    let private_content = std::fs::read_to_string(&private)?;
+    assert!(private_content.contains("OPENSSH PRIVATE KEY"));
+    assert!(private_content.ends_with('\n'));
+    let public_content = std::fs::read_to_string(&public)?;
+    assert!(public_content.starts_with("ssh-ed25519 "));
+    assert!(public_content.contains("test@example.com"));
+    assert!(public_content.ends_with('\n'));
+    assert_eq!(mode(&private)?, 0o600);
+    assert_eq!(mode(&public)?, 0o644);
+    assert_eq!(std::fs::read_dir(temp.path())?.count(), 2);
+    Ok(())
+  }
+
+  #[test]
+  fn test_ssh_key_with_password() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
+    let public = temp.path().join("ssh_key.pub");
+    let private = temp.path().join("ssh_key");
+    let password = temp.path().join("password");
+    std::fs::write(&password, "my_secret_password")?;
+
+    ssh_key(&public, &private, Some(&password), false)?;
+    let public_before = std::fs::read_to_string(&public)?;
+
+    let unlocked = DiskContext::default()
+      .tool(tools::SSH_KEYGEN)
+      .arg("-y")
+      .arg("-P")
+      .arg("my_secret_password")
+      .arg("-f")
+      .arg(&private)
+      .run()?;
+    assert_eq!(
+      key_part(&String::from_utf8(unlocked)?),
+      key_part(&public_before)
+    );
+    let locked = DiskContext::default()
+      .tool(tools::SSH_KEYGEN)
+      .arg("-y")
+      .arg("-P")
+      .arg("")
+      .arg("-f")
+      .arg(&private)
+      .run();
+    assert!(locked.is_err());
+
+    std::fs::remove_file(&public)?;
+    ssh_key(&public, &private, Some(&password), false)?;
+    assert_eq!(
+      key_part(&std::fs::read_to_string(&public)?),
+      key_part(&public_before)
+    );
+    Ok(())
+  }
+
+  #[test]
+  fn test_ssh_key_missing_password_file() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
+    let result = ssh_key(
+      &temp.path().join("ssh_key.pub"),
+      &temp.path().join("ssh_key"),
+      Some(&temp.path().join("missing")),
+      false,
+    );
+    assert!(result.is_err());
+    Ok(())
+  }
+
+  #[test]
+  fn test_ssh_key_no_renew_keeps_and_derives() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
+    let public = temp.path().join("ssh_key.pub");
+    let private = temp.path().join("ssh_key");
+    ssh_key(&public, &private, None, false)?;
+    let private_before = std::fs::read_to_string(&private)?;
+    let public_before = std::fs::read_to_string(&public)?;
+
+    ssh_key(&public, &private, None, false)?;
+    assert_eq!(std::fs::read_to_string(&private)?, private_before);
+    assert_eq!(std::fs::read_to_string(&public)?, public_before);
+
+    std::fs::remove_file(&public)?;
+    ssh_key(&public, &private, None, false)?;
+    assert_eq!(
+      key_part(&std::fs::read_to_string(&public)?),
+      key_part(&public_before)
+    );
+    Ok(())
+  }
+
+  #[test]
+  fn test_ssh_key_renew() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
+    let public = temp.path().join("ssh_key.pub");
+    let private = temp.path().join("ssh_key");
+    std::fs::write(&public, "existing_public")?;
+    std::fs::write(&private, "existing_private")?;
+
+    ssh_key(&public, &private, None, true)?;
+
+    let private_content = std::fs::read_to_string(&private)?;
+    assert!(private_content.contains("OPENSSH PRIVATE KEY"));
+    assert!(std::fs::read_to_string(&public)?.starts_with("ssh-ed25519 "));
+    Ok(())
+  }
+}

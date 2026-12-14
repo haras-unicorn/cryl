@@ -3,8 +3,8 @@
 A small tool for generating, encrypting, and managing secrets.
 
 `cryl` allows you to create and renew secrets using a specification. The
-specification contains instructions for `cryl` for how to import existing
-secrets, generate or renew secrets and export those secrets in that order.
+specification is a list of steps that `cryl` runs in order: import existing
+secrets, generate or renew secrets, export them, and so on.
 
 `cryl` can also be used as a Nix flake module or NixOS test module directly
 integrating with `sops-nix` to allow you to generate all secrets you need for
@@ -17,7 +17,7 @@ all of your NixOS configurations and test them.
 If you are using Nix, you can run it directly:
 
 ```bash
-nix run github:haras-unicorn/cryl -- <path-to-spec>
+nix run github:haras-unicorn/cryl -- path <path-to-spec>
 ```
 
 Alternatively, download the standalone binary bundle from the
@@ -25,20 +25,22 @@ Alternatively, download the standalone binary bundle from the
 
 ## Usage
 
-`cryl` follows a three-phase execution model defined in a specification file
-(`json`, `yaml`, or `toml`): **Import**, **Generate**, and **Export**.
+`cryl` runs the steps of a specification file (`json`, `yaml`, or `toml`) one
+after the other.
 
 ### Modes
 
-1. **File Input**: `cryl <path>`
+1. **File Input**: `cryl path <path>`
 2. **Standard Input**: `cat spec.toml | cryl stdin toml`
+3. **One step**: `cryl step <step> [args]`, in the current directory and without
+   the sandbox
 
 ### Sandbox Security
 
 By default, `cryl` executes tasks inside a strictly isolated sandbox. This
-prevents the generation process from accessing your host filesystem, network, or
-environment variables unless explicitly permitted. Use `--nosandbox` to disable
-this behavior for local testing.
+prevents the steps from accessing your host filesystem, network, or environment
+variables unless explicitly permitted, for example with `--binds` and `--env`.
+Use `--nosandbox` to disable this behavior for local testing.
 
 ## Specification
 
@@ -48,22 +50,26 @@ validated against a formal JSON
 ensure correctness before execution.
 
 ```toml
-[[imports]]
-importer = "copy"
-arguments.from = "../id"
-arguments.to = "id"
-arguments.allow_fail = true
+[[steps]]
+step = "copy"
+direction = "import"
+path = "/state"
+allow_fail = true
+listing = { type = "list", value = ["id"] }
 
-[[generations]]
-generator = "id"
-arguments.name = "id"
-arguments.length = 16
+[[steps]]
+step = "id"
+name = "id"
+length = 16
 
-[[exports]]
-exporter = "copy"
-arguments.from = "id"
-arguments.to = "../id"
+[[steps]]
+step = "copy"
+direction = "export"
+path = "/state"
+listing = { type = "list", value = ["id"] }
 ```
+
+Run it with `cryl path spec.toml --binds ./state:/state`.
 
 ## Features
 
@@ -73,8 +79,8 @@ arguments.to = "../id"
   effects.
 - **Hermetic**: Bundled with all necessary dependencies (OpenSSL, SSH, Age,
   SOPS, etc.).
-- **Reproducible**: Every operation is tracked, and output file hashes are
-  validated against the specification.
+- **Auditable**: The `manifest` step records the versions of the tools and the
+  hashes of the specification, how `cryl` was started and every output file.
 
 ---
 

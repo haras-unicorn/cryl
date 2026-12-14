@@ -1,0 +1,130 @@
+//! End-to-end tests of the arguments every run takes: `--dry-run`,
+//! `--allow-script` and the limits
+
+mod common;
+
+use common::Workspace;
+use predicates::str::contains;
+use serde_json::json;
+
+fn texts(count: usize) -> serde_json::Value {
+  (0..count)
+    .map(|index| {
+      json!({ "step": "text", "name": format!("{index}.txt"), "text": "x" })
+    })
+    .collect()
+}
+
+/// A dry run skips the steps that export and runs the rest
+#[test]
+fn test_dry_run_skips_exports() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  common::write(&workspace.outside("inbox/imported.txt"), "imported")?;
+  let spec = workspace.spec(json!([
+    {
+      "step": "copy",
+      "direction": "import",
+      "path": workspace.outside("inbox"),
+      "listing": { "type": "flat" }
+    },
+    { "step": "text", "name": "generated.txt", "text": "generated" },
+    {
+      "step": "copy",
+      "direction": "export",
+      "path": workspace.outside("outbox"),
+      "listing": { "type": "flat" }
+    }
+  ]))?;
+
+  workspace.run(&spec).arg("--dry-run").assert().success();
+
+  assert_eq!(workspace.read("imported.txt")?, "imported");
+  assert_eq!(workspace.read("generated.txt")?, "generated");
+  assert!(!workspace.outside("outbox").exists());
+  Ok(())
+}
+
+/// `--max-steps` refuses longer specifications before any step runs
+#[test]
+fn test_max_steps() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let spec = workspace.spec(texts(3))?;
+
+  workspace
+    .run(&spec)
+    .arg("--max-steps=2")
+    .assert()
+    .failure()
+    .stderr(contains("exceeds maximum allowed"));
+  assert!(!workspace.work("0.txt").exists());
+
+  workspace.run(&spec).arg("--max-steps=3").assert().success();
+  assert!(workspace.work("2.txt").exists());
+  Ok(())
+}
+
+/// By default 1024 steps are allowed and 1025 are not
+#[test]
+fn test_default_max_steps() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+
+  let allowed = workspace.spec(texts(1024))?;
+  workspace.run(&allowed).assert().success();
+
+  let refused = workspace.spec(texts(1025))?;
+  workspace
+    .run(&refused)
+    .assert()
+    .failure()
+    .stderr(contains("exceeds maximum allowed"));
+  Ok(())
+}
+
+/// `--max-specification-size` refuses larger specifications
+#[test]
+fn test_max_specification_size() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let spec = workspace.spec(texts(1))?;
+
+  workspace
+    .run(&spec)
+    .arg("--max-specification-size=20")
+    .assert()
+    .failure()
+    .stderr(contains("exceeds maximum allowed"));
+
+  workspace
+    .run(&spec)
+    .arg("--max-specification-size=500")
+    .assert()
+    .success();
+  Ok(())
+}
+
+/// The script step only runs with `--allow-script`, also in a dry run
+#[test]
+fn test_allow_script() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let spec = workspace.spec(json!([
+    {
+      "step": "script",
+      "name": "script.nu",
+      "text": "\"ran\" | save --force output.txt"
+    }
+  ]))?;
+
+  workspace
+    .run(&spec)
+    .assert()
+    .failure()
+    .stderr(contains("--allow-script"));
+  assert!(!workspace.work("output.txt").exists());
+
+  workspace
+    .run(&spec)
+    .args(["--allow-script", "--dry-run"])
+    .assert()
+    .success();
+  assert_eq!(workspace.read("output.txt")?, "ran");
+  Ok(())
+}

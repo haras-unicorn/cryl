@@ -52,17 +52,13 @@ configuration and a NixOS test:
 
               cryl.enable = true;
 
-              cryl.specification = {
-                generations = [
-                  {
-                    generator = "text";
-                    arguments = {
-                      text = "Hello from cryl!";
-                      name = "cryl-secret";
-                    };
-                  }
-                ];
-              };
+              cryl.steps = [
+                {
+                  step = "text";
+                  text = "Hello from cryl!";
+                  name = "cryl-secret";
+                }
+              ];
             };
 
             flake.nixosConfigurations.machine = nixpkgs.lib.nixosSystem {
@@ -124,8 +120,14 @@ Explanation for key lines of code going from top to bottom:
 
   The package "cryl-default" is always created for your flake and it runs cryl
   with an aggregated specification of all of your NixOS configuration
-  specifications isolating the import, generate and export stages with the
-  "working-directory" importer, generator and exporter.
+  specifications. Each of them runs in its own working directory, which the
+  "working-directory" step changes.
+
+  The steps of a specification are the `cryl.steps` of the configuration, and
+  after them the steps that generate the age key and the SOPS file and export
+  them. The `cryl.sops.enable` option turns those off, and the
+  `cryl.sops.factory` option changes the order of the steps, for example to
+  generate the age key first.
 
   Note, however, that the aforementioned packages need to be ran within your
   flake as they assume they can detect the root of your flake to put the
@@ -136,11 +138,10 @@ Explanation for key lines of code going from top to bottom:
 
 - `sops.secrets.cryl-secret = { ...`: All files that are present in the
   directory of the NixOS configuration or test node are placed inside the
-  generated SOPS file which is achieved by placing a SOPS file generator at the
-  end of generation for each NixOS configuration or test node with the "deep"
-  directory listing argument. The `cryl.sops.secrets` option can instead list
-  the files to include, relative to that directory, as a list or a map of
-  strings.
+  generated SOPS file which is achieved by placing a "sops" step after the steps
+  of each NixOS configuration or test node with the "deep" directory listing
+  argument. The `cryl.sops.secrets` option can instead list the files to
+  include, relative to that directory, as a list or a map of strings.
 
 - `cryl.enable = true;` (inside NixOS module): This signals to the flake-parts
   and test modules that cryl is enabled for this nixosConfiguration or node and
@@ -236,17 +237,13 @@ test module for tests. The flake needs the home-manager flake module for the
 
               cryl.enable = true;
 
-              cryl.specification = {
-                generations = [
-                  {
-                    generator = "text";
-                    arguments = {
-                      text = "Hello from cryl!";
-                      name = "cryl-secret";
-                    };
-                  }
-                ];
-              };
+              cryl.steps = [
+                {
+                  step = "text";
+                  text = "Hello from cryl!";
+                  name = "cryl-secret";
+                }
+              ];
             };
 
             flake.nixosModules.default =
@@ -357,9 +354,13 @@ module in the previous example. Some differences as opposed to the NixOS setup:
 - The example puts the generated secret in the home directory of the machine
   user instead of `/etc` because that's more appropriate for user secrets.
 
-- When cryl is enabled for both the NixOS configuration and its user, the user
-  shares the SOPS file and the AGE key of the NixOS configuration. Otherwise,
-  the user gets "/sops/\<configuration\>-\<user\>.yaml" and
+- When cryl and `cryl.sops.enable` are enabled for both the NixOS configuration
+  and its user, and they have the same `cryl.sops.path`, the user shares the
+  SOPS file and the AGE key of the NixOS configuration. The steps of the user
+  then run in the specification of the NixOS configuration, in a working
+  directory named after the user, and only the factory of the NixOS
+  configuration orders the steps. Otherwise, the user gets its own
+  specification, and with it "/sops/\<configuration\>-\<user\>.yaml" and
   "/age/\<configuration\>-\<user\>.txt".
 
 As stated above, more examples can be found in the nix tests directory of this

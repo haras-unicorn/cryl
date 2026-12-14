@@ -1,0 +1,202 @@
+//! The `tls-root` step: generate a TLS root CA
+
+use std::path::PathBuf;
+
+use crate::common::{
+  Access, CrylResult, TlsAlgorithm, build_basic_constraints, build_root_config,
+};
+use crate::context::Context;
+use crate::steps::{Step, tls};
+
+/// Generate a TLS root CA: a private key and a certificate it signs itself.
+/// Without `renew`, an existing private key is kept and a missing certificate
+/// is made from it, so the two always match.
+#[derive(
+  Debug,
+  Clone,
+  serde::Serialize,
+  serde::Deserialize,
+  schemars::JsonSchema,
+  clap::Args,
+)]
+#[schemars(rename = "TlsRootArguments")]
+pub struct Arguments {
+  /// Common name, for example `Example Root CA`
+  pub common_name: String,
+  /// Organization, for example `Example`
+  pub organization: String,
+  /// Path of the OpenSSL configuration of the certificate
+  pub config: PathBuf,
+  /// Path of the private key, readable only by the owner
+  pub private: PathBuf,
+  /// Path of the certificate, readable by everyone
+  pub public: PathBuf,
+  /// Key algorithm
+  #[serde(default)]
+  #[arg(long, value_enum, default_value_t)]
+  pub algorithm: TlsAlgorithm,
+  /// How many CAs may be below this one, any number when negative
+  #[serde(default = "default_pathlen")]
+  #[arg(long, default_value_t = default_pathlen(), allow_negative_numbers = true)]
+  pub pathlen: i32,
+  /// Days the certificate is valid
+  #[serde(default = "default_days")]
+  #[arg(long, default_value_t = default_days())]
+  pub days: u32,
+  /// Overwrite the key and the certificate if they exist
+  #[serde(default)]
+  #[arg(long)]
+  pub renew: bool,
+}
+
+/// See [`Arguments`]
+#[derive(Debug)]
+pub struct TlsRoot {
+  arguments: Arguments,
+}
+
+impl Step for TlsRoot {
+  type Schema = Arguments;
+  type Command = Arguments;
+  type Arguments = Arguments;
+
+  fn new(arguments: Arguments) -> Self {
+    Self { arguments }
+  }
+
+  fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
+    let Arguments {
+      common_name,
+      organization,
+      config,
+      private,
+      public,
+      algorithm,
+      pathlen,
+      days,
+      renew,
+    } = &self.arguments;
+
+    let certify = |key: &[u8]| -> CrylResult<Vec<u8>> {
+      let config_content = build_root_config(
+        common_name,
+        organization,
+        &build_basic_constraints(*pathlen),
+      );
+      context.write(config, config_content.as_bytes(), Access::Public, true)?;
+      tls::self_signed(context, key, &config_content, *days)
+    };
+    let generate = || -> CrylResult<(Vec<u8>, Vec<u8>)> {
+      let key = tls::private_key(context, *algorithm)?;
+      let certificate = certify(&key)?;
+      Ok((key, certificate))
+    };
+    context.write_pair(private, public, *renew, generate, certify)
+  }
+
+  fn exports(&self) -> bool {
+    false
+  }
+}
+
+fn default_pathlen() -> i32 {
+  1
+}
+
+fn default_days() -> u32 {
+  3650
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::context::DiskContext;
+  use crate::steps::tls::testing::{certificate_text, matches};
+  use std::os::unix::fs::PermissionsExt;
+  use std::path::Path;
+  use tempfile::TempDir;
+
+  fn tls_root(
+    temp: &TempDir,
+    algorithm: TlsAlgorithm,
+    pathlen: i32,
+    renew: bool,
+  ) -> CrylResult<()> {
+    TlsRoot::new(Arguments {
+      common_name: "Test Root CA".to_string(),
+      organization: "Test Org".to_string(),
+      config: temp.path().join("config/ca.conf"),
+      private: temp.path().join("private/ca.key"),
+      public: temp.path().join("public/ca.crt"),
+      algorithm,
+      pathlen,
+      days: 30,
+      renew,
+    })
+    .run(&DiskContext::default())
+  }
+
+  fn mode(path: &Path) -> anyhow::Result<u32> {
+    Ok(std::fs::metadata(path)?.permissions().mode() & 0o777)
+  }
+
+  #[test]
+  fn test_tls_root() -> anyhow::Result<()> {
+    for algorithm in [TlsAlgorithm::Ec, TlsAlgorithm::Rsa] {
+      let temp = TempDir::new()?;
+      tls_root(&temp, algorithm, 1, false)?;
+
+      let certificate = temp.path().join("public/ca.crt");
+      let key = temp.path().join("private/ca.key");
+      let text = certificate_text(&certificate)?;
+      assert!(
+        text.contains("CN=Test Root CA") || text.contains("CN = Test Root CA")
+      );
+      assert!(text.contains("CA:TRUE, pathlen:1"));
+      match algorithm {
+        TlsAlgorithm::Ec => assert!(text.contains("prime256v1")),
+        TlsAlgorithm::Rsa => assert!(text.contains("4096 bit")),
+      }
+      assert!(matches(&certificate, &key)?);
+      assert_eq!(mode(&key)?, 0o600);
+      assert_eq!(mode(&certificate)?, 0o644);
+      assert_eq!(mode(&temp.path().join("config/ca.conf"))?, 0o644);
+    }
+    Ok(())
+  }
+
+  #[test]
+  fn test_tls_root_any_pathlen() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
+    tls_root(&temp, TlsAlgorithm::Ec, -1, false)?;
+
+    let text = certificate_text(&temp.path().join("public/ca.crt"))?;
+    assert!(text.contains("CA:TRUE"));
+    assert!(!text.contains("pathlen"));
+    Ok(())
+  }
+
+  #[test]
+  fn test_tls_root_no_renew_keeps_and_certifies() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
+    let certificate = temp.path().join("public/ca.crt");
+    let key = temp.path().join("private/ca.key");
+    tls_root(&temp, TlsAlgorithm::Ec, 1, false)?;
+    let key_before = std::fs::read(&key)?;
+    let certificate_before = std::fs::read(&certificate)?;
+
+    tls_root(&temp, TlsAlgorithm::Ec, 1, false)?;
+    assert_eq!(std::fs::read(&key)?, key_before);
+    assert_eq!(std::fs::read(&certificate)?, certificate_before);
+
+    std::fs::remove_file(&certificate)?;
+    tls_root(&temp, TlsAlgorithm::Ec, 1, false)?;
+    assert_eq!(std::fs::read(&key)?, key_before);
+    assert!(matches(&certificate, &key)?);
+
+    tls_root(&temp, TlsAlgorithm::Ec, 1, true)?;
+    assert_ne!(std::fs::read(&key)?, key_before);
+    assert!(matches(&certificate, &key)?);
+    Ok(())
+  }
+}

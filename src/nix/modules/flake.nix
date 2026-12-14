@@ -154,13 +154,13 @@ let
                       imports = [ selfLib.cryl.submodules.nixosOrHome ];
 
                       sops.defaultPath =
-                        if osConfig ? cryl && osConfig.cryl.enable then
+                        if osConfig ? cryl && osConfig.cryl.enable && osConfig.cryl.sops.enable then
                           osConfig.cryl.sops.path
                         else
                           "sops/${osConfig.networking.hostName}-${config.home.username}.yaml";
 
                       sops.age.defaultPath =
-                        if osConfig ? cryl && osConfig.cryl.enable then
+                        if osConfig ? cryl && osConfig.cryl.enable && osConfig.cryl.sops.enable then
                           osConfig.cryl.sops.age.path
                         else
                           "age/${osConfig.networking.hostName}-${config.home.username}.txt";

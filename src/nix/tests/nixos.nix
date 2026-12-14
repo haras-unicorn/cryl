@@ -25,16 +25,12 @@
 
           cryl.enable = true;
 
-          cryl.specification = {
-            generations = [
-              {
-                generator = "text";
-                arguments = {
-                  inherit text name;
-                };
-              }
-            ];
-          };
+          cryl.steps = [
+            {
+              step = "text";
+              inherit text name;
+            }
+          ];
         };
 
         testScript = ''

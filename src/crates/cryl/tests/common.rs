@@ -1,0 +1,117 @@
+//! What the end-to-end tests share: a temporary workspace with a working
+//! directory, specifications written into it, and the cryl binary
+
+#![allow(dead_code, reason = "Every test crate uses only some of these")]
+
+use std::path::{Path, PathBuf};
+
+use assert_cmd::Command;
+use tempfile::TempDir;
+
+/// A temporary directory with a `work` directory inside, where cryl runs
+pub struct Workspace {
+  temp: TempDir,
+  work: PathBuf,
+}
+
+impl Workspace {
+  /// Make the workspace
+  pub fn new() -> anyhow::Result<Self> {
+    let temp = TempDir::new()?;
+    let work = temp.path().join("work");
+    std::fs::create_dir(&work)?;
+    Ok(Self { temp, work })
+  }
+
+  /// A path in the workspace, next to the working directory
+  pub fn outside(&self, name: &str) -> PathBuf {
+    self.temp.path().join(name)
+  }
+
+  /// A path in the working directory
+  pub fn work(&self, name: &str) -> PathBuf {
+    self.work.join(name)
+  }
+
+  /// Write a file in the working directory, with its parents
+  pub fn write(&self, name: &str, content: &str) -> anyhow::Result<()> {
+    write(&self.work(name), content)
+  }
+
+  /// Read a file of the working directory
+  pub fn read(&self, name: &str) -> anyhow::Result<String> {
+    Ok(std::fs::read_to_string(self.work(name))?)
+  }
+
+  /// Write `{ "steps": steps }` as a JSON specification next to the working
+  /// directory and return its path
+  pub fn spec(&self, steps: serde_json::Value) -> anyhow::Result<PathBuf> {
+    self.spec_text("spec.json", &spec_json(steps).to_string())
+  }
+
+  /// Write a specification with the given name and text next to the working
+  /// directory and return its path
+  pub fn spec_text(&self, name: &str, text: &str) -> anyhow::Result<PathBuf> {
+    let path = self.outside(name);
+    write(&path, text)?;
+    Ok(path)
+  }
+
+  /// `cryl path <spec> --nosandbox` in the working directory
+  pub fn run(&self, spec: &Path) -> Command {
+    let mut command = self.cryl();
+    command.arg("path").arg(spec).arg("--nosandbox");
+    command
+  }
+
+  /// `cryl path <spec>` in the working directory, in the sandbox
+  pub fn run_sandboxed(&self, spec: &Path) -> Command {
+    let mut command = self.cryl();
+    command.arg("path").arg(spec);
+    command
+  }
+
+  /// The cryl binary, started in the working directory
+  pub fn cryl(&self) -> Command {
+    let mut command = cryl();
+    command.current_dir(&self.work);
+    command
+  }
+}
+
+/// The cryl binary
+pub fn cryl() -> Command {
+  Command::new(cryl_path())
+}
+
+/// Path of the cryl binary under test
+pub fn cryl_path() -> PathBuf {
+  PathBuf::from(env!("CARGO_BIN_EXE_cryl"))
+}
+
+/// A specification with the given steps
+pub fn spec_json(steps: serde_json::Value) -> serde_json::Value {
+  serde_json::json!({ "steps": steps })
+}
+
+/// Write a file, with its parents
+pub fn write(path: &Path, content: &str) -> anyhow::Result<()> {
+  if let Some(parent) = path.parent() {
+    std::fs::create_dir_all(parent)?;
+  }
+  std::fs::write(path, content)?;
+  Ok(())
+}
+
+/// SHA256 of `content` in hex, as the manifest has it
+pub fn sha256(content: &[u8]) -> String {
+  use sha2::{Digest, Sha256};
+  hex::encode(Sha256::digest(content))
+}
+
+/// Whether the bubblewrap sandbox can run here. It can not in CI, where the
+/// tests already run in a container and use temporary directories the
+/// sandbox does not see.
+pub fn sandbox_works() -> bool {
+  std::env::var("CI").is_err()
+}

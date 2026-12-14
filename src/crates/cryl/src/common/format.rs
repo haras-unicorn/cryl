@@ -15,9 +15,13 @@ use std::{fmt::Display, path::Path, str::FromStr};
   schemars::JsonSchema,
   clap::ValueEnum,
 )]
+#[serde(rename_all = "lowercase")]
 pub enum Format {
+  /// JSON
   Json,
+  /// YAML
   Yaml,
+  /// TOML
   Toml,
 }
 
@@ -49,15 +53,6 @@ impl Format {
       _ => Err(CrylError::InvalidFormat(format!(
         "Failed parsing format: {s}"
       ))),
-    }
-  }
-
-  /// Get file extension for format
-  pub fn extension(&self) -> &'static str {
-    match self {
-      Self::Json => "json",
-      Self::Yaml => "yaml",
-      Self::Toml => "toml",
     }
   }
 
@@ -111,49 +106,10 @@ pub fn serialize<T: serde::Serialize>(
   }
 }
 
-/// Serialize to file
-pub fn serialize_to_file<T: serde::Serialize, P: AsRef<Path>>(
-  value: &T,
-  path: P,
-  format: Option<Format>,
-) -> CrylResult<()> {
-  let path = path.as_ref();
-  let format = if let Some(format) = format {
-    format
-  } else {
-    Format::detect_from_path(path)?
-  };
-
-  let content = serialize(value, format)?;
-  if let Some(parent) = path.parent() {
-    std::fs::create_dir_all(parent)?;
-  }
-  std::fs::write(path, content)?;
-  Ok(())
-}
-
-/// Deserialize from file
-pub fn deserialize_from_file<P: AsRef<Path>, T: serde::de::DeserializeOwned>(
-  path: P,
-  format: Option<Format>,
-) -> CrylResult<T> {
-  let path = path.as_ref();
-  let format = if let Some(format) = format {
-    format
-  } else {
-    Format::detect_from_path(path)?
-  };
-
-  let content = std::fs::read_to_string(path)?;
-
-  deserialize(&content, format)
-}
-
 #[cfg(test)]
 mod tests {
   use super::*;
   use serde::{Deserialize, Serialize};
-  use tempfile::TempDir;
 
   #[derive(Debug, Serialize, Deserialize, PartialEq)]
   struct TestData {
@@ -173,10 +129,12 @@ mod tests {
   }
 
   #[test]
-  fn test_format_extension() {
-    assert_eq!(Format::Json.extension(), "json");
-    assert_eq!(Format::Yaml.extension(), "yaml");
-    assert_eq!(Format::Toml.extension(), "toml");
+  fn test_format_detect_from_path() {
+    assert!(matches!(
+      Format::detect_from_path("dir/spec.yml"),
+      Ok(Format::Yaml)
+    ));
+    assert!(Format::detect_from_path("no-extension").is_err());
   }
 
   #[test]
@@ -215,53 +173,6 @@ mod tests {
     let serialized = serialize(&data, Format::Toml).unwrap();
     let deserialized: TestData =
       deserialize(&serialized, Format::Toml).unwrap();
-    assert_eq!(data, deserialized);
-  }
-
-  #[test]
-  fn test_serialize_deserialize_success() {
-    let temp = TempDir::new().unwrap();
-    let path = temp.path().join("data.json");
-
-    let data = TestData {
-      name: "test".to_string(),
-      value: 42,
-    };
-
-    serialize_to_file(&data, &path, Some(Format::Json)).unwrap();
-    let deserialized =
-      deserialize_from_file(&path, Some(Format::Json)).unwrap();
-    assert_eq!(data, deserialized);
-  }
-
-  #[test]
-  fn test_serialize_deserialize_detected() {
-    let temp = TempDir::new().unwrap();
-    let path = temp.path().join("data.json");
-
-    let data = TestData {
-      name: "test".to_string(),
-      value: 42,
-    };
-
-    serialize_to_file(&data, &path, None).unwrap();
-    let deserialized = deserialize_from_file(&path, None).unwrap();
-    assert_eq!(data, deserialized);
-  }
-
-  #[test]
-  fn test_serialize_deserialize_subdir() {
-    let temp = TempDir::new().unwrap();
-    let path = temp.path().join("subdir").join("data.json");
-
-    let data = TestData {
-      name: "test".to_string(),
-      value: 42,
-    };
-
-    serialize_to_file(&data, &path, Some(Format::Json)).unwrap();
-    let deserialized =
-      deserialize_from_file(&path, Some(Format::Json)).unwrap();
     assert_eq!(data, deserialized);
   }
 }

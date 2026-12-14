@@ -1,0 +1,366 @@
+# Steps
+
+A specification is a list of steps, and `cryl` runs them in order. Every step is
+a table with its name in the `step` field and its arguments next to it:
+
+```toml
+[[steps]]
+step = "text"
+name = "greeting"
+text = "Hello from cryl!"
+```
+
+This chapter lists all the steps. The same arguments are in the [schema.json]
+file, and `cryl step <name> --help` shows them as command line arguments.
+
+Some things hold for many steps:
+
+- Paths are relative to the working directory, which the `working-directory`
+  step changes.
+- `renew` (`boolean`, `= false`) overwrites what the step makes if it exists.
+  Without it, an existing file is kept. Steps that make two matching files, like
+  a private and a public key, keep the existing private file and make the
+  missing public file from it, so the two always match.
+- Files with a `private` name are readable only by their owner.
+
+## Directory listing
+
+Some steps take a listing. It tells `cryl` which files to read, and it is one of
+the following:
+
+- `flat`: all files of the directory, without its subdirectories.
+
+  ```toml
+  listing = { type = "flat" }
+  ```
+
+- `deep`: all files of the directory and of its subdirectories, recursively.
+
+  ```toml
+  listing = { type = "deep" }
+  ```
+
+- `list`: the files in the list. It is an error if one is missing.
+
+  ```toml
+  listing = { type = "list", value = ["file1", "subdir/file2"] }
+  ```
+
+- `map`: the files in the map values, under the map keys. It is an error if one
+  is missing. A step decides what a key becomes. For example, in `sops` it is a
+  key of the YAML file, and in `copy` it is the path the file gets on the other
+  side.
+
+  ```toml
+  listing = { type = "map", value = { key1 = "file1", key2 = "subdir/file2" } }
+  ```
+
+Steps that turn files into names make them from the paths, but each in its own
+way: `env` and `mustache` join the parts with `_` and upper case them (so
+`subdir/file1` is `SUBDIR_FILE1`), and `sops` joins them with `-`. A `map`
+listing leaves the keys as they are.
+
+## Files
+
+### copy
+
+Copies files between the working directory and another directory, overwriting
+the files on the side they go to. This is how a specification brings in what
+exists and sends out what it made. The `path` has to be mounted in the sandbox
+with `--binds` or `--ro-binds`.
+
+- `direction` (`"import"` or `"export"`): Whether files come into the working
+  directory or go out of it.
+- `path` (`path`): The directory on the other side.
+- `listing` (`DirectoryListing`): The files to copy. It is read on the side the
+  files come from: `path` on import, the working directory on export. Its keys
+  are the paths the files get on the other side, so a `map` listing renames
+  them, and subdirectories are copied as subdirectories. A copy of one file
+  inside the working directory is an import from `.` with a one entry `map`.
+- `allow_fail` (`boolean`, `= false`): Succeed without copying when the
+  directory or a listed file is missing. Useful on the first run, when nothing
+  exists yet.
+
+### openbao
+
+The same as `copy`, but the other side is an [OpenBao] KV path. Subdirectories
+become KV paths under `path`, and files become keys of the secret at their
+directory. It uses [`medusa`] and the OpenBao CLI (`bao`), and they both read
+the address and the token from `VAULT_ADDR` and `VAULT_TOKEN`. `bao` also reads
+`BAO_ADDR` and `BAO_TOKEN`, but `medusa` does not, so use the `VAULT_` names.
+Pass them into the sandbox with `--env`, and turn the network on with
+`--allow-net`.
+
+- `direction`, `listing`, `allow_fail`: As in `copy`.
+- `path` (`string`): The KV path, for example `kv/my-app`.
+
+### working-directory
+
+Makes a directory, with its parents, and makes it the working directory of the
+steps that follow. Use it to keep the files of different parts of a
+specification apart.
+
+- `path` (`path`): The new working directory. A relative path is relative to the
+  current working directory.
+
+### manifest
+
+Writes a manifest of the working directory. Run it last, or after
+`working-directory` to make the manifest of a subdirectory. It records what
+helps to audit and detect tampering:
+
+- `cryl_version`: The version of `cryl`.
+- `timestamp`: When the step ran (RFC 3339).
+- `cli_hash`: SHA256 hash of the command line `cryl` was started with, before
+  the sandbox.
+- `working_directory_hash`: SHA256 hash of the canonical working directory
+  `cryl` was started in, before the sandbox.
+- `spec_hash` and `spec_format`: SHA256 hash and format of the specification.
+- `tools`: The version and the path of every tool `cryl` can run.
+- `environment_hashes`: SHA256 hashes of the environment variables `cryl` was
+  started with, by name, before the sandbox.
+- `output_hashes`: SHA256 hashes of all the files in the working directory,
+  except the manifest itself.
+
+Arguments:
+
+- `path` (`path`): Where to write the manifest.
+- `format` (`"json"`, `"yaml"` or `"toml"`, optional): The format of the
+  manifest. Without it, the extension of `path` decides.
+
+## Writing files
+
+### text
+
+Writes a text file.
+
+- `name` (`path`): The file to write.
+- `text` (`string`): The content.
+- `renew`
+
+### json, yaml and toml
+
+Write a value as a file in the format of the step.
+
+- `name` (`path`): The file to write.
+- `value` (`object`): The content.
+- `renew`
+
+### env
+
+Writes the listed files as a `.env` file, with one `NAME="content"` line for
+each. Backslashes, newlines, carriage returns and double quotes in the content
+are escaped, and nothing is trimmed.
+
+- `name` (`path`): The `.env` file to write.
+- `variables` (`DirectoryListing`): The files whose content become the
+  variables. Names are upper cased.
+- `renew`
+
+### mustache
+
+Renders a [Mustache] template with the listed files as its variables. The
+variable names are made as in `env`, and with `.` replaced by `_`, so
+`db/user.txt` is `DB_USER_TXT`. Nothing is trimmed.
+
+- `name` (`path`): The rendered file.
+- `template` (`string`): The template.
+- `listing` (`DirectoryListing`): The files whose content become the variables.
+- `renew`
+
+### script
+
+Saves a Nushell script and runs it with `nu` in the working directory. Without
+`renew`, an existing script is neither overwritten nor run again.
+
+- `name` (`path`): Where to save the script.
+- `text` (`string`): The script.
+- `renew`
+
+A specification can only use this step with the `--allow-script` argument.
+
+## Random values
+
+These write a random value to a file.
+
+### id
+
+Generates an alphanumeric id.
+
+- `name` (`path`): The file to write.
+- `length` (`int`, `= 16`): The number of characters.
+- `renew`
+
+### key
+
+Generates an alphanumeric key.
+
+- `name` (`path`): The file to write.
+- `length` (`int`, `= 32`): The number of characters.
+- `renew`
+
+### pin
+
+Generates a numeric PIN.
+
+- `name` (`path`): The file to write.
+- `length` (`int`, `= 8`): The number of digits.
+- `renew`
+
+### password
+
+Generates an alphanumeric password and its argon2id hash, made with 19 MiB of
+memory, 2 iterations and 1 thread.
+
+- `private` (`path`): The password.
+- `public` (`path`): The hash.
+- `length` (`int`, `= 16`): The number of characters in the password.
+- `renew`
+
+### password-crypt-3
+
+Generates an alphanumeric password and its yescrypt hash in the crypt(3) format
+that `/etc/shadow` uses, made with `mkpasswd`. Modern Linux distributions accept
+it.
+
+- `private` (`path`): The password.
+- `public` (`path`): The hash.
+- `length` (`int`, `= 16`): The number of characters in the password.
+- `renew`
+
+## Key pairs
+
+Each of these writes the private key to `private` and the public key to
+`public`.
+
+### age-key
+
+Generates an [age] key pair with `age-keygen`. The public key is the recipient
+that the `sops` step encrypts for, and the private key decrypts.
+
+- `private` (`path`), `public` (`path`), `renew`
+
+### ssh-key
+
+Generates an ed25519 SSH key pair with `ssh-keygen`.
+
+- `private` (`path`), `public` (`path`), `renew`
+- `comment` (`string`): The comment of the key, for example an email or a host
+  name.
+- `password` (`path`, optional): A file whose content is the passphrase that
+  encrypts the private key. Without it, the key is not encrypted.
+
+### wireguard-key
+
+Generates a [WireGuard] key pair.
+
+- `private` (`path`), `public` (`path`), `renew`
+
+### ceph-key
+
+Generates a CephFS key.
+
+- `name` (`path`): The file to write.
+- `renew`
+
+## Secret sharing
+
+Splits a key into [Shamir] shares and rebuilds it from them.
+
+### key-split
+
+Saves the shares as `<prefix>-0`, `<prefix>-1` and so on. Any `threshold` of
+them rebuild the key. The key is trimmed before it is split. Shares of different
+splits do not combine, so without `renew` the shares are kept only when all of
+them exist, and some missing is an error.
+
+- `key` (`path`): The key to split.
+- `prefix` (`path`): The path prefix of the shares.
+- `threshold` (`int`): The number of shares that rebuild the key.
+- `shares` (`int`): The number of shares.
+- `renew`
+
+### key-combine
+
+Rebuilds a key from the shares `key-split` made. The key ends with a newline, so
+SSH keys keep working.
+
+- `key` (`path`): The rebuilt key.
+- `shares` (`list<path>`): The share files, at least `threshold` of them.
+- `threshold` (`int`): The number of shares that rebuild the key, as it was
+  given to `key-split`.
+- `renew`
+
+## SOPS
+
+### sops
+
+Collects the listed files into a YAML file, and encrypts it with [SOPS] for an
+age recipient. The keys are the paths with `-` between their parts, or the map
+keys. Nothing is trimmed. Without `renew`, an existing plain file is kept, and a
+missing encrypted file is made from it.
+
+- `age` (`path`): The file with the age recipient, a public age key. Usually it
+  is the `public` file of an `age-key` step.
+- `secrets` (`DirectoryListing`): The files whose content become the secrets.
+- `private` (`path`): The plain YAML file.
+- `public` (`path`): The encrypted YAML file.
+- `renew`
+
+The `private` file contains the secrets in plain text, so handle it with care.
+
+## TLS
+
+The TLS steps make a chain of certificates. All of them write the private key to
+`private` and the certificate to `public`, and all of them write the OpenSSL
+configuration they used to `config`. Without `renew`, an existing private key is
+kept and a missing certificate is made from it.
+
+Arguments that all of them have:
+
+- `common_name` (`string`): The common name, for example `example.com`.
+- `organization` (`string`): The organization.
+- `config` (`path`): The OpenSSL configuration of the certificate.
+- `private` (`path`), `public` (`path`), `renew`
+- `algorithm` (`"ec"` or `"rsa"`, `= "ec"`): The key algorithm. `ec` is the
+  prime256v1 curve and `rsa` is 4096 bits.
+- `days` (`int`, `= 3650`): The days the certificate is valid.
+
+### tls-root
+
+Generates a root CA, with a certificate it signs itself.
+
+- `pathlen` (`int`, `= 1`): How many CAs may be below it, any number when
+  negative.
+
+### tls-intermediary
+
+Generates an intermediary CA, signed by another CA.
+
+- `request` (`path`): The certificate request.
+- `request_config` (`path`): The OpenSSL configuration of the request.
+- `ca_public` (`path`), `ca_private` (`path`): The certificate and the private
+  key of the CA that signs this one.
+- `serial` (`path`): The serial number file of that CA.
+- `pathlen` (`int`, `= 0`): How many CAs may be below it, any number when
+  negative.
+
+### tls-leaf
+
+Generates a certificate that is not a CA, for servers and clients, signed by a
+CA.
+
+- `request`, `request_config`, `ca_public`, `ca_private` and `serial`: As in
+  `tls-intermediary`.
+- `sans` (`list<string>`, `= []`): The subject alternative names: IP addresses,
+  and DNS names for the rest.
+
+[schema.json]:
+  https://github.com/haras-unicorn/cryl/blob/main/assets/schema.json
+[`medusa`]: https://github.com/jonasvinther/medusa
+[OpenBao]: https://openbao.org/
+[age]: https://github.com/FiloSottile/age
+[WireGuard]: https://www.wireguard.com/
+[Shamir]: https://en.wikipedia.org/wiki/Shamir%27s_secret_sharing
+[SOPS]: https://github.com/getsops/sops
+[Mustache]: https://mustache.github.io/

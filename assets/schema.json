@@ -1,55 +1,37 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Specification",
-  "description": "Complete specification for secret generation pipeline.\nContains imports, generations, and exports to execute in order.",
+  "description": "The steps of a run, in the order they run. The working directory a\n`working-directory` step moves to stays for the steps after it.",
   "type": "object",
   "properties": {
-    "exports": {
-      "description": "Export operations to run after generation (if not dry-run).",
+    "steps": {
+      "description": "Steps to run in order",
       "type": "array",
       "items": {
-        "$ref": "#/$defs/Export"
-      }
-    },
-    "generations": {
-      "description": "Secret generation operations.",
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/Generation"
-      }
-    },
-    "imports": {
-      "description": "Import operations to run before generation.",
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/Import"
+        "$ref": "#/$defs/Specified"
       }
     }
   },
   "required": [
-    "imports",
-    "generations",
-    "exports"
+    "steps"
   ],
   "$defs": {
-    "AgeKeyArgs": {
-      "description": "Arguments for Age encryption keypair generation.",
+    "AgeKeyArguments": {
+      "description": "Generate an age key pair. Without `renew`, an existing private key is kept\nand a missing public key is derived from it, so the two always match.",
       "type": "object",
       "properties": {
         "private": {
-          "description": "Path to save the private key.",
+          "description": "Path of the private key, readable only by the owner",
           "type": "string"
         },
         "public": {
-          "description": "Path to save the public key.",
+          "description": "Path of the public key, readable by everyone",
           "type": "string"
         },
         "renew": {
-          "description": "Overwrite both key files if they exist.",
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "description": "Overwrite both keys if they exist",
+          "type": "boolean",
+          "default": false
         }
       },
       "required": [
@@ -57,219 +39,67 @@
         "private"
       ]
     },
-    "CephKeyArgs": {
-      "description": "Arguments for CephFS key generation.",
+    "CephKeyArguments": {
+      "description": "Generate a CephFS key",
       "type": "object",
       "properties": {
         "name": {
-          "description": "Destination file path.",
+          "description": "Path of the key",
           "type": "string"
         },
         "renew": {
-          "description": "Overwrite key if is exists.",
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "description": "Overwrite the key if it exists",
+          "type": "boolean",
+          "default": false
         }
       },
       "required": [
         "name"
       ]
     },
-    "CockroachCaArgs": {
-      "description": "Arguments for CockroachDB CA certificate generation.",
-      "type": "object",
-      "properties": {
-        "private": {
-          "description": "Path to save the CA private key.",
-          "type": "string"
-        },
-        "public": {
-          "description": "Path to save the CA certificate.",
-          "type": "string"
-        },
-        "renew": {
-          "description": "Overwrite both CA files.",
-          "type": [
-            "boolean",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "public",
-        "private"
-      ]
-    },
-    "CockroachClientCertArgs": {
-      "description": "Arguments for CockroachDB client certificate generation.",
-      "type": "object",
-      "properties": {
-        "ca_private": {
-          "description": "Path to the CockroachDB CA private key.",
-          "type": "string"
-        },
-        "ca_public": {
-          "description": "Path to the CockroachDB CA certificate.",
-          "type": "string"
-        },
-        "private": {
-          "description": "Path to save the client private key.",
-          "type": "string"
-        },
-        "public": {
-          "description": "Path to save the client certificate.",
-          "type": "string"
-        },
-        "renew": {
-          "description": "Overwrite both certificate and key files.",
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "user": {
-          "description": "CockroachDB username for the client certificate.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "ca_public",
-        "ca_private",
-        "user",
-        "public",
-        "private"
-      ]
-    },
-    "CockroachNodeCertArgs": {
-      "description": "Arguments for CockroachDB node certificate generation.",
-      "type": "object",
-      "properties": {
-        "ca_private": {
-          "description": "Path to the CockroachDB CA private key.",
-          "type": "string"
-        },
-        "ca_public": {
-          "description": "Path to the CockroachDB CA certificate.",
-          "type": "string"
-        },
-        "hosts": {
-          "description": "Comma‑separated hostnames/IPs for Subject Alternative Names.",
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "private": {
-          "description": "Path to save the node private key.",
-          "type": "string"
-        },
-        "public": {
-          "description": "Path to save the node certificate.",
-          "type": "string"
-        },
-        "renew": {
-          "description": "Overwrite both certificate and key files.",
-          "type": [
-            "boolean",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "ca_public",
-        "ca_private",
-        "hosts",
-        "public",
-        "private"
-      ]
-    },
-    "CopyExportArgs": {
-      "description": "Arguments for copy export.",
-      "type": "object",
-      "properties": {
-        "listing": {
-          "description": "Source file listing.",
-          "$ref": "#/$defs/DirectoryListing"
-        },
-        "to": {
-          "description": "Base destination path.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "listing",
-        "to"
-      ]
-    },
-    "CopyGenArgs": {
-      "description": "Arguments for copy generation.",
-      "type": "object",
-      "properties": {
-        "from": {
-          "description": "Source file path.",
-          "type": "string"
-        },
-        "renew": {
-          "description": "Overwrite destination if it already exists.",
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "to": {
-          "description": "Destination file path.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "from",
-        "to"
-      ]
-    },
-    "CopyImportArgs": {
-      "description": "Arguments for copy import.",
+    "CopyArguments": {
+      "description": "Copy listed files between the working directory and another directory,\noverwriting files that exist on the side they go to.\n\nThe listing is read on the side the files come from: `path` on import,\nthe working directory on export. Its keys are the paths the files get on\nthe other side, so a map listing renames them. A single file copy inside\nthe working directory is an import from `.` with a one entry map.",
       "type": "object",
       "properties": {
         "allow_fail": {
-          "description": "If true, missing source does not cause failure.",
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "description": "Succeed without copying when the directory or a listed file is missing",
+          "type": "boolean",
+          "default": false
         },
-        "from": {
-          "description": "Source path.",
-          "type": "string"
+        "direction": {
+          "description": "Whether files come into the working directory or go out of it",
+          "$ref": "#/$defs/Direction"
         },
         "listing": {
-          "description": "Listing of secrets to import from the source path.",
+          "description": "Files to copy, read deeply on the side they come from",
           "$ref": "#/$defs/DirectoryListing"
+        },
+        "path": {
+          "description": "The directory on the other side",
+          "type": "string"
         }
       },
       "required": [
-        "from",
+        "direction",
+        "path",
         "listing"
       ]
     },
-    "DataGenArgs": {
-      "description": "Arguments for structured‑data generation (JSON/YAML/TOML).",
+    "DataArguments": {
+      "description": "Write a value as a file in the format the step is named after",
       "type": "object",
       "properties": {
         "name": {
-          "description": "Destination file name.",
+          "description": "Path of the file",
           "type": "string"
         },
         "renew": {
-          "description": "Overwrite destination if it already exists.",
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "description": "Overwrite the file if it exists",
+          "type": "boolean",
+          "default": false
         },
         "value": {
-          "description": "Structured data to serialize."
+          "description": "The value to write"
         }
       },
       "required": [
@@ -277,27 +107,23 @@
         "value"
       ]
     },
-    "DhparamArgs": {
-      "description": "Arguments for OpenSSL DH parameters generation.",
-      "type": "object",
-      "properties": {
-        "name": {
-          "description": "Path to save the DH parameters file.",
-          "type": "string"
+    "Direction": {
+      "description": "Which way a step moves files across the edge of the working directory",
+      "oneOf": [
+        {
+          "description": "Into the working directory",
+          "type": "string",
+          "const": "import"
         },
-        "renew": {
-          "description": "Overwrite destination if it exists.",
-          "type": [
-            "boolean",
-            "null"
-          ]
+        {
+          "description": "Out of the working directory",
+          "type": "string",
+          "const": "export"
         }
-      },
-      "required": [
-        "name"
       ]
     },
     "DirectoryListing": {
+      "description": "Which files of a directory, or of a tree of values, a step reads",
       "oneOf": [
         {
           "description": "List only files in current directory",
@@ -367,23 +193,21 @@
         }
       ]
     },
-    "EnvArgs": {
-      "description": "Arguments for environment (.env) file generation.",
+    "EnvArguments": {
+      "description": "Write the listed files of the working directory as a `.env` file, one\n`NAME=\"content\"` line each. Names are the listed paths with `_` between\ntheir parts, or the map keys, upper cased. Backslashes, newlines,\ncarriage returns and double quotes in the content are escaped, and nothing\nis trimmed.",
       "type": "object",
       "properties": {
         "name": {
-          "description": "Destination file path.",
+          "description": "Path of the `.env` file, readable only by the owner",
           "type": "string"
         },
         "renew": {
-          "description": "Overwrite destination if it exists.",
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "description": "Overwrite the file if it exists",
+          "type": "boolean",
+          "default": false
         },
         "variables": {
-          "description": "Variables to substitute with file contents; file paths will be transformed to screaming snake case",
+          "description": "Files whose content become the variables",
           "$ref": "#/$defs/DirectoryListing"
         }
       },
@@ -392,737 +216,98 @@
         "variables"
       ]
     },
-    "Export": {
-      "description": "Export operation - pushes generated secrets to external systems.",
+    "Format": {
+      "description": "Supported serialization formats",
       "oneOf": [
         {
-          "description": "Export specified files in current directory to Vault KV path.",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/VaultExportArgs"
-            },
-            "exporter": {
-              "type": "string",
-              "const": "vault"
-            }
-          },
-          "required": [
-            "exporter",
-            "arguments"
-          ]
+          "description": "JSON",
+          "type": "string",
+          "const": "json"
         },
         {
-          "description": "Copy specified files in the current directory to a filesystem path.",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/CopyExportArgs"
-            },
-            "exporter": {
-              "type": "string",
-              "const": "copy"
-            }
-          },
-          "required": [
-            "exporter",
-            "arguments"
-          ]
+          "description": "YAML",
+          "type": "string",
+          "const": "yaml"
         },
         {
-          "description": "Change working directory for subsequent export operations.",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/WorkingDirectoryExportArgs"
-            },
-            "exporter": {
-              "type": "string",
-              "const": "working-directory"
-            }
-          },
-          "required": [
-            "exporter",
-            "arguments"
-          ]
+          "description": "TOML",
+          "type": "string",
+          "const": "toml"
         }
       ]
     },
-    "Generation": {
-      "description": "Secret generation operation.",
-      "oneOf": [
-        {
-          "description": "Copy file during generation phase.",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/CopyGenArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "copy"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Write text file with literal content.",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/TextGenArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "text"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Generate JSON file from structured data.",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/DataGenArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "json"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Generate YAML file from structured data.",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/DataGenArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "yaml"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Generate TOML file from structured data.",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/DataGenArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "toml"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Generate random alphanumeric identifier.",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/IdGenArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "id"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Generate random alphanumeric key.",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/IdGenArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "key"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Split a key into Shamir secret shares.",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/KeySplitArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "key-split"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Combine Shamir shares back into a key.",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/KeyCombineArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "key-combine"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Generate numeric PIN.",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/PinGenArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "pin"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Generate password with Argon2 hash.",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/PasswordGenArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "password"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Generate password with yescrypt hash.",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/PasswordGenArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "password-crypt-3"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Generate age encryption keypair.",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/AgeKeyArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "age-key"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Generate SSH keypair (ed25519).",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/SshKeyArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "ssh-key"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Generate WireGuard keypair.",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/WireguardKeyArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "wireguard-key"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Generate CephFS key.",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/CephKeyArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "ceph-key"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Generate TLS Root CA certificate (EC P‑256).",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/TlsRootArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "tls-root"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Generate TLS Intermediate CA certificate (EC P‑256).",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/TlsIntermediaryArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "tls-intermediary"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Generate TLS leaf certificate (EC P‑256).",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/TlsLeafArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "tls-leaf"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Generate TLS Root CA certificate (RSA 4096).",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/TlsRootArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "tls-rsa-root"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Generate TLS Intermediate CA certificate (RSA 4096).",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/TlsIntermediaryArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "tls-rsa-intermediary"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Generate TLS leaf certificate (RSA 4096).",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/TlsLeafArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "tls-rsa-leaf"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Generate OpenSSL DH parameters (2048‑bit).",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/DhparamArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "tls-dhparam"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Generate Nebula CA certificate.",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/NebulaCaArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "nebula-ca"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Generate Nebula node certificate.",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/NebulaCertArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "nebula-cert"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Generate CockroachDB CA certificate.",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/CockroachCaArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "cockroach-ca"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Generate CockroachDB node certificate.",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/CockroachNodeCertArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "cockroach-node-cert"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Generate CockroachDB client certificate.",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/CockroachClientCertArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "cockroach-client-cert"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Generate environment (.env) file from key‑value pairs.",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/EnvArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "env"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Generate file from Mustache template.",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/MustacheArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "mustache"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Generate and execute Nushell script (requires --allow-script).",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/ScriptArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "script"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Generate SOPS‑encrypted YAML with Age recipients.",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/SopsArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "sops"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Change working directory for subsequent operations.",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/WorkingDirectoryArgs"
-            },
-            "generator": {
-              "type": "string",
-              "const": "working-directory"
-            }
-          },
-          "required": [
-            "generator",
-            "arguments"
-          ]
-        }
-      ]
-    },
-    "IdGenArgs": {
-      "description": "Arguments for random identifier/key generation.",
+    "IdArguments": {
+      "description": "Generate a random alphanumeric id",
       "type": "object",
       "properties": {
         "length": {
-          "description": "Length of alphanumeric string (default: id=16, key=32).",
-          "type": [
-            "integer",
-            "null"
-          ],
+          "description": "Number of characters",
+          "type": "integer",
           "format": "uint32",
+          "default": 16,
           "minimum": 0
         },
         "name": {
-          "description": "Destination file name.",
+          "description": "Path of the id",
           "type": "string"
         },
         "renew": {
-          "description": "Overwrite destination if it already exists.",
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "description": "Overwrite the id if it exists",
+          "type": "boolean",
+          "default": false
         }
       },
       "required": [
         "name"
       ]
     },
-    "Import": {
-      "description": "Import operation - brings existing data into the working directory.",
-      "oneOf": [
-        {
-          "description": "Import specified files from a Vault KV path.",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/VaultImportArgs"
-            },
-            "importer": {
-              "type": "string",
-              "const": "vault"
-            }
-          },
-          "required": [
-            "importer",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Copy specified files from a base file path.",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/CopyImportArgs"
-            },
-            "importer": {
-              "type": "string",
-              "const": "copy"
-            }
-          },
-          "required": [
-            "importer",
-            "arguments"
-          ]
-        },
-        {
-          "description": "Change working directory for subsequent import operations.",
-          "type": "object",
-          "properties": {
-            "arguments": {
-              "$ref": "#/$defs/WorkingDirectoryImportArgs"
-            },
-            "importer": {
-              "type": "string",
-              "const": "working-directory"
-            }
-          },
-          "required": [
-            "importer",
-            "arguments"
-          ]
-        }
-      ]
-    },
-    "KeyCombineArgs": {
-      "description": "Arguments for Shamir secret‑sharing combine.",
+    "KeyArguments": {
+      "description": "Generate a random alphanumeric key",
       "type": "object",
       "properties": {
-        "key": {
-          "description": "Path to save reconstructed key.",
+        "length": {
+          "description": "Number of characters",
+          "type": "integer",
+          "format": "uint32",
+          "default": 32,
+          "minimum": 0
+        },
+        "name": {
+          "description": "Path of the key",
           "type": "string"
         },
         "renew": {
-          "description": "Overwrite destination if it already exists.",
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "description": "Overwrite the key if it exists",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "KeyCombineArguments": {
+      "description": "Rebuild a key from the Shamir shares `key-split` made. The key ends with a\nnewline, see `key-split`.",
+      "type": "object",
+      "properties": {
+        "key": {
+          "description": "Path of the rebuilt key, readable only by the owner",
+          "type": "string"
+        },
+        "renew": {
+          "description": "Overwrite the key if it exists",
+          "type": "boolean",
+          "default": false
         },
         "shares": {
-          "description": "List of share file paths to combine.",
+          "description": "Paths of the shares, at least `threshold` of them",
           "type": "array",
           "items": {
             "type": "string"
           }
         },
         "threshold": {
-          "description": "Required shares (must match original split threshold).",
+          "description": "Number of shares that rebuild the key, as given to `key-split`",
           "type": "integer",
           "format": "uint32",
           "minimum": 0
@@ -1130,37 +315,35 @@
       },
       "required": [
         "key",
-        "shares",
-        "threshold"
+        "threshold",
+        "shares"
       ]
     },
-    "KeySplitArgs": {
-      "description": "Arguments for Shamir secret‑sharing split.",
+    "KeySplitArguments": {
+      "description": "Split a key into Shamir shares, saved as `<prefix>-0`, `<prefix>-1` and so\non. Any `threshold` of them rebuild the key with `key-combine`.\n\nThe key is trimmed before it is split, because `ssss` trims only its end,\nand `key-combine` ends the key with a newline, so SSH keys keep working.\nShares of different splits do not combine, so without `renew` the shares\nare kept only when all of them exist, and some missing is an error.",
       "type": "object",
       "properties": {
         "key": {
-          "description": "Path to source key file (raw content).",
+          "description": "Path of the key to split",
           "type": "string"
         },
         "prefix": {
-          "description": "Filename prefix for each share (e.g., \"share‑0\", \"share‑1\").",
+          "description": "Path prefix of the shares",
           "type": "string"
         },
         "renew": {
-          "description": "Overwrite existing share files.",
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "description": "Split again and overwrite the shares if they exist",
+          "type": "boolean",
+          "default": false
         },
         "shares": {
-          "description": "Total number of shares to generate.",
+          "description": "Number of shares",
           "type": "integer",
           "format": "uint32",
           "minimum": 0
         },
         "threshold": {
-          "description": "Minimum shares required to reconstruct.",
+          "description": "Number of shares that rebuild the key",
           "type": "integer",
           "format": "uint32",
           "minimum": 0
@@ -1169,31 +352,54 @@
       "required": [
         "key",
         "prefix",
-        "shares",
-        "threshold"
+        "threshold",
+        "shares"
       ]
     },
-    "MustacheArgs": {
-      "description": "Arguments for Mustache template generation.",
+    "ManifestArguments": {
+      "description": "Write a manifest of the working directory: the cryl and tool versions,\nhashes of how cryl was started, and a hash of every file in the working\ndirectory except the manifest itself. Run it after\n`working-directory` to make a manifest of a subdirectory.",
+      "type": "object",
+      "properties": {
+        "format": {
+          "description": "Format of the manifest. Without it, the extension of `path` decides.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Format"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "path": {
+          "description": "Path of the manifest",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "MustacheArguments": {
+      "description": "Render a Mustache template with the listed files of the working directory\nas its variables. With a map listing, the variables are the map keys.\nOtherwise they are the listed paths with `_` between their parts and `.`\nreplaced by `_`, upper cased, so `db/user.txt` is `DB_USER_TXT`. Nothing is\ntrimmed.",
       "type": "object",
       "properties": {
         "listing": {
-          "description": "Variables to substitute with file contents; file paths will be transformed to screaming snake case",
+          "description": "Files whose content become the variables",
           "$ref": "#/$defs/DirectoryListing"
         },
         "name": {
-          "description": "Base name for output files (‑variables, ‑template suffixes added).",
+          "description": "Path of the rendered file, readable only by the owner",
           "type": "string"
         },
         "renew": {
-          "description": "Overwrite output file if it exists.",
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "description": "Overwrite the rendered file if it exists",
+          "type": "boolean",
+          "default": false
         },
         "template": {
-          "description": "Mustache template content.",
+          "description": "The template",
           "type": "string"
         }
       },
@@ -1203,117 +409,57 @@
         "listing"
       ]
     },
-    "NebulaCaArgs": {
-      "description": "Arguments for Nebula CA certificate generation.",
+    "OpenbaoArguments": {
+      "description": "Copy listed files between the working directory and an OpenBao KV path,\noverwriting what is on the side they go to.\n\nSubdirectories become KV paths under `path`, and files become keys of the\nsecret at their directory. Files are read and written with `medusa`, and\non import the secret at `path` itself is read with `bao kv get`, because\n`medusa` only reads secrets below it; the listing is read from both\ntogether. Both find OpenBao through `VAULT_ADDR` and `VAULT_TOKEN`.",
       "type": "object",
       "properties": {
-        "days": {
-          "description": "Certificate validity in days (default: 3650).",
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint32",
-          "minimum": 0
+        "allow_fail": {
+          "description": "Succeed without copying when the path or a listed file is missing",
+          "type": "boolean",
+          "default": false
         },
-        "name": {
-          "description": "Common Name for the Nebula CA.",
+        "direction": {
+          "description": "Whether files come into the working directory or go out of it",
+          "$ref": "#/$defs/Direction"
+        },
+        "listing": {
+          "description": "Files to copy, read deeply on the side they come from",
+          "$ref": "#/$defs/DirectoryListing"
+        },
+        "path": {
+          "description": "The KV path, for example `kv/my-app`",
           "type": "string"
-        },
-        "private": {
-          "description": "Path to save the CA private key.",
-          "type": "string"
-        },
-        "public": {
-          "description": "Path to save the CA certificate.",
-          "type": "string"
-        },
-        "renew": {
-          "description": "Overwrite both CA files.",
-          "type": [
-            "boolean",
-            "null"
-          ]
         }
       },
       "required": [
-        "name",
-        "public",
-        "private"
+        "direction",
+        "path",
+        "listing"
       ]
     },
-    "NebulaCertArgs": {
-      "description": "Arguments for Nebula node certificate generation.",
-      "type": "object",
-      "properties": {
-        "ca_private": {
-          "description": "Path to the Nebula CA private key.",
-          "type": "string"
-        },
-        "ca_public": {
-          "description": "Path to the Nebula CA certificate.",
-          "type": "string"
-        },
-        "ip": {
-          "description": "Node IP in CIDR or plain IP form (e.g., \"10.1.1.5/24\").",
-          "type": "string"
-        },
-        "name": {
-          "description": "Common Name for the node certificate.",
-          "type": "string"
-        },
-        "private": {
-          "description": "Path to save the node private key.",
-          "type": "string"
-        },
-        "public": {
-          "description": "Path to save the node certificate.",
-          "type": "string"
-        },
-        "renew": {
-          "description": "Overwrite both certificate and key files.",
-          "type": [
-            "boolean",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "ca_public",
-        "ca_private",
-        "name",
-        "ip",
-        "public",
-        "private"
-      ]
-    },
-    "PasswordGenArgs": {
-      "description": "Arguments for password generation (Argon2 or yescrypt).",
+    "PasswordArguments": {
+      "description": "Generate a random alphanumeric password and its argon2id hash, with 19 MiB\nof memory, 2 iterations and 1 thread. Without `renew`, an existing password\nis kept and a missing hash is made from it, so the two always match.",
       "type": "object",
       "properties": {
         "length": {
-          "description": "Password length in characters (default: 8).",
-          "type": [
-            "integer",
-            "null"
-          ],
+          "description": "Number of characters in the password",
+          "type": "integer",
           "format": "uint32",
+          "default": 16,
           "minimum": 0
         },
         "private": {
-          "description": "Path to save the plaintext (private) password.",
+          "description": "Path of the password, readable only by the owner",
           "type": "string"
         },
         "public": {
-          "description": "Path to save the hashed (public) password.",
+          "description": "Path of the hash, readable by everyone",
           "type": "string"
         },
         "renew": {
-          "description": "Overwrite both public and private files if they exist.",
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "description": "Overwrite the password and the hash if they exist",
+          "type": "boolean",
+          "default": false
         }
       },
       "required": [
@@ -1321,52 +467,76 @@
         "private"
       ]
     },
-    "PinGenArgs": {
-      "description": "Arguments for numeric PIN generation.",
+    "PasswordCrypt3Arguments": {
+      "description": "Generate a random alphanumeric password and its yescrypt hash in the\ncrypt(3) format that `/etc/shadow` uses, made with `mkpasswd`. Without\n`renew`, an existing password is kept and a missing hash is made from it,\nso the two always match.",
       "type": "object",
       "properties": {
         "length": {
-          "description": "Number of digits (default: 8).",
-          "type": [
-            "integer",
-            "null"
-          ],
+          "description": "Number of characters in the password",
+          "type": "integer",
           "format": "uint32",
+          "default": 16,
           "minimum": 0
         },
-        "name": {
-          "description": "Destination file name.",
+        "private": {
+          "description": "Path of the password, readable only by the owner",
+          "type": "string"
+        },
+        "public": {
+          "description": "Path of the hash, readable by everyone",
           "type": "string"
         },
         "renew": {
-          "description": "Overwrite destination if it already exists.",
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "description": "Overwrite the password and the hash if they exist",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "public",
+        "private"
+      ]
+    },
+    "PinArguments": {
+      "description": "Generate a random numeric PIN",
+      "type": "object",
+      "properties": {
+        "length": {
+          "description": "Number of digits",
+          "type": "integer",
+          "format": "uint32",
+          "default": 8,
+          "minimum": 0
+        },
+        "name": {
+          "description": "Path of the PIN",
+          "type": "string"
+        },
+        "renew": {
+          "description": "Overwrite the PIN if it exists",
+          "type": "boolean",
+          "default": false
         }
       },
       "required": [
         "name"
       ]
     },
-    "ScriptArgs": {
-      "description": "Arguments for Nushell script generation and execution.",
+    "ScriptArguments": {
+      "description": "Save a Nushell script and run it with `nu` in the working directory. A\nspecification can only use it with `--allow-script`. Without `renew`, an\nexisting script is neither overwritten nor run again.",
       "type": "object",
       "properties": {
         "name": {
-          "description": "Path to save the script.",
+          "description": "Path of the script, readable only by the owner",
           "type": "string"
         },
         "renew": {
-          "description": "Overwrite script file if it exists.",
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "description": "Overwrite and run the script again if it exists",
+          "type": "boolean",
+          "default": false
         },
         "text": {
-          "description": "Nushell script content.",
+          "description": "The script",
           "type": "string"
         }
       },
@@ -1375,31 +545,29 @@
         "text"
       ]
     },
-    "SopsArgs": {
-      "description": "Arguments for SOPS‑encrypted secret generation.",
+    "SopsArguments": {
+      "description": "Collect the listed files of the working directory into a YAML file, and\nencrypt it with `sops` for an age recipient. Keys are the listed paths with\n`-` between their parts, or the map keys. Nothing is trimmed.\n\nWithout `renew`, an existing plain file is kept, and a missing encrypted\nfile is made from it, so the two always match.",
       "type": "object",
       "properties": {
         "age": {
-          "description": "Path to file containing Age recipient(s).",
+          "description": "Path of the file with the age recipient, a public age key",
           "type": "string"
         },
         "private": {
-          "description": "Path to save plaintext YAML (private).",
+          "description": "Path of the plain YAML file, readable only by the owner",
           "type": "string"
         },
         "public": {
-          "description": "Path to save encrypted YAML (public).",
+          "description": "Path of the encrypted YAML file, readable by everyone",
           "type": "string"
         },
         "renew": {
-          "description": "Overwrite both public and private files.",
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "description": "Overwrite both files if they exist",
+          "type": "boolean",
+          "default": false
         },
         "secrets": {
-          "description": "Secrets to substitute with file contents; file paths will be transformed to kebab case",
+          "description": "Files whose content become the secrets",
           "$ref": "#/$defs/DirectoryListing"
         }
       },
@@ -1410,53 +578,426 @@
         "secrets"
       ]
     },
-    "SshKeyArgs": {
-      "description": "Arguments for SSH keypair generation (ed25519).",
+    "Specified": {
+      "description": "A step as a specification lists it, named in its `step` field",
+      "oneOf": [
+        {
+          "description": "The `copy` step",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "copy"
+            }
+          },
+          "$ref": "#/$defs/CopyArguments",
+          "required": [
+            "step"
+          ]
+        },
+        {
+          "description": "The `openbao` step",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "openbao"
+            }
+          },
+          "$ref": "#/$defs/OpenbaoArguments",
+          "required": [
+            "step"
+          ]
+        },
+        {
+          "description": "The `working-directory` step",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "working-directory"
+            }
+          },
+          "$ref": "#/$defs/WorkingDirectoryArguments",
+          "required": [
+            "step"
+          ]
+        },
+        {
+          "description": "The `manifest` step",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "manifest"
+            }
+          },
+          "$ref": "#/$defs/ManifestArguments",
+          "required": [
+            "step"
+          ]
+        },
+        {
+          "description": "The `text` step",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "text"
+            }
+          },
+          "$ref": "#/$defs/TextArguments",
+          "required": [
+            "step"
+          ]
+        },
+        {
+          "description": "The `json` step",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "json"
+            }
+          },
+          "$ref": "#/$defs/DataArguments",
+          "required": [
+            "step"
+          ]
+        },
+        {
+          "description": "The `yaml` step",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "yaml"
+            }
+          },
+          "$ref": "#/$defs/DataArguments",
+          "required": [
+            "step"
+          ]
+        },
+        {
+          "description": "The `toml` step",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "toml"
+            }
+          },
+          "$ref": "#/$defs/DataArguments",
+          "required": [
+            "step"
+          ]
+        },
+        {
+          "description": "The `env` step",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "env"
+            }
+          },
+          "$ref": "#/$defs/EnvArguments",
+          "required": [
+            "step"
+          ]
+        },
+        {
+          "description": "The `mustache` step",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "mustache"
+            }
+          },
+          "$ref": "#/$defs/MustacheArguments",
+          "required": [
+            "step"
+          ]
+        },
+        {
+          "description": "The `script` step",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "script"
+            }
+          },
+          "$ref": "#/$defs/ScriptArguments",
+          "required": [
+            "step"
+          ]
+        },
+        {
+          "description": "The `id` step",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "id"
+            }
+          },
+          "$ref": "#/$defs/IdArguments",
+          "required": [
+            "step"
+          ]
+        },
+        {
+          "description": "The `key` step",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "key"
+            }
+          },
+          "$ref": "#/$defs/KeyArguments",
+          "required": [
+            "step"
+          ]
+        },
+        {
+          "description": "The `pin` step",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "pin"
+            }
+          },
+          "$ref": "#/$defs/PinArguments",
+          "required": [
+            "step"
+          ]
+        },
+        {
+          "description": "The `password` step",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "password"
+            }
+          },
+          "$ref": "#/$defs/PasswordArguments",
+          "required": [
+            "step"
+          ]
+        },
+        {
+          "description": "The `password-crypt-3` step",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "password-crypt-3"
+            }
+          },
+          "$ref": "#/$defs/PasswordCrypt3Arguments",
+          "required": [
+            "step"
+          ]
+        },
+        {
+          "description": "The `age-key` step",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "age-key"
+            }
+          },
+          "$ref": "#/$defs/AgeKeyArguments",
+          "required": [
+            "step"
+          ]
+        },
+        {
+          "description": "The `ssh-key` step",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "ssh-key"
+            }
+          },
+          "$ref": "#/$defs/SshKeyArguments",
+          "required": [
+            "step"
+          ]
+        },
+        {
+          "description": "The `wireguard-key` step",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "wireguard-key"
+            }
+          },
+          "$ref": "#/$defs/WireguardKeyArguments",
+          "required": [
+            "step"
+          ]
+        },
+        {
+          "description": "The `ceph-key` step",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "ceph-key"
+            }
+          },
+          "$ref": "#/$defs/CephKeyArguments",
+          "required": [
+            "step"
+          ]
+        },
+        {
+          "description": "The `key-split` step",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "key-split"
+            }
+          },
+          "$ref": "#/$defs/KeySplitArguments",
+          "required": [
+            "step"
+          ]
+        },
+        {
+          "description": "The `key-combine` step",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "key-combine"
+            }
+          },
+          "$ref": "#/$defs/KeyCombineArguments",
+          "required": [
+            "step"
+          ]
+        },
+        {
+          "description": "The `sops` step",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "sops"
+            }
+          },
+          "$ref": "#/$defs/SopsArguments",
+          "required": [
+            "step"
+          ]
+        },
+        {
+          "description": "The `tls-root` step",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "tls-root"
+            }
+          },
+          "$ref": "#/$defs/TlsRootArguments",
+          "required": [
+            "step"
+          ]
+        },
+        {
+          "description": "The `tls-intermediary` step",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "tls-intermediary"
+            }
+          },
+          "$ref": "#/$defs/TlsIntermediaryArguments",
+          "required": [
+            "step"
+          ]
+        },
+        {
+          "description": "The `tls-leaf` step",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "tls-leaf"
+            }
+          },
+          "$ref": "#/$defs/TlsLeafArguments",
+          "required": [
+            "step"
+          ]
+        }
+      ]
+    },
+    "SshKeyArguments": {
+      "description": "Generate an ed25519 SSH key pair. Without `renew`, an existing private key\nis kept and a missing public key is derived from it, so the two always\nmatch.",
       "type": "object",
       "properties": {
-        "name": {
-          "description": "Key comment (e.g., email or hostname).",
+        "comment": {
+          "description": "Comment of the key, for example an email or a host name",
           "type": "string"
         },
+        "password": {
+          "description": "Path of a file whose content is the passphrase that encrypts the private\nkey. Without it the key is not encrypted.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
         "private": {
-          "description": "Path to save the private key.",
+          "description": "Path of the private key, readable only by the owner",
           "type": "string"
         },
         "public": {
-          "description": "Path to save the public key.",
+          "description": "Path of the public key, readable by everyone",
           "type": "string"
         },
         "renew": {
-          "description": "Overwrite both key files if they exist.",
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "description": "Overwrite both keys if they exist",
+          "type": "boolean",
+          "default": false
         }
       },
       "required": [
-        "name",
+        "comment",
         "public",
         "private"
       ]
     },
-    "TextGenArgs": {
-      "description": "Arguments for text‑file generation.",
+    "TextArguments": {
+      "description": "Write a text file with the given content",
       "type": "object",
       "properties": {
         "name": {
-          "description": "Destination file name.",
+          "description": "Path of the file to write",
           "type": "string"
         },
         "renew": {
-          "description": "Overwrite destination if it already exists.",
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "description": "Overwrite the file if it exists",
+          "type": "boolean",
+          "default": false
         },
         "text": {
-          "description": "Literal text content to write.",
+          "description": "Content to write",
           "type": "string"
         }
       },
@@ -1465,72 +1006,86 @@
         "text"
       ]
     },
-    "TlsIntermediaryArgs": {
-      "description": "Arguments for TLS Intermediate CA generation.",
+    "TlsAlgorithm": {
+      "description": "Key algorithm of a TLS key",
+      "oneOf": [
+        {
+          "description": "Elliptic curve with the prime256v1 curve",
+          "type": "string",
+          "const": "ec"
+        },
+        {
+          "description": "RSA with 4096 bits",
+          "type": "string",
+          "const": "rsa"
+        }
+      ]
+    },
+    "TlsIntermediaryArguments": {
+      "description": "Generate a TLS intermediary CA: a private key, a request for it, and the\ncertificate a CA signs for it. Without `renew`, an existing private key is\nkept and a missing certificate is made from it, so the two always match.",
       "type": "object",
       "properties": {
+        "algorithm": {
+          "description": "Key algorithm",
+          "$ref": "#/$defs/TlsAlgorithm",
+          "default": "ec"
+        },
         "ca_private": {
-          "description": "Path to the issuing CA private key.",
+          "description": "Path of the private key of the CA that signs this one",
           "type": "string"
         },
         "ca_public": {
-          "description": "Path to the issuing CA certificate.",
+          "description": "Path of the certificate of the CA that signs this one",
           "type": "string"
         },
         "common_name": {
-          "description": "Common Name for the CA (e.g., \"Sarah Root CA\").",
+          "description": "Common name, for example `Example Intermediary CA`",
           "type": "string"
         },
         "config": {
-          "description": "Path to write OpenSSL configuration file.",
+          "description": "Path of the OpenSSL configuration of the certificate",
           "type": "string"
         },
         "days": {
-          "description": "Certificate validity in days (default: 3650 ≈ 10 years).",
-          "type": [
-            "integer",
-            "null"
-          ],
+          "description": "Days the certificate is valid",
+          "type": "integer",
           "format": "uint32",
+          "default": 3650,
           "minimum": 0
         },
         "organization": {
-          "description": "Organization name (e.g., \"Green Energy Devs\").",
+          "description": "Organization, for example `Example`",
           "type": "string"
         },
         "pathlen": {
-          "description": "Path length constraint (-1 for unlimited, default: 1).",
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "int32"
+          "description": "How many CAs may be below this one, any number when negative",
+          "type": "integer",
+          "format": "int32",
+          "default": 0
         },
         "private": {
-          "description": "Path to save the private key.",
+          "description": "Path of the private key, readable only by the owner",
           "type": "string"
         },
         "public": {
-          "description": "Path to save the self‑signed certificate.",
+          "description": "Path of the certificate, readable by everyone",
           "type": "string"
         },
         "renew": {
-          "description": "Overwrite config, key, and certificate files.",
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "description": "Overwrite the key and the certificate if they exist",
+          "type": "boolean",
+          "default": false
         },
         "request": {
-          "description": "Path to save the Certificate Signing Request.",
+          "description": "Path of the request",
           "type": "string"
         },
         "request_config": {
-          "description": "Path to write the CSR‑only OpenSSL config.",
+          "description": "Path of the OpenSSL configuration of the request",
           "type": "string"
         },
         "serial": {
-          "description": "Path to the serial number tracking file.",
+          "description": "Path of the serial number file of the CA that signs this one",
           "type": "string"
         }
       },
@@ -1538,88 +1093,82 @@
         "common_name",
         "organization",
         "config",
+        "request_config",
         "private",
-        "public",
+        "request",
         "ca_public",
         "ca_private",
-        "request",
-        "request_config",
-        "serial"
+        "serial",
+        "public"
       ]
     },
-    "TlsLeafArgs": {
-      "description": "Arguments for TLS leaf certificate generation.",
+    "TlsLeafArguments": {
+      "description": "Generate a TLS certificate that is not a CA, for servers and clients: a\nprivate key, a request for it, and the certificate a CA signs for it.\nWithout `renew`, an existing private key is kept and a missing certificate\nis made from it, so the two always match.",
       "type": "object",
       "properties": {
+        "algorithm": {
+          "description": "Key algorithm",
+          "$ref": "#/$defs/TlsAlgorithm",
+          "default": "ec"
+        },
         "ca_private": {
-          "description": "Path to the issuing CA private key.",
+          "description": "Path of the private key of the CA that signs this one",
           "type": "string"
         },
         "ca_public": {
-          "description": "Path to the issuing CA certificate.",
+          "description": "Path of the certificate of the CA that signs this one",
           "type": "string"
         },
         "common_name": {
-          "description": "Common Name for the CA (e.g., \"Sarah Root CA\").",
+          "description": "Common name, for example `example.com`",
           "type": "string"
         },
         "config": {
-          "description": "Path to write OpenSSL configuration file.",
+          "description": "Path of the OpenSSL configuration of the certificate",
           "type": "string"
         },
         "days": {
-          "description": "Certificate validity in days (default: 3650 ≈ 10 years).",
-          "type": [
-            "integer",
-            "null"
-          ],
+          "description": "Days the certificate is valid",
+          "type": "integer",
           "format": "uint32",
+          "default": 3650,
           "minimum": 0
         },
         "organization": {
-          "description": "Organization name (e.g., \"Green Energy Devs\").",
+          "description": "Organization, for example `Example`",
           "type": "string"
         },
-        "pathlen": {
-          "description": "Path length constraint (-1 for unlimited, default: 1).",
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "int32"
-        },
         "private": {
-          "description": "Path to save the private key.",
+          "description": "Path of the private key, readable only by the owner",
           "type": "string"
         },
         "public": {
-          "description": "Path to save the self‑signed certificate.",
+          "description": "Path of the certificate, readable by everyone",
           "type": "string"
         },
         "renew": {
-          "description": "Overwrite config, key, and certificate files.",
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "description": "Overwrite the key and the certificate if they exist",
+          "type": "boolean",
+          "default": false
         },
         "request": {
-          "description": "Path to save the Certificate Signing Request.",
+          "description": "Path of the request",
           "type": "string"
         },
         "request_config": {
-          "description": "Path to write the CSR‑only OpenSSL config.",
+          "description": "Path of the OpenSSL configuration of the request",
           "type": "string"
         },
         "sans": {
-          "description": "Subject Alternative Names (SANs) as comma‑separated list.",
+          "description": "Subject alternative names: IP addresses, and DNS names for the rest",
           "type": "array",
+          "default": [],
           "items": {
             "type": "string"
           }
         },
         "serial": {
-          "description": "Path to the serial number tracking file.",
+          "description": "Path of the serial number file of the CA that signs this one",
           "type": "string"
         }
       },
@@ -1627,63 +1176,61 @@
         "common_name",
         "organization",
         "config",
+        "request_config",
         "private",
-        "public",
+        "request",
         "ca_public",
         "ca_private",
-        "request",
-        "request_config",
         "serial",
-        "sans"
+        "public"
       ]
     },
-    "TlsRootArgs": {
-      "description": "Common arguments for TLS Root CA generation (EC or RSA).",
+    "TlsRootArguments": {
+      "description": "Generate a TLS root CA: a private key and a certificate it signs itself.\nWithout `renew`, an existing private key is kept and a missing certificate\nis made from it, so the two always match.",
       "type": "object",
       "properties": {
+        "algorithm": {
+          "description": "Key algorithm",
+          "$ref": "#/$defs/TlsAlgorithm",
+          "default": "ec"
+        },
         "common_name": {
-          "description": "Common Name for the CA (e.g., \"Sarah Root CA\").",
+          "description": "Common name, for example `Example Root CA`",
           "type": "string"
         },
         "config": {
-          "description": "Path to write OpenSSL configuration file.",
+          "description": "Path of the OpenSSL configuration of the certificate",
           "type": "string"
         },
         "days": {
-          "description": "Certificate validity in days (default: 3650 ≈ 10 years).",
-          "type": [
-            "integer",
-            "null"
-          ],
+          "description": "Days the certificate is valid",
+          "type": "integer",
           "format": "uint32",
+          "default": 3650,
           "minimum": 0
         },
         "organization": {
-          "description": "Organization name (e.g., \"Green Energy Devs\").",
+          "description": "Organization, for example `Example`",
           "type": "string"
         },
         "pathlen": {
-          "description": "Path length constraint (-1 for unlimited, default: 1).",
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "int32"
+          "description": "How many CAs may be below this one, any number when negative",
+          "type": "integer",
+          "format": "int32",
+          "default": 1
         },
         "private": {
-          "description": "Path to save the private key.",
+          "description": "Path of the private key, readable only by the owner",
           "type": "string"
         },
         "public": {
-          "description": "Path to save the self‑signed certificate.",
+          "description": "Path of the certificate, readable by everyone",
           "type": "string"
         },
         "renew": {
-          "description": "Overwrite config, key, and certificate files.",
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "description": "Overwrite the key and the certificate if they exist",
+          "type": "boolean",
+          "default": false
         }
       },
       "required": [
@@ -1694,67 +1241,22 @@
         "public"
       ]
     },
-    "VaultExportArgs": {
-      "description": "Arguments for Vault KV export.",
-      "type": "object",
-      "properties": {
-        "listing": {
-          "description": "Source file listing.",
-          "$ref": "#/$defs/DirectoryListing"
-        },
-        "path": {
-          "description": "Base Vault KV path (e.g., \"kv/my‑app\").",
-          "type": "string"
-        }
-      },
-      "required": [
-        "path",
-        "listing"
-      ]
-    },
-    "VaultImportArgs": {
-      "description": "Arguments for Vault KV import.",
-      "type": "object",
-      "properties": {
-        "allow_fail": {
-          "description": "If true, missing source does not cause failure.",
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "listing": {
-          "description": "Listing of secrets to import from the base path.",
-          "$ref": "#/$defs/DirectoryListing"
-        },
-        "path": {
-          "description": "Vault KV path to import from (e.g., \"kv/my‑app\").",
-          "type": "string"
-        }
-      },
-      "required": [
-        "path",
-        "listing"
-      ]
-    },
-    "WireguardKeyArgs": {
-      "description": "Arguments for WireGuard keypair generation.",
+    "WireguardKeyArguments": {
+      "description": "Generate a WireGuard key pair. Without `renew`, an existing private key is\nkept and a missing public key is derived from it, so the two always match.",
       "type": "object",
       "properties": {
         "private": {
-          "description": "Path to save the private key.",
+          "description": "Path of the private key, readable only by the owner",
           "type": "string"
         },
         "public": {
-          "description": "Path to save the public key.",
+          "description": "Path of the public key, readable by everyone",
           "type": "string"
         },
         "renew": {
-          "description": "Overwrite both key files if they exist.",
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "description": "Overwrite both keys if they exist",
+          "type": "boolean",
+          "default": false
         }
       },
       "required": [
@@ -1762,38 +1264,12 @@
         "private"
       ]
     },
-    "WorkingDirectoryArgs": {
-      "description": "Arguments for working directory change.",
+    "WorkingDirectoryArguments": {
+      "description": "Make a directory, with its parents, and make it the working directory of\nthe steps that follow. A relative path is relative to the current working\ndirectory.",
       "type": "object",
       "properties": {
         "path": {
-          "description": "Path to the new working directory.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "path"
-      ]
-    },
-    "WorkingDirectoryExportArgs": {
-      "description": "Arguments for working directory change during export phase.",
-      "type": "object",
-      "properties": {
-        "path": {
-          "description": "Path to the new working directory.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "path"
-      ]
-    },
-    "WorkingDirectoryImportArgs": {
-      "description": "Arguments for working directory change during import phase.",
-      "type": "object",
-      "properties": {
-        "path": {
-          "description": "Path to the new working directory.",
+          "description": "The new working directory",
           "type": "string"
         }
       },

@@ -16,6 +16,20 @@ _Example:_
 true
 ```
 
+## sops\.enable
+
+Whether to generate an age key and a SOPS file of the secrets, and export them\.
+Without it, a home configuration never shares the SOPS file of its nixos
+configuration\.
+
+_Type:_ boolean
+
+_Default:_
+
+```nix
+true
+```
+
 ## sops\.age\.export
 
 Whether to export the private SOPS age file
@@ -54,6 +68,24 @@ _Default:_
 
 ```nix
 "age-public"
+```
+
+## sops\.factory
+
+Makes the steps of the specification from `steps`, the steps of this
+configuration, and `sops`, the steps that generate the age key and the SOPS file
+and export them\. `sops` is empty when SOPS is off\. The default runs the SOPS
+steps last\.
+
+A home configuration that shares the SOPS file of its nixos configuration runs
+inside the factory of the nixos configuration and not its own\.
+
+_Type:_ function that evaluates to a(n) list of raw value
+
+_Default:_
+
+```nix
+{ steps, sops }: steps ++ sops
 ```
 
 ## sops\.path
@@ -150,45 +182,11 @@ _Default:_
 { }
 ```
 
-## specification
+## steps
 
-Cryl specification for this nixos configuration or home configuration\.
-
-_Type:_ submodule
-
-_Default:_
-
-```nix
-{ }
-```
-
-## specification\.exports
-
-Cryl exports specification value\.
-
-_Type:_ list of raw value
-
-_Default:_
-
-```nix
-[ ]
-```
-
-## specification\.generations
-
-Cryl generations specification value\.
-
-_Type:_ list of raw value
-
-_Default:_
-
-```nix
-[ ]
-```
-
-## specification\.imports
-
-Cryl imports specification value\.
+Cryl steps for this nixos configuration or home configuration, run in order\.
+Each step is an attrset with the name of the step in `step` and its arguments
+next to it\.
 
 _Type:_ list of raw value
 

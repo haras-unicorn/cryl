@@ -61,6 +61,7 @@
             "acreateserial"
             "attrset"
             "authtool"
+            "bao"
             "bubblewrap"
             "bwrap"
             "cachix"
@@ -97,16 +98,21 @@
             "nixfmt"
             "nixos"
             "nixpkgs"
+            "noout"
             "nosandbox"
             "nushell"
+            "openbao"
             "paramgen"
             "pathlen"
+            "pkey"
             "pkeyopt"
             "pkgs"
             "plz"
             "pname"
             "println"
+            "pubout"
             "reqwest"
+            "rsplit"
             "rustc"
             "sandboxed"
             "sandboxing"
@@ -217,6 +223,25 @@
           package = pkgs.taplo;
         };
 
+        rustfmtConfig = toml.generate "rustfmt.toml" {
+          max_width = 80;
+          tab_spaces = 2;
+        };
+
+        # NOTE: `cargo fmt` and rust-analyzer both run the `rustfmt` they find
+        # on the path, so wrapping it gives them the settings at the root
+        # without a file in the repository
+        rustfmtWrapped = pkgs.harasPackages.makeBubblewrapWrapper {
+          name = "rustfmt";
+          package = rust.overrideAttrs ({ meta.mainProgram = "rustfmt"; });
+          files = {
+            "rustfmt.toml" = {
+              mode = "ro";
+              source = rustfmtConfig;
+            };
+          };
+        };
+
         cspellWrapped = pkgs.harasPackages.makeBubblewrapWrapper {
           name = "cspell";
           package = pkgs.cspell;
@@ -256,6 +281,7 @@
         name = "cryl-dev-shell";
 
         packages = [
+          rustfmtWrapped
           rust
           tools
           nixfmtWrapped
@@ -603,7 +629,7 @@
           test = {
             podman = {
               enable = true;
-              images = [ self.packages.${system}.cryl-image-vault ];
+              images = [ pkgs.harasPackages.image-openbao-2 ];
             };
             packages = [
               rust
@@ -687,7 +713,7 @@
           };
 
           rustfmt = {
-            packages = [ rust ];
+            packages = [ rustfmtWrapped ];
             command = "rustfmt";
             options = [
               "--edition"

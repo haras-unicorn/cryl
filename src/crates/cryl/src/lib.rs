@@ -1,7 +1,10 @@
 //! cryl - Secret generation tool
 //!
-//! A high-performance, sandboxed CLI tool for generating, encrypting, and
-//! managing infrastructure secrets.
+//! Runs the steps of a specification that import, generate and export
+//! secrets. A [`Specification`](schema::Specification) lists
+//! [`Specified`](steps::Specified) steps, and each runs in a
+//! [`Context`](context::Context), which [`DiskContext`](context::DiskContext)
+//! implements on disk. `use cryl::prelude::*` brings in what that takes.
 
 #![deny(unsafe_code)]
 #![deny(
@@ -13,17 +16,27 @@
 #![deny(clippy::arithmetic_side_effects)]
 #![deny(clippy::todo)]
 #![deny(clippy::allow_attributes_without_reason)]
-#![allow(
-  clippy::too_many_arguments,
-  reason = "Leaving for a future refactor with importer/exporter/generator traits"
-)]
 
 mod common;
-mod exporters;
-mod generators;
-mod importers;
+pub mod context;
+pub mod schema;
+pub mod steps;
+pub mod tools;
 
-pub use common::*;
-pub use exporters::*;
-pub use generators::*;
-pub use importers::*;
+pub use common::{
+  Access, CrylError, CrylResult, Direction, DirectoryListing, Format,
+  MultiCrylError, TlsAlgorithm, deserialize, serialize,
+};
+
+/// What running steps takes, for `use cryl::prelude::*`
+pub mod prelude {
+  pub use crate::common::{
+    Access, CrylError, CrylResult, Direction, DirectoryListing, Format,
+    deserialize,
+  };
+  pub use crate::context::{
+    Context, DiskContext, Invocation, SpecificationSource,
+  };
+  pub use crate::schema::Specification;
+  pub use crate::steps::{Commanded, Specified, Step};
+}
