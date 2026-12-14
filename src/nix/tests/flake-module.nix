@@ -157,11 +157,14 @@ let
   };
 
   homeCrylConfig =
-    machine: downstream.nixosConfigurations.${machine}.config.home-manager.users.alice.cryl;
+    machine:
+    downstream.nixosConfigurations.${machine}.config.home-manager.users.alice.cryl;
 
   stepNames =
     specification:
-    builtins.map (step: step.step) downstream.cryl.specifications.${specification}.steps;
+    builtins.map (
+      step: step.step
+    ) downstream.cryl.specifications.${specification}.steps;
 in
 {
   self.unitTests.flake-module = {
@@ -281,7 +284,9 @@ in
 
         test-package-per-specification = {
           expr = builtins.attrNames (
-            lib.filterAttrs (name: _: lib.hasPrefix "cryl-" name) downstream.packages.${system}
+            lib.filterAttrs (
+              name: _: lib.hasPrefix "cryl-" name
+            ) downstream.packages.${system}
           );
           expected = [
             "cryl-default"

@@ -204,14 +204,17 @@
         ];
 
       eachInWorkingDirectory =
-        stepsByName: builtins.concatLists (lib.mapAttrsToList inWorkingDirectory stepsByName);
+        stepsByName:
+        builtins.concatLists (lib.mapAttrsToList inWorkingDirectory stepsByName);
 
       sopsListing =
         secrets:
         let
           type = builtins.head (builtins.attrNames secrets);
         in
-        { inherit type; }
+        {
+          inherit type;
+        }
         // lib.optionalAttrs (type == "map" || type == "list") {
           value = secrets.${type};
         };
@@ -262,19 +265,24 @@
         && userCrylConfig.sops.path == machineCrylConfig.sops.path;
 
       machineCrylConfigs = builtins.mapAttrs (_: machine: machine.cryl) (
-        lib.filterAttrs (_: machine: machine ? cryl && machine.cryl.enable) config.nixosConfigurations
+        lib.filterAttrs (
+          _: machine: machine ? cryl && machine.cryl.enable
+        ) config.nixosConfigurations
       );
 
       userCrylConfigsPerMachine = builtins.mapAttrs (
         _: machine:
         builtins.mapAttrs (_: user: user.cryl) (
-          lib.filterAttrs (_: user: user ? cryl && user.cryl.enable) (machine.home-manager.users or { })
+          lib.filterAttrs (_: user: user ? cryl && user.cryl.enable) (
+            machine.home-manager.users or { }
+          )
         )
       ) config.nixosConfigurations;
 
       sharesWithItsMachine =
         machineName: userCrylConfig:
-        machineCrylConfigs ? ${machineName} && shares machineCrylConfigs.${machineName} userCrylConfig;
+        machineCrylConfigs ? ${machineName}
+        && shares machineCrylConfigs.${machineName} userCrylConfig;
 
       # NOTE: the users that share the SOPS file of their machine run in a
       # working directory named after them, so their secrets are prefixed
@@ -294,12 +302,18 @@
 
       userSpecifications = lib.concatMapAttrs (
         machineName: userCrylConfigs:
-        lib.mapAttrs' (
-          userName: userCrylConfig:
-          lib.nameValuePair "${machineName}-${userName}" (
-            specificationOf userCrylConfig userCrylConfig.steps
+        lib.mapAttrs'
+          (
+            userName: userCrylConfig:
+            lib.nameValuePair "${machineName}-${userName}" (
+              specificationOf userCrylConfig userCrylConfig.steps
+            )
           )
-        ) (lib.filterAttrs (_: user: !(sharesWithItsMachine machineName user)) userCrylConfigs)
+          (
+            lib.filterAttrs (
+              _: user: !(sharesWithItsMachine machineName user)
+            ) userCrylConfigs
+          )
       ) userCrylConfigsPerMachine;
 
       crylSpecifications = machineSpecifications // userSpecifications;
@@ -309,7 +323,9 @@
         enable = lib.mkEnableOption "cryl";
 
         specifications = lib.mkOption {
-          type = lib.types.attrsOf (lib.types.submodule selfLib.cryl.submodules.specification);
+          type = lib.types.attrsOf (
+            lib.types.submodule selfLib.cryl.submodules.specification
+          );
           default = { };
           description = "Cryl specification attrset";
         };
@@ -347,7 +363,8 @@
         shellInvocationForPath = lib.mkIf config.enable (
           let
             extraArgs = lib.escapeShellArgs config.extraArgs;
-            sandboxArgs = if config.sandboxed then "--binds $out --env out" else "--nosandbox";
+            sandboxArgs =
+              if config.sandboxed then "--binds $out --env out" else "--nosandbox";
           in
           "cryl path --envsubst ${sandboxArgs} ${extraArgs}"
         );
