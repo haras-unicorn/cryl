@@ -120,10 +120,6 @@ mod test {
     }
   }
 
-  pub fn is_ci() -> bool {
-    std::env::var("CI").is_ok()
-  }
-
   pub fn mock_tls_ca(
     temp: &TempDir,
   ) -> anyhow::Result<(std::path::PathBuf, std::path::PathBuf)> {
