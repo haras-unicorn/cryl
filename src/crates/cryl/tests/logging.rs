@@ -160,3 +160,87 @@ fn test_invalid_log_filter_is_refused() -> anyhow::Result<()> {
   assert!(!workspace.work("a.txt").exists());
   Ok(())
 }
+
+fn is_unapproved_warning(event: &Value, step: &str, algorithm: &str) -> bool {
+  event["level"] == "WARN"
+    && event["step"] == step
+    && event["algorithm"] == algorithm
+}
+
+/// An algorithm the NSA does not approve still works, and warns at the
+/// default log level. The default algorithm does not warn.
+#[test]
+fn test_unapproved_algorithms_warn() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let root = |algorithm: Option<&str>| {
+    let mut step = json!({
+      "step": "tls-root",
+      "common_name": "Root",
+      "organization": "Org",
+      "config": "ca.conf",
+      "private": "ca.key",
+      "public": "ca.crt"
+    });
+    if let Some(algorithm) = algorithm {
+      step["algorithm"] = json!(algorithm);
+    }
+    json!([step])
+  };
+
+  let spec = workspace.spec(root(Some("ec")))?;
+  let output = workspace.run(&spec).output()?;
+  assert!(output.status.success());
+  assert!(
+    events(&output.stderr)
+      .iter()
+      .any(|event| is_unapproved_warning(event, "tls-root", "ec"))
+  );
+
+  for approved in [None, Some("ml-dsa-87"), Some("ec-p384"), Some("rsa")] {
+    let workspace = Workspace::new()?;
+    let spec = workspace.spec(root(approved))?;
+    let output = workspace.run(&spec).output()?;
+    assert!(output.status.success());
+    assert!(events(&output.stderr).is_empty());
+  }
+  Ok(())
+}
+
+/// WireGuard has no approved algorithm, so its step warns on every run, and
+/// an SSH key warns only when it asks for ed25519
+#[test]
+fn test_wireguard_and_ed25519_warn() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let spec = workspace.spec(json!([
+    { "step": "wireguard-key", "public": "wg.pub", "private": "wg.key" },
+    { "step": "wireguard-key", "public": "wg.pub", "private": "wg.key" },
+    {
+      "step": "ssh-key",
+      "comment": "old",
+      "public": "old.pub",
+      "private": "old",
+      "algorithm": "ed25519"
+    },
+    {
+      "step": "ssh-key",
+      "comment": "new",
+      "public": "new.pub",
+      "private": "new"
+    }
+  ]))?;
+
+  let output = workspace.run(&spec).output()?;
+
+  assert!(output.status.success());
+  let events = events(&output.stderr);
+  let count = |step: &str, algorithm: &str| {
+    events
+      .iter()
+      .filter(|event| is_unapproved_warning(event, step, algorithm))
+      .count()
+  };
+  assert_eq!(count("wireguard-key", "curve25519"), 2);
+  assert_eq!(count("ssh-key", "ed25519"), 1);
+  assert_eq!(events.len(), 3);
+  Ok(())
+}

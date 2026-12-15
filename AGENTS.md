@@ -73,6 +73,10 @@ are found on `PATH`. The Nix package wraps the binary so they are there.
 - Steps go through their `Context` for files and tools, not through `std::fs` or
   `std::process` directly. Tools are called with an argument list, never a shell
   string.
+- Algorithms follow the NSA's CNSA 2.0 and CNSA 1.0, see the Algorithms section
+  of `docs/steps.md`. A step never drops an algorithm. The default is the best
+  the bundled tools make, and one that neither suite approves calls
+  `warn_unapproved` (`src/common/approval.rs`) in the `new` of its step.
 - Public items have `///` docs. Explain with names and doc comments rather than
   inline comments.
 - A new step needs its file in `src/steps/`, a line in the `steps!` list, and

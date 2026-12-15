@@ -111,15 +111,15 @@ helps to audit and detect tampering:
 
 - `cryl_version`: The version of `cryl`.
 - `timestamp`: When the step ran (RFC 3339).
-- `cli_hash`: SHA256 hash of the command line `cryl` was started with, before
+- `cli_hash`: SHA512 hash of the command line `cryl` was started with, before
   the sandbox.
-- `working_directory_hash`: SHA256 hash of the canonical working directory
+- `working_directory_hash`: SHA512 hash of the canonical working directory
   `cryl` was started in, before the sandbox.
-- `spec_hash` and `spec_format`: SHA256 hash and format of the specification.
+- `spec_hash` and `spec_format`: SHA512 hash and format of the specification.
 - `tools`: The version and the path of every tool `cryl` can run.
-- `environment_hashes`: SHA256 hashes of the environment variables `cryl` was
+- `environment_hashes`: SHA512 hashes of the environment variables `cryl` was
   started with, by name, before the sandbox.
-- `output_hashes`: SHA256 hashes of all the files in the working directory,
+- `output_hashes`: SHA512 hashes of all the files in the working directory,
   except the manifest itself.
 
 Arguments:
@@ -228,6 +228,31 @@ it.
 - `length` (`int`, `= 16`): The number of characters in the password.
 - `renew`
 
+## Algorithms
+
+The steps that make keys follow the NSA's guidance for national security
+systems: CNSA 2.0, the post-quantum suite, and CNSA 1.0, the classical suite it
+still accepts while systems move. The default of a step is the best algorithm
+that the bundled tools can make. Hashes are SHA-512.
+
+No algorithm is ever removed, because servers take years to move. One that
+neither suite approves still works, and the step logs a warning with
+`tracing`, which shows at the default log level. The warning comes from the
+step every time it runs, also when it keeps an existing key. Pick the older
+algorithm only for what can not use the default.
+
+| Step            | Default       | Others                    | Warns                |
+| --------------- | ------------- | ------------------------- | -------------------- |
+| `tls-*`         | `ml-dsa-87`   | `ec-p384`, `rsa` (4096)   | `ec` (P-256)         |
+| `ssh-key`       | `ecdsa-p384`  |                           | `ed25519`            |
+| `wireguard-key` | Curve25519    |                           | always, no other     |
+| `age-key`       | ML-KEM-768 hybrid |                       |                      |
+
+OpenSSH has no key type from the post-quantum suite of the NSA yet, so `ssh-key`
+defaults to the classical one that CNSA 1.0 approves. WireGuard only has
+Curve25519 keys. Its author has said that a post-quantum version is being
+planned. Until it exists, give every peer a preshared key.
+
 ## Key pairs
 
 Each of these writes the private key to `private` and the public key to
@@ -242,9 +267,11 @@ that the `sops` step encrypts for, and the private key decrypts.
 
 ### ssh-key
 
-Generates an ed25519 SSH key pair with `ssh-keygen`.
+Generates an SSH key pair with `ssh-keygen`.
 
 - `private` (`path`), `public` (`path`), `renew`
+- `algorithm` (`"ecdsa-p384"` or `"ed25519"`, `= "ecdsa-p384"`): The key
+  algorithm. `ed25519` is not approved by the NSA and warns.
 - `comment` (`string`): The comment of the key, for example an email or a host
   name.
 - `password` (`path`, optional): A file whose content is the passphrase that
@@ -252,7 +279,8 @@ Generates an ed25519 SSH key pair with `ssh-keygen`.
 
 ### wireguard-key
 
-Generates a [WireGuard] key pair.
+Generates a [WireGuard] key pair. It warns every time, because WireGuard keys
+are not post-quantum.
 
 - `private` (`path`), `public` (`path`), `renew`
 
@@ -322,8 +350,11 @@ Arguments that all of them have:
 - `organization` (`string`): The organization.
 - `config` (`path`): The OpenSSL configuration of the certificate.
 - `private` (`path`), `public` (`path`), `renew`
-- `algorithm` (`"ec"` or `"rsa"`, `= "ec"`): The key algorithm. `ec` is the
-  prime256v1 curve and `rsa` is 4096 bits.
+- `algorithm` (`"ml-dsa-87"`, `"ec-p384"`, `"ec"` or `"rsa"`,
+  `= "ml-dsa-87"`): The key algorithm. `ml-dsa-87` is post-quantum, but many TLS
+  clients and servers do not know it yet. `ec-p384` is the P-384 curve, `rsa` is
+  4096 bits, and `ec` is the prime256v1 curve, which the NSA does not approve
+  and warns. Certificates are signed with SHA-512.
 - `days` (`int`, `= 3650`): The days the certificate is valid.
 
 ### tls-root

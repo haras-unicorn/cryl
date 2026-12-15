@@ -2,13 +2,17 @@
 
 use std::path::PathBuf;
 
-use crate::common::CrylResult;
+use crate::common::{CrylResult, warn_unapproved};
 use crate::context::Context;
 use crate::steps::Step;
 use crate::tools;
 
 /// Generate a WireGuard key pair. Without `renew`, an existing private key is
 /// kept and a missing public key is derived from it, so the two always match.
+///
+/// WireGuard only has Curve25519 keys, which the NSA does not approve and a
+/// quantum computer breaks, so this step warns on every run. A preshared key
+/// on every peer is what protects a tunnel against that for now.
 #[derive(
   Debug,
   Clone,
@@ -41,6 +45,12 @@ impl Step for WireguardKey {
   type Arguments = Arguments;
 
   fn new(arguments: Arguments) -> Self {
+    warn_unapproved(
+      "wireguard-key",
+      "curve25519",
+      "WireGuard has no other key type yet. Add a preshared key to every \
+       peer, and move to the post-quantum WireGuard when it is released.",
+    );
     Self { arguments }
   }
 

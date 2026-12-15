@@ -61,6 +61,7 @@ impl Step for TlsRoot {
   type Arguments = Arguments;
 
   fn new(arguments: Arguments) -> Self {
+    arguments.algorithm.warn_if_unapproved("tls-root");
     Self { arguments }
   }
 
@@ -112,6 +113,7 @@ mod tests {
   use super::*;
   use crate::context::DiskContext;
   use crate::steps::tls::testing::{certificate_text, matches};
+  use clap::ValueEnum;
   use std::os::unix::fs::PermissionsExt;
   use std::path::Path;
   use tempfile::TempDir;
@@ -142,7 +144,7 @@ mod tests {
 
   #[test]
   fn test_tls_root() -> anyhow::Result<()> {
-    for algorithm in [TlsAlgorithm::Ec, TlsAlgorithm::Rsa] {
+    for algorithm in TlsAlgorithm::value_variants().iter().copied() {
       let temp = TempDir::new()?;
       tls_root(&temp, algorithm, 1, false)?;
 
@@ -154,8 +156,19 @@ mod tests {
       );
       assert!(text.contains("CA:TRUE, pathlen:1"));
       match algorithm {
-        TlsAlgorithm::Ec => assert!(text.contains("prime256v1")),
-        TlsAlgorithm::Rsa => assert!(text.contains("4096 bit")),
+        TlsAlgorithm::MlDsa87 => assert!(text.contains("ML-DSA-87")),
+        TlsAlgorithm::EcP384 => {
+          assert!(text.contains("secp384r1"));
+          assert!(text.contains("ecdsa-with-SHA512"));
+        }
+        TlsAlgorithm::Ec => {
+          assert!(text.contains("prime256v1"));
+          assert!(text.contains("ecdsa-with-SHA512"));
+        }
+        TlsAlgorithm::Rsa => {
+          assert!(text.contains("4096 bit"));
+          assert!(text.contains("sha512WithRSAEncryption"));
+        }
       }
       assert!(matches(&certificate, &key)?);
       assert_eq!(mode(&key)?, 0o600);

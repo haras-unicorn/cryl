@@ -1,16 +1,53 @@
-//! The `ssh-key` step: generate an ed25519 SSH key pair with `ssh-keygen`
+//! The `ssh-key` step: generate an SSH key pair with `ssh-keygen`
 
 use std::path::PathBuf;
 
 use crate::common::Access;
 use crate::common::CrylResult;
+use crate::common::warn_unapproved;
 use crate::context::Context;
 use crate::steps::Step;
 use crate::tools;
 
-/// Generate an ed25519 SSH key pair. Without `renew`, an existing private key
-/// is kept and a missing public key is derived from it, so the two always
-/// match.
+/// Key algorithm of an SSH key. OpenSSH has no key type of the post-quantum
+/// suite of the NSA yet, so the default is the classical one it approves.
+#[derive(
+  Debug,
+  Clone,
+  Copy,
+  Default,
+  PartialEq,
+  Eq,
+  serde::Serialize,
+  serde::Deserialize,
+  schemars::JsonSchema,
+  clap::ValueEnum,
+)]
+pub enum SshAlgorithm {
+  /// ECDSA with the P-384 curve, which CNSA 1.0 approves and most servers
+  /// know
+  #[default]
+  #[serde(rename = "ecdsa-p384")]
+  #[value(name = "ecdsa-p384")]
+  EcdsaP384,
+  /// Ed25519, which the NSA does not approve, but every server knows
+  #[serde(rename = "ed25519")]
+  #[value(name = "ed25519")]
+  Ed25519,
+}
+
+impl SshAlgorithm {
+  /// The `ssh-keygen` arguments that choose the algorithm
+  fn keygen_arguments(&self) -> &'static [&'static str] {
+    match self {
+      SshAlgorithm::EcdsaP384 => &["-t", "ecdsa", "-b", "384"],
+      SshAlgorithm::Ed25519 => &["-t", "ed25519"],
+    }
+  }
+}
+
+/// Generate an SSH key pair. Without `renew`, an existing private key is kept
+/// and a missing public key is derived from it, so the two always match.
 #[derive(
   Debug,
   Clone,
@@ -32,6 +69,10 @@ pub struct Arguments {
   #[serde(default)]
   #[arg(long)]
   pub password: Option<PathBuf>,
+  /// Key algorithm
+  #[serde(default)]
+  #[arg(long, value_enum, default_value_t)]
+  pub algorithm: SshAlgorithm,
   /// Overwrite both keys if they exist
   #[serde(default)]
   #[arg(long)]
@@ -50,6 +91,13 @@ impl Step for SshKey {
   type Arguments = Arguments;
 
   fn new(arguments: Arguments) -> Self {
+    if arguments.algorithm == SshAlgorithm::Ed25519 {
+      warn_unapproved(
+        "ssh-key",
+        "ed25519",
+        "Use ecdsa-p384, and ed25519 only for servers that need it",
+      );
+    }
     Self { arguments }
   }
 
@@ -59,6 +107,7 @@ impl Step for SshKey {
       public,
       private,
       password,
+      algorithm,
       renew,
     } = &self.arguments;
 
@@ -70,13 +119,15 @@ impl Step for SshKey {
     let generate = || -> CrylResult<(Vec<u8>, Vec<u8>)> {
       let scratch = context.scratch()?;
       let key = scratch.path().join("key");
-      context
+      let mut tool = context
         .tool(tools::SSH_KEYGEN)
         .arg("-q")
         .arg("-a")
-        .arg("100")
-        .arg("-t")
-        .arg("ed25519")
+        .arg("100");
+      for argument in algorithm.keygen_arguments() {
+        tool = tool.arg(argument);
+      }
+      tool
         .arg("-C")
         .arg(comment)
         .arg("-N")
@@ -124,11 +175,22 @@ mod tests {
     password: Option<&Path>,
     renew: bool,
   ) -> CrylResult<()> {
+    ssh_key_with(public, private, password, SshAlgorithm::default(), renew)
+  }
+
+  fn ssh_key_with(
+    public: &Path,
+    private: &Path,
+    password: Option<&Path>,
+    algorithm: SshAlgorithm,
+    renew: bool,
+  ) -> CrylResult<()> {
     SshKey::new(Arguments {
       comment: "test@example.com".to_string(),
       public: public.to_path_buf(),
       private: private.to_path_buf(),
       password: password.map(Path::to_path_buf),
+      algorithm,
       renew,
     })
     .run(&DiskContext::default())
@@ -154,12 +216,24 @@ mod tests {
     assert!(private_content.contains("OPENSSH PRIVATE KEY"));
     assert!(private_content.ends_with('\n'));
     let public_content = std::fs::read_to_string(&public)?;
-    assert!(public_content.starts_with("ssh-ed25519 "));
+    assert!(public_content.starts_with("ecdsa-sha2-nistp384 "));
     assert!(public_content.contains("test@example.com"));
     assert!(public_content.ends_with('\n'));
     assert_eq!(mode(&private)?, 0o600);
     assert_eq!(mode(&public)?, 0o644);
     assert_eq!(std::fs::read_dir(temp.path())?.count(), 2);
+    Ok(())
+  }
+
+  #[test]
+  fn test_ssh_key_ed25519() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
+    let public = temp.path().join("ssh_key.pub");
+    let private = temp.path().join("ssh_key");
+
+    ssh_key_with(&public, &private, None, SshAlgorithm::Ed25519, false)?;
+
+    assert!(std::fs::read_to_string(&public)?.starts_with("ssh-ed25519 "));
     Ok(())
   }
 
@@ -252,7 +326,9 @@ mod tests {
 
     let private_content = std::fs::read_to_string(&private)?;
     assert!(private_content.contains("OPENSSH PRIVATE KEY"));
-    assert!(std::fs::read_to_string(&public)?.starts_with("ssh-ed25519 "));
+    assert!(
+      std::fs::read_to_string(&public)?.starts_with("ecdsa-sha2-nistp384 ")
+    );
     Ok(())
   }
 }

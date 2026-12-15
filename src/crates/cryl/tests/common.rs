@@ -103,8 +103,8 @@ pub fn write(path: &Path, content: &str) -> anyhow::Result<()> {
   Ok(())
 }
 
-/// SHA256 of `content` in hex, as the manifest has it
-pub fn sha256(content: &[u8]) -> String {
-  use sha2::{Digest, Sha256};
-  hex::encode(Sha256::digest(content))
+/// SHA512 of `content` in hex, as the manifest has it
+pub fn sha512(content: &[u8]) -> String {
+  use sha2::{Digest, Sha512};
+  hex::encode(Sha512::digest(content))
 }

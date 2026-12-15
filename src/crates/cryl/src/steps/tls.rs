@@ -13,15 +13,15 @@ pub fn private_key<C: Context>(
   context: &C,
   algorithm: TlsAlgorithm,
 ) -> CrylResult<Vec<u8>> {
-  context
+  let mut tool = context
     .tool(tools::OPENSSL)
     .arg("genpkey")
     .arg("-algorithm")
-    .arg(algorithm.name())
-    .arg("-pkeyopt")
-    .arg(algorithm.pkeyopt())
-    .arg("-quiet")
-    .run()
+    .arg(algorithm.name());
+  for option in algorithm.pkeyopts() {
+    tool = tool.arg("-pkeyopt").arg(option);
+  }
+  tool.arg("-quiet").run()
 }
 
 /// A certificate for `key`, signed by itself
@@ -123,7 +123,8 @@ pub fn sign<C: Context>(
     .arg("-extensions")
     .arg("ext")
     .arg("-days")
-    .arg(days.to_string());
+    .arg(days.to_string())
+    .arg("-sha512");
   match context.existing(authority.serial, false)? {
     Some(next) => context.write(&serial, &next, Access::Private, true)?,
     None => tool = tool.arg("-CAcreateserial"),

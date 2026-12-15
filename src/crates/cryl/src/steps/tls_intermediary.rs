@@ -72,6 +72,7 @@ impl Step for TlsIntermediary {
   type Arguments = Arguments;
 
   fn new(arguments: Arguments) -> Self {
+    arguments.algorithm.warn_if_unapproved("tls-intermediary");
     Self { arguments }
   }
 
@@ -143,6 +144,7 @@ mod tests {
   use crate::context::DiskContext;
   use crate::steps::tls::testing::{certificate_text, matches, verifies};
   use crate::steps::tls_root::{self, TlsRoot};
+  use clap::ValueEnum;
   use std::path::Path;
   use tempfile::TempDir;
 
@@ -157,7 +159,7 @@ mod tests {
       config: path(temp, "ca.conf"),
       private: path(temp, "ca.key"),
       public: path(temp, "ca.crt"),
-      algorithm: TlsAlgorithm::Ec,
+      algorithm: TlsAlgorithm::default(),
       pathlen: -1,
       days: 30,
       renew: false,
@@ -199,7 +201,7 @@ mod tests {
 
   #[test]
   fn test_tls_intermediary() -> anyhow::Result<()> {
-    for algorithm in [TlsAlgorithm::Ec, TlsAlgorithm::Rsa] {
+    for algorithm in TlsAlgorithm::value_variants().iter().copied() {
       let temp = TempDir::new()?;
       tls_root(&temp)?;
       tls_intermediary(&temp, algorithm, false)?;

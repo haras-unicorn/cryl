@@ -947,10 +947,30 @@
         }
       ]
     },
+    "SshAlgorithm": {
+      "description": "Key algorithm of an SSH key. OpenSSH has no key type of the post-quantum\nsuite of the NSA yet, so the default is the classical one it approves.",
+      "oneOf": [
+        {
+          "description": "ECDSA with the P-384 curve, which CNSA 1.0 approves and most servers\nknow",
+          "type": "string",
+          "const": "ecdsa-p384"
+        },
+        {
+          "description": "Ed25519, which the NSA does not approve, but every server knows",
+          "type": "string",
+          "const": "ed25519"
+        }
+      ]
+    },
     "SshKeyArguments": {
-      "description": "Generate an ed25519 SSH key pair. Without `renew`, an existing private key\nis kept and a missing public key is derived from it, so the two always\nmatch.",
+      "description": "Generate an SSH key pair. Without `renew`, an existing private key is kept\nand a missing public key is derived from it, so the two always match.",
       "type": "object",
       "properties": {
+        "algorithm": {
+          "description": "Key algorithm",
+          "$ref": "#/$defs/SshAlgorithm",
+          "default": "ecdsa-p384"
+        },
         "comment": {
           "description": "Comment of the key, for example an email or a host name",
           "type": "string"
@@ -1007,15 +1027,25 @@
       ]
     },
     "TlsAlgorithm": {
-      "description": "Key algorithm of a TLS key",
+      "description": "Key algorithm of a TLS key. The default is the one the NSA approves for\nthe post-quantum era. The others stay for servers that can not use it, and\nthe ones that the NSA does not approve warn.",
       "oneOf": [
         {
-          "description": "Elliptic curve with the prime256v1 curve",
+          "description": "ML-DSA-87, the post-quantum signature algorithm of CNSA 2.0. Many TLS\nclients and servers do not know it yet.",
+          "type": "string",
+          "const": "ml-dsa-87"
+        },
+        {
+          "description": "Elliptic curve with the P-384 curve, which CNSA 1.0 approves",
+          "type": "string",
+          "const": "ec-p384"
+        },
+        {
+          "description": "Elliptic curve with the P-256 curve (prime256v1), which the NSA does not\napprove",
           "type": "string",
           "const": "ec"
         },
         {
-          "description": "RSA with 4096 bits",
+          "description": "RSA with 4096 bits, which CNSA 1.0 approves from 3072 bits",
           "type": "string",
           "const": "rsa"
         }
@@ -1028,7 +1058,7 @@
         "algorithm": {
           "description": "Key algorithm",
           "$ref": "#/$defs/TlsAlgorithm",
-          "default": "ec"
+          "default": "ml-dsa-87"
         },
         "ca_private": {
           "description": "Path of the private key of the CA that signs this one",
@@ -1109,7 +1139,7 @@
         "algorithm": {
           "description": "Key algorithm",
           "$ref": "#/$defs/TlsAlgorithm",
-          "default": "ec"
+          "default": "ml-dsa-87"
         },
         "ca_private": {
           "description": "Path of the private key of the CA that signs this one",
@@ -1192,7 +1222,7 @@
         "algorithm": {
           "description": "Key algorithm",
           "$ref": "#/$defs/TlsAlgorithm",
-          "default": "ec"
+          "default": "ml-dsa-87"
         },
         "common_name": {
           "description": "Common name, for example `Example Root CA`",
@@ -1242,7 +1272,7 @@
       ]
     },
     "WireguardKeyArguments": {
-      "description": "Generate a WireGuard key pair. Without `renew`, an existing private key is\nkept and a missing public key is derived from it, so the two always match.",
+      "description": "Generate a WireGuard key pair. Without `renew`, an existing private key is\nkept and a missing public key is derived from it, so the two always match.\n\nWireGuard only has Curve25519 keys, which the NSA does not approve and a\nquantum computer breaks, so this step warns on every run. A preshared key\non every peer is what protects a tunnel against that for now.",
       "type": "object",
       "properties": {
         "private": {

@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{Workspace, sha256};
+use common::{Workspace, sha512};
 use serde_json::{Value, json};
 
 fn manifest(path: &str) -> Value {
@@ -52,27 +52,27 @@ fn test_manifest_hashes() -> anyhow::Result<()> {
   assert_eq!(
     written["output_hashes"],
     json!({
-      "file.txt": sha256(b"content"),
-      "sub/nested.txt": sha256(b"nested")
+      "file.txt": sha512(b"content"),
+      "sub/nested.txt": sha512(b"nested")
     })
   );
   let spec_content = std::fs::read(&spec)?;
-  assert_eq!(written["spec_hash"], sha256(&spec_content));
+  assert_eq!(written["spec_hash"], sha512(&spec_content));
   assert_eq!(written["spec_format"], "json");
   let command_line = format!(
     "{} path {} --nosandbox",
     common::cryl_path().display(),
     spec.display()
   );
-  assert_eq!(written["cli_hash"], sha256(command_line.as_bytes()));
+  assert_eq!(written["cli_hash"], sha512(command_line.as_bytes()));
   let working_directory = workspace.work(".").canonicalize()?;
   assert_eq!(
     written["working_directory_hash"],
-    sha256(working_directory.to_string_lossy().as_bytes())
+    sha512(working_directory.to_string_lossy().as_bytes())
   );
   assert_eq!(
     written["environment_hashes"]["CRYL_TEST_VARIABLE"],
-    sha256(b"value")
+    sha512(b"value")
   );
   assert_eq!(written["cryl_version"], env!("CARGO_PKG_VERSION"));
   let timestamp = written["timestamp"].as_str().unwrap_or_default();
@@ -100,7 +100,7 @@ fn test_manifest_composes_for_subdirectories() -> anyhow::Result<()> {
   let below = read_manifest(&workspace, "sub/manifest.json")?;
   assert_eq!(
     below["output_hashes"],
-    json!({ "nested.txt": sha256(b"nested") })
+    json!({ "nested.txt": sha512(b"nested") })
   );
   let above = read_manifest(&workspace, "manifest.json")?;
   let hashes = above["output_hashes"]
@@ -167,7 +167,7 @@ fn test_manifest_step_command() -> anyhow::Result<()> {
   assert_eq!(written["spec_hash"], Value::Null);
   assert_eq!(
     written["output_hashes"],
-    json!({ "file.txt": sha256(b"content") })
+    json!({ "file.txt": sha512(b"content") })
   );
   Ok(())
 }

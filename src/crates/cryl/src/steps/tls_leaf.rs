@@ -73,6 +73,7 @@ impl Step for TlsLeaf {
   type Arguments = Arguments;
 
   fn new(arguments: Arguments) -> Self {
+    arguments.algorithm.warn_if_unapproved("tls-leaf");
     Self { arguments }
   }
 
@@ -145,6 +146,7 @@ mod tests {
   };
   use crate::steps::tls_intermediary::{self, TlsIntermediary};
   use crate::steps::tls_root::{self, TlsRoot};
+  use clap::ValueEnum;
   use tempfile::TempDir;
 
   fn path(temp: &TempDir, name: &str) -> PathBuf {
@@ -215,7 +217,7 @@ mod tests {
 
   #[test]
   fn test_tls_leaf_chain() -> anyhow::Result<()> {
-    for algorithm in [TlsAlgorithm::Ec, TlsAlgorithm::Rsa] {
+    for algorithm in TlsAlgorithm::value_variants().iter().copied() {
       let temp = TempDir::new()?;
       chain(&temp, algorithm)?;
       tls_leaf(&temp, "leaf", algorithm, false)?;

@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::{Workspace, sha256};
+use common::{Workspace, sha512};
 use predicates::str::contains;
 use serde_json::{Value, json};
 
@@ -198,11 +198,11 @@ fn test_sandbox_manifest() -> anyhow::Result<()> {
   let working_directory = workspace.work(".").canonicalize()?;
   assert_eq!(
     written["working_directory_hash"],
-    sha256(working_directory.to_string_lossy().as_bytes())
+    sha512(working_directory.to_string_lossy().as_bytes())
   );
   assert_eq!(
     written["environment_hashes"]["CRYL_TEST_VARIABLE"],
-    sha256(b"value")
+    sha512(b"value")
   );
   Ok(())
 }
