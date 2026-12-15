@@ -155,6 +155,11 @@
             "mountinfo"
             "ramfs"
             "noswap"
+            "btrfs"
+            "relatime"
+            "subvol"
+            "nosuid"
+            "nodev"
           ];
         };
 
