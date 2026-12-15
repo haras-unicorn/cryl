@@ -71,11 +71,20 @@ impl Workspace {
     command
   }
 
-  /// The cryl binary, started in the working directory
+  /// The cryl binary, started in the working directory, with the roots of
+  /// its sandboxes in the `runtime` directory next to it, which is in memory
+  /// when the tests run with `TMPDIR=/dev/shm`
   pub fn cryl(&self) -> Command {
     let mut command = cryl();
-    command.current_dir(&self.work);
     command
+      .current_dir(&self.work)
+      .env("CRYL__RUNTIME_DIR", self.runtime());
+    command
+  }
+
+  /// The directory that has the roots of the sandboxes of this workspace
+  pub fn runtime(&self) -> PathBuf {
+    self.outside("runtime")
   }
 }
 

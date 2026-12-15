@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::ffi::OsString;
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -26,10 +27,18 @@ const SPECIFICATION: &str = "/spec";
 const CRYL: &str = "/bin/cryl";
 /// The Nix store, mounted read only when there is one
 const NIX_STORE: &str = "/nix/store";
+/// The directory of the user that systemd keeps in memory, where the sandbox
+/// has its roots when `runtime_dir` is not set
+const XDG_RUNTIME_DIR: &str = "XDG_RUNTIME_DIR";
+/// The directory cryl makes in [`XDG_RUNTIME_DIR`]
+const RUNTIME_SUBDIRECTORY: &str = "cryl";
+/// Only the user may enter the directory that has the roots of the sandbox
+const RUNTIME_MODE: u32 = 0o700;
 
-/// The bwrap arguments every sandbox starts with: new namespaces, root in its
-/// own user namespace, an empty environment, and empty working, temporary and
-/// home directories
+/// The bwrap arguments every sandbox starts with, after the root: new
+/// namespaces, root in its own user namespace, an empty environment, and empty
+/// working, temporary and home directories. All of them are in the root, so
+/// they are in memory too.
 const STATIC_ARGS: &[&str] = &[
   "--unshare-all",
   "--unshare-user",
@@ -57,13 +66,13 @@ const STATIC_ARGS: &[&str] = &[
   "/proc",
   "--dev",
   "/dev",
-  "--tmpfs",
+  "--dir",
   "/tmp",
   "--dir",
   "/home",
   "--dir",
   "/bin",
-  "--tmpfs",
+  "--dir",
   "/work",
   "--chdir",
   "/work",
@@ -119,6 +128,12 @@ pub fn invocation(
 
 /// Run the specification `content` again inside the sandbox. What the
 /// process inside prints goes straight to this process' output.
+///
+/// The root of the sandbox is a directory of its own in memory, see
+/// [`runtime_base`], so whatever the run writes outside of what is bound from
+/// the host is gone when it ends. The directory is removed when this function
+/// returns, also on an error. It stays only when this process is killed, and
+/// is in memory until then.
 pub fn run(
   settings: &Settings,
   path: Option<&Path>,
@@ -130,8 +145,13 @@ pub fn run(
     allow_net = settings.allow_net,
     "Starting the sandbox"
   );
-  let scratch = tempfile::tempdir()?;
+  let run = tempfile::Builder::new()
+    .prefix("run-")
+    .tempdir_in(runtime_base(settings)?)?;
+  let root = run.path().join("root");
+  std::fs::create_dir(&root)?;
   let mut arguments = Bwrap::default();
+  arguments.bind("--bind", &root, "/");
   arguments.extend(STATIC_ARGS);
   if settings.allow_net {
     arguments.push("--share-net");
@@ -156,7 +176,9 @@ pub fn run(
     .and_then(Path::file_name)
     .map(PathBuf::from)
     .unwrap_or_else(|| PathBuf::from("spec"));
-  let specification = scratch.path().join(&name);
+  let specification_outside = run.path().join("spec");
+  std::fs::create_dir(&specification_outside)?;
+  let specification = specification_outside.join(&name);
   std::fs::write(&specification, content)?;
   let specification_inside = Path::new(SPECIFICATION).join(&name);
   arguments.bind("--ro-bind", &specification, &specification_inside);
@@ -168,7 +190,7 @@ pub fn run(
     arguments.bind_from_settings("--bind", bind)?;
   }
 
-  let tools_outside = scratch.path().join("tools");
+  let tools_outside = run.path().join("tools");
   std::fs::create_dir(&tools_outside)?;
   let wanted = tools::binaries()
     .map(|(binary, _)| binary)
@@ -194,6 +216,51 @@ pub fn run(
       "The sandboxed run failed with exit code {:?}",
       status.code()
     )));
+  }
+  Ok(())
+}
+
+/// The directory that has the roots of the sandboxes: `runtime_dir`, or
+/// `cryl` in `$XDG_RUNTIME_DIR`, made when it is missing. It is an error when
+/// there is neither, and when it is not in memory.
+fn runtime_base(settings: &Settings) -> CrylResult<PathBuf> {
+  let base = match &settings.runtime_dir {
+    Some(directory) => PathBuf::from(directory),
+    None => std::env::var_os(XDG_RUNTIME_DIR)
+      .filter(|directory| !directory.is_empty())
+      .map(|directory| PathBuf::from(directory).join(RUNTIME_SUBDIRECTORY))
+      .ok_or_else(|| {
+        CrylError::Sandbox(format!(
+          "{XDG_RUNTIME_DIR} is not set, so the sandbox has no directory in \
+           memory. Set it, or set runtime_dir (CRYL__RUNTIME_DIR), or run \
+           with nosandbox."
+        ))
+      })?,
+  };
+  std::fs::DirBuilder::new()
+    .recursive(true)
+    .mode(RUNTIME_MODE)
+    .create(&base)?;
+  check_in_memory(&base, &Mount::of(&base)?)?;
+  Ok(base)
+}
+
+/// Refuse a directory that is on disk, and warn about one that can swap
+fn check_in_memory(base: &Path, mount: &Mount) -> CrylResult<()> {
+  if !mount.in_memory() {
+    return Err(CrylError::Sandbox(format!(
+      "{} is on {}, which is not in memory. Set runtime_dir to a directory \
+       on a tmpfs.",
+      base.display(),
+      mount.filesystem
+    )));
+  }
+  if mount.swaps() {
+    tracing::warn!(
+      runtime_dir = %base.display(),
+      "The sandbox is in a tmpfs that can swap, so its files can reach the \
+       disk. Mount a tmpfs with noswap and set runtime_dir to it."
+    );
   }
   Ok(())
 }
@@ -302,5 +369,30 @@ impl Bwrap {
     let target = target.map(PathBuf::from).unwrap_or_else(|| source.clone());
     self.bind(kind, &source, &target);
     Ok(())
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  fn mount(filesystem: &str, options: &[&str]) -> Mount {
+    Mount {
+      filesystem: filesystem.to_string(),
+      options: options.iter().map(|option| option.to_string()).collect(),
+    }
+  }
+
+  #[test]
+  fn test_a_directory_on_disk_is_refused() {
+    let result = check_in_memory(Path::new("/x"), &mount("btrfs", &[]));
+    assert!(matches!(result, Err(CrylError::Sandbox(_))));
+  }
+
+  #[test]
+  fn test_directories_in_memory_are_accepted() -> CrylResult<()> {
+    check_in_memory(Path::new("/x"), &mount("tmpfs", &[]))?;
+    check_in_memory(Path::new("/x"), &mount("tmpfs", &["noswap"]))?;
+    check_in_memory(Path::new("/x"), &mount("ramfs", &[]))
   }
 }

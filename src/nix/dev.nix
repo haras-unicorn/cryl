@@ -154,6 +154,7 @@
             "nistp"
             "mountinfo"
             "ramfs"
+            "noswap"
           ];
         };
 

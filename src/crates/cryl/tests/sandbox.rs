@@ -5,6 +5,7 @@
 mod common;
 
 use common::{Workspace, sha512};
+use cryl::Mount;
 use predicates::str::contains;
 use serde_json::{Value, json};
 
@@ -204,6 +205,99 @@ fn test_sandbox_manifest() -> anyhow::Result<()> {
     written["environment_hashes"]["CRYL_TEST_VARIABLE"],
     sha512(b"value")
   );
+  Ok(())
+}
+
+/// What the sandbox writes outside of what is bound from the host is in
+/// memory and gone after the run, and so is the root of the sandbox
+#[test]
+fn test_sandbox_leaves_nothing_behind() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let spec = workspace.spec(json!([
+    { "step": "working-directory", "path": "/stray" },
+    { "step": "text", "name": "secret.txt", "text": "secret" }
+  ]))?;
+
+  workspace.run_sandboxed(&spec).assert().success();
+
+  assert!(!workspace.work("secret.txt").exists());
+  assert_eq!(std::fs::read_dir(workspace.runtime())?.count(), 0);
+  Ok(())
+}
+
+/// The root of a run that fails inside the sandbox is removed too
+#[test]
+fn test_sandbox_removes_its_root_after_a_failure() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let spec = workspace.spec(json!([
+    { "step": "text", "name": "secret.txt", "text": "secret" },
+    {
+      "step": "copy",
+      "direction": "import",
+      "path": "/missing",
+      "listing": { "type": "flat" }
+    }
+  ]))?;
+
+  workspace.run_sandboxed(&spec).assert().failure();
+
+  assert!(workspace.runtime().exists());
+  assert_eq!(std::fs::read_dir(workspace.runtime())?.count(), 0);
+  Ok(())
+}
+
+/// Without `runtime_dir` the roots are in `cryl` in `$XDG_RUNTIME_DIR`, and
+/// without either the sandbox does not start
+#[test]
+fn test_sandbox_runtime_directory_defaults_to_xdg() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let spec = workspace.spec(json!([
+    { "step": "text", "name": "a.txt", "text": "a" }
+  ]))?;
+  let xdg = workspace.outside("xdg");
+  std::fs::create_dir(&xdg)?;
+
+  workspace
+    .run_sandboxed(&spec)
+    .env_remove("CRYL__RUNTIME_DIR")
+    .env("XDG_RUNTIME_DIR", &xdg)
+    .assert()
+    .success();
+  assert_eq!(std::fs::read_dir(xdg.join("cryl"))?.count(), 0);
+
+  workspace
+    .run_sandboxed(&spec)
+    .env_remove("CRYL__RUNTIME_DIR")
+    .env_remove("XDG_RUNTIME_DIR")
+    .assert()
+    .failure()
+    .stderr(contains("XDG_RUNTIME_DIR is not set"));
+  Ok(())
+}
+
+/// The sandbox warns when its root is in a tmpfs that can swap, and only then
+#[test]
+fn test_sandbox_warns_when_it_can_swap() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let spec = workspace.spec(json!([
+    { "step": "text", "name": "a.txt", "text": "a" }
+  ]))?;
+  std::fs::create_dir(workspace.runtime())?;
+  let swaps = Mount::of(&workspace.runtime())?.swaps();
+
+  let output = workspace.run_sandboxed(&spec).output()?;
+
+  assert!(output.status.success());
+  let warned = String::from_utf8_lossy(&output.stderr)
+    .lines()
+    .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+    .any(|event| {
+      event["level"] == "WARN"
+        && event["message"]
+          .as_str()
+          .is_some_and(|message| message.contains("can swap"))
+    });
+  assert_eq!(warned, swaps);
   Ok(())
 }
 
