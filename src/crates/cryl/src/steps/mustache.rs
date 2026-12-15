@@ -49,13 +49,43 @@ pub struct Command {
   pub renew: bool,
 }
 
-impl TryFrom<Command> for Arguments {
+/// What the step runs with. The template of a command is only a path until
+/// the step runs, so that the context reads it.
+#[derive(Debug, Clone)]
+pub struct Rendering {
+  name: PathBuf,
+  template: Template,
+  listing: DirectoryListing,
+  renew: bool,
+}
+
+/// Where the template comes from
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Template {
+  /// The text of the template, as a specification has it
+  Text(String),
+  /// The path of a file with the text, as a command has it
+  File(PathBuf),
+}
+
+impl From<Arguments> for Rendering {
+  fn from(arguments: Arguments) -> Self {
+    Self {
+      name: arguments.name,
+      template: Template::Text(arguments.template),
+      listing: arguments.listing,
+      renew: arguments.renew,
+    }
+  }
+}
+
+impl TryFrom<Command> for Rendering {
   type Error = CrylError;
 
   fn try_from(command: Command) -> CrylResult<Self> {
     Ok(Self {
       name: command.name,
-      template: std::fs::read_to_string(&command.template)?,
+      template: Template::File(command.template),
       listing: deserialize(&command.listing.contents()?, command.format)?,
       renew: command.renew,
     })
@@ -65,25 +95,35 @@ impl TryFrom<Command> for Arguments {
 /// See [`Arguments`]
 #[derive(Debug)]
 pub struct Mustache {
-  arguments: Arguments,
+  rendering: Rendering,
 }
 
 impl Step for Mustache {
   type Schema = Arguments;
   type Command = Command;
-  type Arguments = Arguments;
+  type Arguments = Rendering;
 
-  fn new(arguments: Arguments) -> Self {
-    Self { arguments }
+  fn new(rendering: Rendering) -> Self {
+    Self { rendering }
   }
 
   fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
-    let Arguments {
+    let Rendering {
       name,
       template,
       listing,
       renew,
-    } = &self.arguments;
+    } = &self.rendering;
+    let template = match template {
+      Template::Text(text) => text.clone(),
+      Template::File(path) => String::from_utf8(context.read(path)?)
+        .map_err(|error| {
+          CrylError::Validation(format!(
+            "The template {} is not UTF-8: {error}",
+            path.display()
+          ))
+        })?,
+    };
     let keep_keys = matches!(listing, DirectoryListing::Map(_));
     let variables = context
       .list(Path::new("."), listing, false, "_")?
@@ -99,7 +139,7 @@ impl Step for Mustache {
       .collect::<HashMap<_, _>>();
 
     let rendered =
-      mustache::compile_str(template)?.render_to_string(&variables)?;
+      mustache::compile_str(&template)?.render_to_string(&variables)?;
     context.write(name, rendered.as_bytes(), Access::Private, *renew)
   }
 
@@ -122,12 +162,15 @@ mod tests {
     listing: DirectoryListing,
     renew: bool,
   ) -> CrylResult<()> {
-    Mustache::new(Arguments {
-      name: PathBuf::from("out/rendered"),
-      template: template.to_string(),
-      listing,
-      renew,
-    })
+    Mustache::new(
+      Arguments {
+        name: PathBuf::from("out/rendered"),
+        template: template.to_string(),
+        listing,
+        renew,
+      }
+      .into(),
+    )
     .run(&DiskContext::default())
   }
 
@@ -209,7 +252,7 @@ mod tests {
     std::fs::write("template.mustache", "{{a}}")?;
     std::fs::write("listing.toml", "type = \"flat\"\n")?;
 
-    let arguments = Arguments::try_from(Command {
+    let rendering = Rendering::try_from(Command {
       name: PathBuf::from("rendered"),
       template: PathBuf::from("template.mustache"),
       format: Format::Toml,
@@ -217,8 +260,14 @@ mod tests {
       renew: false,
     })?;
 
-    assert_eq!(arguments.template, "{{a}}");
-    assert!(matches!(arguments.listing, DirectoryListing::Flat));
+    assert_eq!(
+      rendering.template,
+      Template::File(PathBuf::from("template.mustache"))
+    );
+    assert!(matches!(rendering.listing, DirectoryListing::Flat));
+
+    Mustache::new(rendering).run(&DiskContext::default())?;
+    assert_eq!(std::fs::read_to_string("rendered")?, "");
     Ok(())
   }
 }

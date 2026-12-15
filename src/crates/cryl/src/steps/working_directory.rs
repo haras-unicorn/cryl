@@ -39,10 +39,8 @@ impl Step for WorkingDirectory {
     Self { arguments }
   }
 
-  fn run<C: Context>(&self, _context: &C) -> CrylResult<()> {
-    std::fs::create_dir_all(&self.arguments.path)?;
-    std::env::set_current_dir(&self.arguments.path)?;
-    Ok(())
+  fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
+    context.enter(&self.arguments.path)
   }
 
   fn exports(&self) -> bool {

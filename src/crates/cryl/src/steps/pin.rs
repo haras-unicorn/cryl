@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use crate::common::Access;
-use crate::common::{CrylError, CrylResult, generate_random_digits};
+use crate::common::{Characters, CrylError, CrylResult};
 use crate::context::Context;
 use crate::steps::Step;
 
@@ -56,7 +56,7 @@ impl Step for Pin {
         "A PIN needs at least one digit".to_string(),
       ));
     }
-    let pin = generate_random_digits(*length as usize)?;
+    let pin = context.random(Characters::Digits, *length as usize)?;
     context.write(name, pin.as_bytes(), Access::Private, *renew)
   }
 

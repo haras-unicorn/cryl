@@ -85,8 +85,8 @@ impl Step for SshKey {
         .arg(&key)
         .run()?;
       Ok((
-        std::fs::read(&key)?,
-        std::fs::read(key.with_extension("pub"))?,
+        context.read(&key)?,
+        context.read(&key.with_extension("pub"))?,
       ))
     };
     let derive = |kept: &[u8]| -> CrylResult<Vec<u8>> {

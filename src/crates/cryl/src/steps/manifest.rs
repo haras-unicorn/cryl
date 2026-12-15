@@ -89,7 +89,9 @@ impl Step for Manifest {
 
     let mut record = Record::new(context.invocation());
     for (binary, package) in tools::binaries() {
-      record.record_tool(binary, package.version);
+      if let Some(found) = context.tool_path(binary) {
+        record.record_tool(binary, package.version, &found);
+      }
     }
     let files =
       context.list(Path::new("."), &DirectoryListing::Deep, false, "/")?;
@@ -129,20 +131,16 @@ impl Record {
     }
   }
 
-  /// Record the tool `binary` with the `version` of its package, if it is on
-  /// `PATH`
-  pub fn record_tool(&mut self, binary: &str, version: &str) {
-    if let Ok(found) = which::which(binary)
-      && let Ok(canonical) = std::fs::canonicalize(&found)
-    {
-      self.tools.insert(
-        binary.to_string(),
-        ToolRecord {
-          version: version.to_string(),
-          path: canonical.to_string_lossy().to_string(),
-        },
-      );
-    }
+  /// Record the tool `binary` with the `version` of its package, and the
+  /// canonical `path` of its binary
+  pub fn record_tool(&mut self, binary: &str, version: &str, path: &Path) {
+    self.tools.insert(
+      binary.to_string(),
+      ToolRecord {
+        version: version.to_string(),
+        path: path.to_string_lossy().to_string(),
+      },
+    );
   }
 
   /// Record an output file, by its `/` delimited path, and its hash

@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use crate::common::Access;
-use crate::common::{CrylError, CrylResult, generate_random_alphanumeric};
+use crate::common::{Characters, CrylError, CrylResult};
 use crate::context::Context;
 use crate::steps::Step;
 
@@ -56,7 +56,7 @@ impl Step for Key {
         "A key needs at least one character".to_string(),
       ));
     }
-    let key = generate_random_alphanumeric(*length as usize)?;
+    let key = context.random(Characters::Alphanumeric, *length as usize)?;
     context.write(name, key.as_bytes(), Access::Private, *renew)
   }
 

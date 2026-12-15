@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use crate::common::{CrylError, CrylResult, generate_random_alphanumeric};
+use crate::common::{Characters, CrylError, CrylResult};
 use crate::context::Context;
 use crate::steps::Step;
 use crate::tools;
@@ -73,7 +73,8 @@ impl Step for PasswordCrypt3 {
         .run()
     };
     let generate = || -> CrylResult<(Vec<u8>, Vec<u8>)> {
-      let password = generate_random_alphanumeric(*length as usize)?;
+      let password =
+        context.random(Characters::Alphanumeric, *length as usize)?;
       let hashed = hash(password.as_bytes())?;
       Ok((password.into_bytes(), hashed))
     };

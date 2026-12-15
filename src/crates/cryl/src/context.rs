@@ -2,12 +2,12 @@
 
 use std::collections::HashMap;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::common::{
-  Access, CrylError, CrylResult, DirectoryListing, Format, list_files,
-  save_atomic,
+  Access, Characters, CrylError, CrylResult, DirectoryListing, Format,
+  list_files, random_string, save_atomic,
 };
 
 /// What a step can use while it runs: settings of the run it is part of, and
@@ -55,8 +55,29 @@ pub trait Context {
   /// It is removed when the returned value is dropped.
   fn scratch(&self) -> CrylResult<tempfile::TempDir>;
 
+  /// Make the directory `path`, with its parents, and make it the working
+  /// directory of what follows. A relative path is relative to the current
+  /// working directory.
+  fn enter(&self, path: &Path) -> CrylResult<()>;
+
   /// Start building a call to the tool `name`, found on `PATH`
   fn tool(&self, name: &str) -> Tool;
+
+  /// The canonical path of the binary of the tool `name`, if it is on `PATH`
+  fn tool_path(&self, name: &str) -> Option<PathBuf>;
+
+  /// A random string of `length` characters of the kind `characters`. A
+  /// context can make its own, for example to be deterministic in a test.
+  fn random(
+    &self,
+    characters: Characters,
+    length: usize,
+  ) -> CrylResult<String>
+  where
+    Self: Sized,
+  {
+    random_string(self, characters, length)
+  }
 
   /// Write a private file and the public file derived from it so that they
   /// always belong together.
@@ -190,12 +211,23 @@ impl Context for DiskContext {
     Ok(tempfile::tempdir()?)
   }
 
+  fn enter(&self, path: &Path) -> CrylResult<()> {
+    std::fs::create_dir_all(path)?;
+    std::env::set_current_dir(path)?;
+    Ok(())
+  }
+
   fn tool(&self, name: &str) -> Tool {
     Tool {
       name: name.to_string(),
       command: Command::new(name),
       stdin: None,
     }
+  }
+
+  fn tool_path(&self, name: &str) -> Option<PathBuf> {
+    let found = which::which(name).ok()?;
+    std::fs::canonicalize(found).ok()
   }
 }
 
@@ -281,6 +313,14 @@ mod tests {
     let output = DiskContext::default().tool("cat").stdin("piped").run()?;
     assert_eq!(output, b"piped");
     Ok(())
+  }
+
+  #[test]
+  fn test_tool_path_is_canonical() {
+    let context = DiskContext::default();
+    let path = context.tool_path("sh");
+    assert!(path.is_some_and(|path| path.is_absolute()));
+    assert_eq!(context.tool_path("no-such-tool-in-cryl"), None);
   }
 
   #[test]

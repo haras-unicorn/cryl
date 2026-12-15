@@ -26,7 +26,8 @@ Nix flake built on haraspkgs. `README.md` is the user-facing overview, and
     `src/steps/tls.rs` is not a step but what the TLS steps share.
   - `src/context.rs` has the `Context` trait that steps run in: the settings of
     the run and the operations steps share (reading, listing and writing files,
-    running tools). `DiskContext` implements it on disk.
+    entering a directory, running and finding tools, random strings).
+    `DiskContext` implements it on disk.
   - `src/tools.rs` is the one list of the external tools cryl runs and the
     packages that provide them. Steps run its binaries, the sandbox links them
     in, and the Nix build patches their versions in for the manifest.
