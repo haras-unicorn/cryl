@@ -131,5 +131,8 @@ that has the settings at the root, and `cargo fmt` and rust-analyzer run it.
 
 ## Notes
 
-Many tests use `/tmp`. Do not read, delete or modify test output there. Use
-`println!` for debugging instead.
+Tests keep their temporary files, which hold keys, in memory: run them with
+`TMPDIR=/dev/shm`, as the `test` check does, for example
+`TMPDIR=/dev/shm cargo test <name>`. A test fails when its temporary directory
+is not on `tmpfs` or `ramfs`. Do not read, delete or modify test output there.
+Use `println!` for debugging instead.

@@ -12,6 +12,43 @@ mod test {
   };
   use tokio::net::TcpStream;
 
+  /// File system types that keep their files in memory
+  const MEMORY_FILESYSTEMS: &[&str] = &["tmpfs", "ramfs"];
+
+  /// The type of the file system `path` is on, from the mount table
+  fn filesystem_type(path: &Path) -> anyhow::Result<String> {
+    let canonical = path.canonicalize()?;
+    let mounts = std::fs::read_to_string("/proc/self/mountinfo")?;
+    mounts
+      .lines()
+      .filter_map(|line| {
+        let (mount, filesystem) = line.split_once(" - ")?;
+        let mount_point = Path::new(mount.split(' ').nth(4)?);
+        let filesystem = filesystem.split(' ').next()?;
+        canonical
+          .starts_with(mount_point)
+          .then(|| (mount_point.components().count(), filesystem.to_string()))
+      })
+      .max_by_key(|(depth, _)| *depth)
+      .map(|(_, filesystem)| filesystem)
+      .ok_or_else(|| anyhow::anyhow!("{} is on no mount", path.display()))
+  }
+
+  /// Tests keep their temporary files, which hold keys, in memory. Every
+  /// temporary directory follows `TMPDIR`, so that is what sets it.
+  #[test]
+  fn test_temporary_files_are_in_memory() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
+    let filesystem = filesystem_type(temp.path())?;
+    assert!(
+      MEMORY_FILESYSTEMS.contains(&filesystem.as_str()),
+      "{} is on {filesystem}, not in memory. Run the tests with \
+       TMPDIR=/dev/shm",
+      temp.path().display()
+    );
+    Ok(())
+  }
+
   pub async fn openbao_container(
     root_token: &str,
   ) -> anyhow::Result<ContainerAsync<GenericImage>> {
