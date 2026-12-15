@@ -147,6 +147,11 @@
             "hashicorp"
             "goarch"
             "setcap"
+            "cnsa"
+            "preshared"
+            "pkeyopts"
+            "secp"
+            "nistp"
           ];
         };
 
