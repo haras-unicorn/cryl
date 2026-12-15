@@ -9,10 +9,14 @@ use cryl::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-/// Environment variables that start with this and `_` set settings, named by
-/// what follows: `CRYL_MAX_STEPS` sets `max_steps`. Names that start with
-/// `CRYL_INTERNAL_` are cryl's own and are never settings.
+/// Environment variables that start with this and `__` set settings, named by
+/// what follows: `CRYL__MAX_STEPS` sets `max_steps`. Names with a single
+/// underscore, like the `CRYL_INTERNAL_` ones that are cryl's own, are never
+/// settings.
 const ENVIRONMENT_PREFIX: &str = "CRYL";
+
+/// What separates the prefix from the name of a setting
+const ENVIRONMENT_SEPARATOR: &str = "__";
 
 /// The settings that are lists. The environment separates their items with
 /// commas.
@@ -123,6 +127,7 @@ impl Settings {
   ) -> CrylResult<Self> {
     let environment = LISTS.iter().fold(
       config::Environment::with_prefix(ENVIRONMENT_PREFIX)
+        .separator(ENVIRONMENT_SEPARATOR)
         .try_parsing(true)
         .ignore_empty(true)
         .list_separator(",")
@@ -218,11 +223,11 @@ mod tests {
     let settings = Settings::merge(
       &given(&[])?,
       environment(&[
-        ("CRYL_DRY_RUN", "true"),
-        ("CRYL_MAX_STEPS", "7"),
-        ("CRYL_BINDS", "/a,/b:/c"),
-        ("CRYL_ENV", "ONE"),
-        ("CRYL_LOG", "cryl=debug,warn"),
+        ("CRYL__DRY_RUN", "true"),
+        ("CRYL__MAX_STEPS", "7"),
+        ("CRYL__BINDS", "/a,/b:/c"),
+        ("CRYL__ENV", "ONE"),
+        ("CRYL__LOG", "cryl=debug,warn"),
       ]),
     )?;
     assert_eq!(settings.log, "cryl=debug,warn");
@@ -237,7 +242,7 @@ mod tests {
   fn test_command_line_wins_over_the_environment() -> anyhow::Result<()> {
     let settings = Settings::merge(
       &given(&["--max-steps=3", "--binds=/flag"])?,
-      environment(&[("CRYL_MAX_STEPS", "7"), ("CRYL_BINDS", "/env")]),
+      environment(&[("CRYL__MAX_STEPS", "7"), ("CRYL__BINDS", "/env")]),
     )?;
     assert_eq!(settings.max_steps, 3);
     assert_eq!(settings.binds, ["/flag"]);
@@ -246,7 +251,7 @@ mod tests {
 
   #[test]
   fn test_command_line_can_turn_a_setting_off() -> anyhow::Result<()> {
-    let environment = environment(&[("CRYL_DRY_RUN", "true")]);
+    let environment = environment(&[("CRYL__DRY_RUN", "true")]);
     let settings = Settings::merge(&given(&[])?, environment.clone())?;
     assert!(settings.dry_run);
 
@@ -259,7 +264,7 @@ mod tests {
   fn test_settings_left_out_keep_the_environment() -> anyhow::Result<()> {
     let settings = Settings::merge(
       &given(&["--dry-run"])?,
-      environment(&[("CRYL_MAX_STEPS", "7"), ("CRYL_ALLOW_SCRIPT", "true")]),
+      environment(&[("CRYL__MAX_STEPS", "7"), ("CRYL__ALLOW_SCRIPT", "true")]),
     )?;
     assert!(settings.dry_run);
     assert!(settings.allow_script);
@@ -268,13 +273,14 @@ mod tests {
   }
 
   #[test]
-  fn test_internal_and_unknown_names_are_not_settings() -> anyhow::Result<()> {
+  fn test_other_names_are_not_settings() -> anyhow::Result<()> {
     let settings = Settings::merge(
       &given(&[])?,
       environment(&[
         ("CRYL_INTERNAL_HANDOFF", "{}"),
-        ("CRYL_SOMETHING_ELSE", "1"),
-        ("OTHER_MAX_STEPS", "2"),
+        ("CRYL_MAX_STEPS", "2"),
+        ("CRYL__SOMETHING_ELSE", "1"),
+        ("OTHER__MAX_STEPS", "2"),
       ]),
     )?;
     assert_eq!(settings.max_steps, 1024);
@@ -284,7 +290,7 @@ mod tests {
   #[test]
   fn test_invalid_value_is_refused() -> anyhow::Result<()> {
     let result =
-      Settings::merge(&given(&[])?, environment(&[("CRYL_MAX_STEPS", "many")]));
+      Settings::merge(&given(&[])?, environment(&[("CRYL__MAX_STEPS", "many")]));
     assert!(matches!(result, Err(CrylError::Validation(_))));
     Ok(())
   }

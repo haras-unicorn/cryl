@@ -11,7 +11,7 @@ use crate::settings::Settings;
 /// managing infrastructure secrets.
 ///
 /// Every setting that is a flag here can also be set in the environment as
-/// `CRYL_` and its name upper cased, for example `CRYL_MAX_STEPS`, with commas
+/// `CRYL__` and its name upper cased, for example `CRYL__MAX_STEPS`, with commas
 /// between the items of a list. The command line wins over the environment,
 /// and `--name=false` turns an on/off setting off.
 #[derive(Parser, Debug)]

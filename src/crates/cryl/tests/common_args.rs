@@ -63,7 +63,7 @@ fn test_max_steps() -> anyhow::Result<()> {
   Ok(())
 }
 
-/// Settings can come from `CRYL_` environment variables, and flags win
+/// Settings can come from `CRYL__` environment variables, and flags win
 #[test]
 fn test_settings_from_the_environment() -> anyhow::Result<()> {
   let workspace = Workspace::new()?;
@@ -71,14 +71,14 @@ fn test_settings_from_the_environment() -> anyhow::Result<()> {
 
   workspace
     .run(&spec)
-    .env("CRYL_MAX_STEPS", "2")
+    .env("CRYL__MAX_STEPS", "2")
     .assert()
     .failure()
     .stderr(contains("exceeds maximum allowed"));
 
   workspace
     .run(&spec)
-    .env("CRYL_MAX_STEPS", "2")
+    .env("CRYL__MAX_STEPS", "2")
     .arg("--max-steps=3")
     .assert()
     .success();
@@ -102,7 +102,7 @@ fn test_dry_run_from_the_environment() -> anyhow::Result<()> {
 
   workspace
     .run(&spec)
-    .env("CRYL_DRY_RUN", "true")
+    .env("CRYL__DRY_RUN", "true")
     .assert()
     .success();
 
@@ -128,7 +128,7 @@ fn test_command_line_turns_settings_off() -> anyhow::Result<()> {
 
   workspace
     .run(&spec)
-    .env("CRYL_DRY_RUN", "true")
+    .env("CRYL__DRY_RUN", "true")
     .arg("--dry-run=false")
     .assert()
     .success();
@@ -161,7 +161,7 @@ fn test_invalid_setting_is_refused() -> anyhow::Result<()> {
 
   workspace
     .run(&spec)
-    .env("CRYL_MAX_STEPS", "many")
+    .env("CRYL__MAX_STEPS", "many")
     .assert()
     .failure()
     .stderr(contains("Invalid settings"));

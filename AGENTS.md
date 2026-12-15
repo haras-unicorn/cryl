@@ -57,9 +57,9 @@ itself again inside `bwrap` with an empty environment except for
 how cryl was started. That second process, the worker, sees only what the
 sandbox mounts and runs the steps. If `CRYL_INTERNAL_HANDOFF` is set, the
 process is the worker. Environment variables that start with `CRYL_INTERNAL_`
-are cryl's own, and all other `CRYL_` ones are settings. The sandbox
-construction is in `src/sandbox.rs`. `cryl step` runs one step, without the
-sandbox.
+are cryl's own, and the settings are the ones that start with `CRYL__`. The
+sandbox construction is in `src/sandbox.rs`. `cryl step` runs one step, without
+the sandbox.
 
 The external tools (for example `openssl`, `age-keygen`, `sops`, `ssh-keygen`)
 are found on `PATH`. The Nix package wraps the binary so they are there.

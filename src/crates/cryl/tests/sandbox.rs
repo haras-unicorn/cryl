@@ -164,8 +164,8 @@ fn test_sandbox_settings_from_the_environment() -> anyhow::Result<()> {
 
   workspace
     .run_sandboxed(&script)
-    .env("CRYL_ALLOW_SCRIPT", "true")
-    .env("CRYL_BINDS", bind_out(&workspace)?)
+    .env("CRYL__ALLOW_SCRIPT", "true")
+    .env("CRYL__BINDS", bind_out(&workspace)?)
     .assert()
     .success();
   assert_eq!(

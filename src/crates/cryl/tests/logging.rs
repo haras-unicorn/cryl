@@ -70,7 +70,7 @@ fn test_log_from_the_environment() -> anyhow::Result<()> {
 
   let output = workspace
     .run(&spec)
-    .env("CRYL_LOG", "info")
+    .env("CRYL__LOG", "info")
     .arg("--dry-run")
     .output()?;
 
@@ -131,7 +131,7 @@ fn test_logging_in_the_sandbox_and_in_steps() -> anyhow::Result<()> {
 
   let output = workspace
     .cryl()
-    .env("CRYL_LOG", "info")
+    .env("CRYL__LOG", "info")
     .args(["step", "text", "b.txt", "b"])
     .output()?;
   assert!(output.status.success());
