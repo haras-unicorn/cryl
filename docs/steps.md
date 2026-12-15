@@ -236,17 +236,17 @@ still accepts while systems move. The default of a step is the best algorithm
 that the bundled tools can make. Hashes are SHA-512.
 
 No algorithm is ever removed, because servers take years to move. One that
-neither suite approves still works, and the step logs a warning with
-`tracing`, which shows at the default log level. The warning comes from the
-step every time it runs, also when it keeps an existing key. Pick the older
-algorithm only for what can not use the default.
+neither suite approves still works, and the step logs a warning with `tracing`,
+which shows at the default log level. The warning comes from the step every time
+it runs, also when it keeps an existing key. Pick the older algorithm only for
+what can not use the default.
 
-| Step            | Default       | Others                    | Warns                |
-| --------------- | ------------- | ------------------------- | -------------------- |
-| `tls-*`         | `ml-dsa-87`   | `ec-p384`, `rsa` (4096)   | `ec` (P-256)         |
-| `ssh-key`       | `ecdsa-p384`  |                           | `ed25519`            |
-| `wireguard-key` | Curve25519    |                           | always, no other     |
-| `age-key`       | ML-KEM-768 hybrid |                       |                      |
+| Step            | Default           | Others                  | Warns            |
+| --------------- | ----------------- | ----------------------- | ---------------- |
+| `tls-*`         | `ml-dsa-87`       | `ec-p384`, `rsa` (4096) | `ec` (P-256)     |
+| `ssh-key`       | `ecdsa-p384`      |                         | `ed25519`        |
+| `wireguard-key` | Curve25519        |                         | always, no other |
+| `age-key`       | ML-KEM-768 hybrid |                         |                  |
 
 OpenSSH has no key type from the post-quantum suite of the NSA yet, so `ssh-key`
 defaults to the classical one that CNSA 1.0 approves. WireGuard only has
@@ -350,11 +350,11 @@ Arguments that all of them have:
 - `organization` (`string`): The organization.
 - `config` (`path`): The OpenSSL configuration of the certificate.
 - `private` (`path`), `public` (`path`), `renew`
-- `algorithm` (`"ml-dsa-87"`, `"ec-p384"`, `"ec"` or `"rsa"`,
-  `= "ml-dsa-87"`): The key algorithm. `ml-dsa-87` is post-quantum, but many TLS
-  clients and servers do not know it yet. `ec-p384` is the P-384 curve, `rsa` is
-  4096 bits, and `ec` is the prime256v1 curve, which the NSA does not approve
-  and warns. Certificates are signed with SHA-512.
+- `algorithm` (`"ml-dsa-87"`, `"ec-p384"`, `"ec"` or `"rsa"`, `= "ml-dsa-87"`):
+  The key algorithm. `ml-dsa-87` is post-quantum, but many TLS clients and
+  servers do not know it yet. `ec-p384` is the P-384 curve, `rsa` is 4096 bits,
+  and `ec` is the prime256v1 curve, which the NSA does not approve and warns.
+  Certificates are signed with SHA-512.
 - `days` (`int`, `= 3650`): The days the certificate is valid.
 
 ### tls-root

@@ -68,11 +68,7 @@ pub trait Context {
 
   /// A random string of `length` characters of the kind `characters`. A
   /// context can make its own, for example to be deterministic in a test.
-  fn random(
-    &self,
-    characters: Characters,
-    length: usize,
-  ) -> CrylResult<String>
+  fn random(&self, characters: Characters, length: usize) -> CrylResult<String>
   where
     Self: Sized,
   {

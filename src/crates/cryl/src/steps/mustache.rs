@@ -116,13 +116,14 @@ impl Step for Mustache {
     } = &self.rendering;
     let template = match template {
       Template::Text(text) => text.clone(),
-      Template::File(path) => String::from_utf8(context.read(path)?)
-        .map_err(|error| {
+      Template::File(path) => {
+        String::from_utf8(context.read(path)?).map_err(|error| {
           CrylError::Validation(format!(
             "The template {} is not UTF-8: {error}",
             path.display()
           ))
-        })?,
+        })?
+      }
     };
     let keep_keys = matches!(listing, DirectoryListing::Map(_));
     let variables = context
