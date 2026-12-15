@@ -20,18 +20,24 @@ pub const CEPH_AUTHTOOL: &str = "ceph-authtool";
 pub const MEDUSA: &str = "medusa";
 /// Hashes passwords in the crypt(3) format
 pub const MKPASSWD: &str = "mkpasswd";
+/// Mounts the root of the sandbox
+pub const MOUNT: &str = "mount";
 /// Nushell, runs scripts
 pub const NU: &str = "nu";
 /// Makes keys, requests, certificates and random bytes
 pub const OPENSSL: &str = "openssl";
 /// Encrypts secrets files
 pub const SOPS: &str = "sops";
+/// Runs the script that mounts the root of the sandbox and starts it
+pub const SH: &str = "sh";
 /// Generates SSH keys
 pub const SSH_KEYGEN: &str = "ssh-keygen";
 /// Rebuilds a secret from Shamir shares
 pub const SSSS_COMBINE: &str = "ssss-combine";
 /// Splits a secret into Shamir shares
 pub const SSSS_SPLIT: &str = "ssss-split";
+/// Makes the mount namespace of the sandbox, without root
+pub const UNSHARE: &str = "unshare";
 /// Generates WireGuard keys
 pub const WG: &str = "wg";
 
@@ -61,16 +67,19 @@ const fn package(
 /// Every package cryl runs tools of
 pub const PACKAGES: &[Package] = &[
   package("age", "dev", &[AGE_KEYGEN]),
+  package("bash", "dev", &[SH]),
   package("bubblewrap", "dev", &[BWRAP]),
   package("ceph", "dev", &[CEPH_AUTHTOOL]),
   package("libargon2", "dev", &[ARGON2]),
   package("mkpasswd", "dev", &[MKPASSWD]),
+  package("mount", "dev", &[MOUNT]),
   package("nushell", "dev", &[NU]),
   package("openbao", "dev", &[BAO]),
   package("openssh", "dev", &[SSH_KEYGEN]),
   package("openssl", "dev", &[OPENSSL]),
   package("sops", "dev", &[SOPS]),
   package("ssss", "dev", &[SSSS_SPLIT, SSSS_COMBINE]),
+  package("util-linux", "dev", &[UNSHARE]),
   package("vault-medusa", "dev", &[MEDUSA]),
   package("wireguard-tools", "dev", &[WG]),
 ];

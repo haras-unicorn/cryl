@@ -20,6 +20,7 @@ impl Workspace {
     let temp = TempDir::new()?;
     let work = temp.path().join("work");
     std::fs::create_dir(&work)?;
+    std::fs::create_dir(temp.path().join("tmp"))?;
     Ok(Self { temp, work })
   }
 
@@ -71,20 +72,18 @@ impl Workspace {
     command
   }
 
-  /// The cryl binary, started in the working directory, with the roots of
-  /// its sandboxes in the `runtime` directory next to it, which is in memory
-  /// when the tests run with `TMPDIR=/dev/shm`
+  /// The cryl binary, started in the working directory, with the `tmp`
+  /// directory next to it as its temporary directory, so a test can see what
+  /// a run leaves in it
   pub fn cryl(&self) -> Command {
     let mut command = cryl();
-    command
-      .current_dir(&self.work)
-      .env("CRYL__RUNTIME_DIR", self.runtime());
+    command.current_dir(&self.work).env("TMPDIR", self.tmp());
     command
   }
 
-  /// The directory that has the roots of the sandboxes of this workspace
-  pub fn runtime(&self) -> PathBuf {
-    self.outside("runtime")
+  /// The temporary directory of the runs of this workspace
+  pub fn tmp(&self) -> PathBuf {
+    self.outside("tmp")
   }
 }
 

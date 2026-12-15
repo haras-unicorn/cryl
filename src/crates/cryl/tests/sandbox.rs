@@ -5,7 +5,6 @@
 mod common;
 
 use common::{Workspace, sha512};
-use cryl::Mount;
 use predicates::str::contains;
 use serde_json::{Value, json};
 
@@ -209,7 +208,8 @@ fn test_sandbox_manifest() -> anyhow::Result<()> {
 }
 
 /// What the sandbox writes outside of what is bound from the host is in
-/// memory and gone after the run, and so is the root of the sandbox
+/// memory and gone after the run, and the host is left with nothing, not even
+/// the specification
 #[test]
 fn test_sandbox_leaves_nothing_behind() -> anyhow::Result<()> {
   let workspace = Workspace::new()?;
@@ -221,13 +221,13 @@ fn test_sandbox_leaves_nothing_behind() -> anyhow::Result<()> {
   workspace.run_sandboxed(&spec).assert().success();
 
   assert!(!workspace.work("secret.txt").exists());
-  assert_eq!(std::fs::read_dir(workspace.runtime())?.count(), 0);
+  assert_eq!(std::fs::read_dir(workspace.tmp())?.count(), 0);
   Ok(())
 }
 
-/// The root of a run that fails inside the sandbox is removed too
+/// A run that fails inside the sandbox leaves nothing behind either
 #[test]
-fn test_sandbox_removes_its_root_after_a_failure() -> anyhow::Result<()> {
+fn test_sandbox_leaves_nothing_behind_after_a_failure() -> anyhow::Result<()> {
   let workspace = Workspace::new()?;
   let spec = workspace.spec(json!([
     { "step": "text", "name": "secret.txt", "text": "secret" },
@@ -241,63 +241,54 @@ fn test_sandbox_removes_its_root_after_a_failure() -> anyhow::Result<()> {
 
   workspace.run_sandboxed(&spec).assert().failure();
 
-  assert!(workspace.runtime().exists());
-  assert_eq!(std::fs::read_dir(workspace.runtime())?.count(), 0);
+  assert_eq!(std::fs::read_dir(workspace.tmp())?.count(), 0);
   Ok(())
 }
 
-/// Without `runtime_dir` the roots are in `cryl` in `$XDG_RUNTIME_DIR`, and
-/// without either the sandbox does not start
+/// The root of the sandbox is a `ramfs`, which is in memory and never swapped
 #[test]
-fn test_sandbox_runtime_directory_defaults_to_xdg() -> anyhow::Result<()> {
+fn test_sandbox_root_is_a_ramfs() -> anyhow::Result<()> {
   let workspace = Workspace::new()?;
   let spec = workspace.spec(json!([
-    { "step": "text", "name": "a.txt", "text": "a" }
+    {
+      "step": "copy",
+      "direction": "import",
+      "path": "/proc/self",
+      "listing": { "type": "map", "value": { "mounts": "mountinfo" } }
+    },
+    export_all()
   ]))?;
-  let xdg = workspace.outside("xdg");
-  std::fs::create_dir(&xdg)?;
 
   workspace
     .run_sandboxed(&spec)
-    .env_remove("CRYL__RUNTIME_DIR")
-    .env("XDG_RUNTIME_DIR", &xdg)
+    .arg("--binds")
+    .arg(bind_out(&workspace)?)
     .assert()
     .success();
-  assert_eq!(std::fs::read_dir(xdg.join("cryl"))?.count(), 0);
 
-  workspace
-    .run_sandboxed(&spec)
-    .env_remove("CRYL__RUNTIME_DIR")
-    .env_remove("XDG_RUNTIME_DIR")
-    .assert()
-    .failure()
-    .stderr(contains("XDG_RUNTIME_DIR is not set"));
+  let mounts = std::fs::read_to_string(workspace.outside("outbox/mounts"))?;
+  let root = mounts
+    .lines()
+    .find(|line| line.split(' ').nth(4) == Some("/"))
+    .unwrap_or_default();
+  assert!(root.contains(" - ramfs "), "the root is: {root}");
   Ok(())
 }
 
-/// The sandbox warns when its root is in a tmpfs that can swap, and only then
+/// The sandbox says so when it cannot start
 #[test]
-fn test_sandbox_warns_when_it_can_swap() -> anyhow::Result<()> {
+fn test_sandbox_without_unshare_fails_clearly() -> anyhow::Result<()> {
   let workspace = Workspace::new()?;
   let spec = workspace.spec(json!([
     { "step": "text", "name": "a.txt", "text": "a" }
   ]))?;
-  std::fs::create_dir(workspace.runtime())?;
-  let swaps = Mount::of(&workspace.runtime())?.swaps();
 
-  let output = workspace.run_sandboxed(&spec).output()?;
-
-  assert!(output.status.success());
-  let warned = String::from_utf8_lossy(&output.stderr)
-    .lines()
-    .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-    .any(|event| {
-      event["level"] == "WARN"
-        && event["message"]
-          .as_str()
-          .is_some_and(|message| message.contains("can swap"))
-    });
-  assert_eq!(warned, swaps);
+  workspace
+    .run_sandboxed(&spec)
+    .env("PATH", "")
+    .assert()
+    .failure()
+    .stderr(contains("Failed to start the sandbox with unshare"));
   Ok(())
 }
 

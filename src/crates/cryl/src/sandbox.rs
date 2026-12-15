@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::ffi::OsString;
-use std::os::unix::fs::DirBuilderExt;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -27,13 +27,10 @@ const SPECIFICATION: &str = "/spec";
 const CRYL: &str = "/bin/cryl";
 /// The Nix store, mounted read only when there is one
 const NIX_STORE: &str = "/nix/store";
-/// The directory of the user that systemd keeps in memory, where the sandbox
-/// has its roots when `runtime_dir` is not set
-const XDG_RUNTIME_DIR: &str = "XDG_RUNTIME_DIR";
-/// The directory cryl makes in [`XDG_RUNTIME_DIR`]
-const RUNTIME_SUBDIRECTORY: &str = "cryl";
-/// Only the user may enter the directory that has the roots of the sandbox
-const RUNTIME_MODE: u32 = 0o700;
+/// The file system of the root of the sandbox, which is in memory and never
+/// in swap. A `tmpfs` can be swapped out, and the kernel refuses to turn that
+/// off with `noswap` for a mount that is not made by root.
+const ROOT_FILESYSTEM: &str = "ramfs";
 
 /// The bwrap arguments every sandbox starts with, after the root: new
 /// namespaces, root in its own user namespace, an empty environment, and empty
@@ -129,11 +126,11 @@ pub fn invocation(
 /// Run the specification `content` again inside the sandbox. What the
 /// process inside prints goes straight to this process' output.
 ///
-/// The root of the sandbox is a directory of its own in memory, see
-/// [`runtime_base`], so whatever the run writes outside of what is bound from
-/// the host is gone when it ends. The directory is removed when this function
-/// returns, also on an error. It stays only when this process is killed, and
-/// is in memory until then.
+/// The root of the sandbox is a [`ROOT_FILESYSTEM`] that this process mounts
+/// in a mount namespace of its own, with `unshare` and `mount`, which needs no
+/// root. So whatever the run writes outside of what is bound from the host is
+/// in memory, and gone when the namespace ends, also when this process is
+/// killed. The specification goes in through a pipe and is never on the disk.
 pub fn run(
   settings: &Settings,
   path: Option<&Path>,
@@ -145,10 +142,8 @@ pub fn run(
     allow_net = settings.allow_net,
     "Starting the sandbox"
   );
-  let run = tempfile::Builder::new()
-    .prefix("run-")
-    .tempdir_in(runtime_base(settings)?)?;
-  let root = run.path().join("root");
+  let work = tempfile::tempdir()?;
+  let root = work.path().join("root");
   std::fs::create_dir(&root)?;
   let mut arguments = Bwrap::default();
   arguments.bind("--bind", &root, "/");
@@ -176,12 +171,10 @@ pub fn run(
     .and_then(Path::file_name)
     .map(PathBuf::from)
     .unwrap_or_else(|| PathBuf::from("spec"));
-  let specification_outside = run.path().join("spec");
-  std::fs::create_dir(&specification_outside)?;
-  let specification = specification_outside.join(&name);
-  std::fs::write(&specification, content)?;
   let specification_inside = Path::new(SPECIFICATION).join(&name);
-  arguments.bind("--ro-bind", &specification, &specification_inside);
+  arguments.push("--ro-bind-data");
+  arguments.push("0");
+  arguments.push(&specification_inside);
 
   for bind in &settings.ro_binds {
     arguments.bind_from_settings("--ro-bind", bind)?;
@@ -190,7 +183,7 @@ pub fn run(
     arguments.bind_from_settings("--bind", bind)?;
   }
 
-  let tools_outside = run.path().join("tools");
+  let tools_outside = work.path().join("tools");
   std::fs::create_dir(&tools_outside)?;
   let wanted = tools::binaries()
     .map(|(binary, _)| binary)
@@ -205,64 +198,46 @@ pub fn run(
   arguments.push("path");
   arguments.push(specification_inside);
 
-  let status = Command::new(tools::BWRAP)
+  let mut child = Command::new(tools::UNSHARE)
+    .args(["--user", "--map-root-user", "--mount", "--", tools::SH, "-c"])
+    .arg(mount_and_exec())
+    .arg(tools::SH)
+    .arg(&root)
+    .arg(tools::BWRAP)
     .args(arguments.0)
-    .stdin(Stdio::null())
+    .stdin(Stdio::piped())
     .stdout(Stdio::inherit())
     .stderr(Stdio::inherit())
-    .status()?;
+    .spawn()
+    .map_err(|error| {
+      CrylError::Sandbox(format!(
+        "Failed to start the sandbox with {}: {error}",
+        tools::UNSHARE
+      ))
+    })?;
+  let written = match child.stdin.take() {
+    Some(mut stdin) => stdin.write_all(content.as_bytes()),
+    None => Ok(()),
+  };
+  let status = child.wait()?;
   if !status.success() {
     return Err(CrylError::Sandbox(format!(
       "The sandboxed run failed with exit code {:?}",
       status.code()
     )));
   }
-  Ok(())
+  Ok(written?)
 }
 
-/// The directory that has the roots of the sandboxes: `runtime_dir`, or
-/// `cryl` in `$XDG_RUNTIME_DIR`, made when it is missing. It is an error when
-/// there is neither, and when it is not in memory.
-fn runtime_base(settings: &Settings) -> CrylResult<PathBuf> {
-  let base = match &settings.runtime_dir {
-    Some(directory) => PathBuf::from(directory),
-    None => std::env::var_os(XDG_RUNTIME_DIR)
-      .filter(|directory| !directory.is_empty())
-      .map(|directory| PathBuf::from(directory).join(RUNTIME_SUBDIRECTORY))
-      .ok_or_else(|| {
-        CrylError::Sandbox(format!(
-          "{XDG_RUNTIME_DIR} is not set, so the sandbox has no directory in \
-           memory. Set it, or set runtime_dir (CRYL__RUNTIME_DIR), or run \
-           with nosandbox."
-        ))
-      })?,
-  };
-  std::fs::DirBuilder::new()
-    .recursive(true)
-    .mode(RUNTIME_MODE)
-    .create(&base)?;
-  check_in_memory(&base, &Mount::of(&base)?)?;
-  Ok(base)
-}
-
-/// Refuse a directory that is on disk, and warn about one that can swap
-fn check_in_memory(base: &Path, mount: &Mount) -> CrylResult<()> {
-  if !mount.in_memory() {
-    return Err(CrylError::Sandbox(format!(
-      "{} is on {}, which is not in memory. Set runtime_dir to a directory \
-       on a tmpfs.",
-      base.display(),
-      mount.filesystem
-    )));
-  }
-  if mount.swaps() {
-    tracing::warn!(
-      runtime_dir = %base.display(),
-      "The sandbox is in a tmpfs that can swap, so its files can reach the \
-       disk. Mount a tmpfs with noswap and set runtime_dir to it."
-    );
-  }
-  Ok(())
+/// The script `sh` runs in the new mount namespace: mount the root on the
+/// directory it is given first, then become the command that follows it. They
+/// are arguments of the script and not a part of its text, so nothing in them
+/// is interpreted by the shell.
+fn mount_and_exec() -> String {
+  format!(
+    "{} -t {ROOT_FILESYSTEM} {ROOT_FILESYSTEM} \"$1\" && shift && exec \"$@\"",
+    tools::MOUNT
+  )
 }
 
 /// Where cryl is inside the sandbox: its own path in the Nix store, or
@@ -369,30 +344,5 @@ impl Bwrap {
     let target = target.map(PathBuf::from).unwrap_or_else(|| source.clone());
     self.bind(kind, &source, &target);
     Ok(())
-  }
-}
-
-#[cfg(test)]
-mod tests {
-  use super::*;
-
-  fn mount(filesystem: &str, options: &[&str]) -> Mount {
-    Mount {
-      filesystem: filesystem.to_string(),
-      options: options.iter().map(|option| option.to_string()).collect(),
-    }
-  }
-
-  #[test]
-  fn test_a_directory_on_disk_is_refused() {
-    let result = check_in_memory(Path::new("/x"), &mount("btrfs", &[]));
-    assert!(matches!(result, Err(CrylError::Sandbox(_))));
-  }
-
-  #[test]
-  fn test_directories_in_memory_are_accepted() -> CrylResult<()> {
-    check_in_memory(Path::new("/x"), &mount("tmpfs", &[]))?;
-    check_in_memory(Path::new("/x"), &mount("tmpfs", &["noswap"]))?;
-    check_in_memory(Path::new("/x"), &mount("ramfs", &[]))
   }
 }

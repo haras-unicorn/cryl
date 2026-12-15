@@ -24,14 +24,14 @@ pub mod steps;
 pub mod tools;
 
 pub use common::{
-  Access, CrylError, CrylResult, Direction, DirectoryListing, Format, Mount,
+  Access, CrylError, CrylResult, Direction, DirectoryListing, Format,
   MultiCrylError, TlsAlgorithm, deserialize, serialize,
 };
 
 /// What running steps takes, for `use cryl::prelude::*`
 pub mod prelude {
   pub use crate::common::{
-    Access, CrylError, CrylResult, Direction, DirectoryListing, Format, Mount,
+    Access, CrylError, CrylResult, Direction, DirectoryListing, Format,
     deserialize,
   };
   pub use crate::context::{

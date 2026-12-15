@@ -76,40 +76,23 @@ the environment is empty. Whatever the steps leave in the working directory is
 gone when they finish, so a specification brings files in and sends them out
 with `copy` or `openbao` steps.
 
-The whole root of the sandbox is a directory in memory, so a step that writes
-anywhere that is not bound from the host leaves nothing on the disk. Every run
-makes a directory of its own with only the user allowed in, in the directory of
-the `--runtime-dir` argument, and removes it when the run ends, also when it
-fails. If `cryl` is killed, the directory stays, in memory, until the next
-reboot. The specification is written there too, and not to a temporary directory
-of the host.
+The whole root of the sandbox is in memory, so a step that writes anywhere that
+is not bound from the host leaves nothing on the disk. Every run mounts a
+`ramfs` for its root in a mount namespace of its own, which an ordinary user can
+do, and the mount is gone when the run ends, also when `cryl` is killed. The
+specification reaches the sandbox through a pipe and is never written to the
+disk. A `ramfs` is used and not a `tmpfs`, because the kernel can write the pages
+of a `tmpfs` to swap, which is on the disk, and it does not let an ordinary user
+mount one with `noswap`. The price is that a `ramfs` has no size limit, so a run
+can use as much memory as it writes.
 
-Without `--runtime-dir`, that directory is `cryl` in `$XDG_RUNTIME_DIR`. When
-there is neither, or when the directory is not on a `tmpfs` or a `ramfs`, `cryl`
-stops with an error and does not start the sandbox.
-
-A `tmpfs` is in memory, but the kernel can write its pages to swap, and swap is
-on the disk. Secrets that were swapped out stay there after the run is over. So
-`cryl` warns when its directory is a `tmpfs` that can swap. Linux 6.4 has the
-`noswap` mount option against that, and `bubblewrap` cannot set it, so mount the
-directory yourself and point `--runtime-dir` at it. On NixOS that is:
-
-```nix
-fileSystems."/run/cryl" = {
-  device = "tmpfs";
-  fsType = "tmpfs";
-  options = [ "noswap" "size=256m" "mode=1777" ];
-};
-```
-
-and `CRYL__RUNTIME_DIR=/run/cryl`. The mode lets every user have runs there,
-which only they can enter. A `ramfs` never swaps, but it also has no size limit.
+The sandbox needs the kernel to allow unprivileged user namespaces, as
+`bubblewrap` does. If it cannot start, `cryl` says so and does not run the
+steps.
 
 The `--nosandbox` argument can be provided to disable the sandbox. When `cryl`
 is running in a sandbox the following arguments will be taken into account:
 
-- `--runtime-dir: string = $XDG_RUNTIME_DIR/cryl` - the directory in memory that
-  has the root of every run
 - `--ro-binds: list<string> = []` - additional read-only bind mounts to add to
   bubblewrap in format `<source>,<source>:<target>,...`
 - `--binds: list<string> = []` - additional bind mounts to add to bubblewrap in

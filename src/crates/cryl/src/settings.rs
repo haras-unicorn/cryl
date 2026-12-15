@@ -65,12 +65,6 @@ pub struct Settings {
   #[arg(long, action = ArgAction::Set, num_args = 0..=1, require_equals = true, default_missing_value = "true", default_value_t = false)]
   pub nosandbox: bool,
 
-  /// Where the sandbox has the root of every run, in memory. It must be on a
-  /// `tmpfs` or a `ramfs`, and a `tmpfs` mounted with `noswap` keeps secrets
-  /// off the disk. Without it, that is `cryl` in `$XDG_RUNTIME_DIR`.
-  #[arg(long)]
-  pub runtime_dir: Option<String>,
-
   /// Additional read-only bind mounts for bubblewrap
   /// Format: `<source>,<source>:<target>,...`
   #[arg(long, value_delimiter = ',')]
@@ -110,7 +104,6 @@ impl Default for Settings {
       max_specification_size: DEFAULT_MAX_SPECIFICATION_SIZE,
       envsubst: false,
       nosandbox: false,
-      runtime_dir: None,
       ro_binds: Vec::new(),
       binds: Vec::new(),
       tools: Vec::new(),
@@ -213,23 +206,6 @@ mod tests {
     assert_eq!(settings.max_steps, 1024);
     assert_eq!(settings.max_specification_size, 1_048_576);
     assert!(settings.binds.is_empty());
-    assert_eq!(settings.runtime_dir, None);
-    Ok(())
-  }
-
-  #[test]
-  fn test_runtime_dir_is_a_setting() -> anyhow::Result<()> {
-    let settings = Settings::merge(
-      &given(&[])?,
-      environment(&[("CRYL__RUNTIME_DIR", "/run/cryl")]),
-    )?;
-    assert_eq!(settings.runtime_dir.as_deref(), Some("/run/cryl"));
-
-    let settings = Settings::merge(
-      &given(&["--runtime-dir=/other"])?,
-      environment(&[("CRYL__RUNTIME_DIR", "/run/cryl")]),
-    )?;
-    assert_eq!(settings.runtime_dir.as_deref(), Some("/other"));
     Ok(())
   }
 
