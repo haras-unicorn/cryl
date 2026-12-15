@@ -81,12 +81,12 @@ anywhere that is not bound from the host leaves nothing on the disk. Every run
 makes a directory of its own with only the user allowed in, in the directory of
 the `--runtime-dir` argument, and removes it when the run ends, also when it
 fails. If `cryl` is killed, the directory stays, in memory, until the next
-reboot. The specification is written there too, and not to a temporary
-directory of the host.
+reboot. The specification is written there too, and not to a temporary directory
+of the host.
 
 Without `--runtime-dir`, that directory is `cryl` in `$XDG_RUNTIME_DIR`. When
-there is neither, or when the directory is not on a `tmpfs` or a `ramfs`,
-`cryl` stops with an error and does not start the sandbox.
+there is neither, or when the directory is not on a `tmpfs` or a `ramfs`, `cryl`
+stops with an error and does not start the sandbox.
 
 A `tmpfs` is in memory, but the kernel can write its pages to swap, and swap is
 on the disk. Secrets that were swapped out stay there after the run is over. So
@@ -103,14 +103,13 @@ fileSystems."/run/cryl" = {
 ```
 
 and `CRYL__RUNTIME_DIR=/run/cryl`. The mode lets every user have runs there,
-which only they can enter. A `ramfs` never swaps, but it also has no size
-limit.
+which only they can enter. A `ramfs` never swaps, but it also has no size limit.
 
 The `--nosandbox` argument can be provided to disable the sandbox. When `cryl`
 is running in a sandbox the following arguments will be taken into account:
 
-- `--runtime-dir: string = $XDG_RUNTIME_DIR/cryl` - the directory in memory
-  that has the root of every run
+- `--runtime-dir: string = $XDG_RUNTIME_DIR/cryl` - the directory in memory that
+  has the root of every run
 - `--ro-binds: list<string> = []` - additional read-only bind mounts to add to
   bubblewrap in format `<source>,<source>:<target>,...`
 - `--binds: list<string> = []` - additional bind mounts to add to bubblewrap in
