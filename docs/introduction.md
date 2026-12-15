@@ -81,10 +81,10 @@ is not bound from the host leaves nothing on the disk. Every run mounts a
 `ramfs` for its root in a mount namespace of its own, which an ordinary user can
 do, and the mount is gone when the run ends, also when `cryl` is killed. The
 specification reaches the sandbox through a pipe and is never written to the
-disk. A `ramfs` is used and not a `tmpfs`, because the kernel can write the pages
-of a `tmpfs` to swap, which is on the disk, and it does not let an ordinary user
-mount one with `noswap`. The price is that a `ramfs` has no size limit, so a run
-can use as much memory as it writes.
+disk. A `ramfs` is used and not a `tmpfs`, because the kernel can write the
+pages of a `tmpfs` to swap, which is on the disk, and it does not let an
+ordinary user mount one with `noswap`. The price is that a `ramfs` has no size
+limit, so a run can use as much memory as it writes.
 
 The sandbox needs the kernel to allow unprivileged user namespaces, as
 `bubblewrap` does. If it cannot start, `cryl` says so and does not run the

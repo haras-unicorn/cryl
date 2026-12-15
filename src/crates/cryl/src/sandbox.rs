@@ -199,7 +199,14 @@ pub fn run(
   arguments.push(specification_inside);
 
   let mut child = Command::new(tools::UNSHARE)
-    .args(["--user", "--map-root-user", "--mount", "--", tools::SH, "-c"])
+    .args([
+      "--user",
+      "--map-root-user",
+      "--mount",
+      "--",
+      tools::SH,
+      "-c",
+    ])
     .arg(mount_and_exec())
     .arg(tools::SH)
     .arg(&root)
