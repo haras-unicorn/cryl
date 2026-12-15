@@ -289,6 +289,8 @@
           pkgs.marksman
           pkgs.release-plz
           pkgs.cargo-edit
+          pkgs.mount
+          pkgs.util-linux
         ];
       in
       {
