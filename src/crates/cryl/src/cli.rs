@@ -3,7 +3,7 @@
 use clap::{ArgAction, Parser, Subcommand};
 use cryl::prelude::*;
 
-use crate::settings::Flags;
+use crate::settings::Settings;
 
 /// cryl - Secret generation tool
 ///
@@ -12,7 +12,8 @@ use crate::settings::Flags;
 ///
 /// Every setting that is a flag here can also be set in the environment as
 /// `CRYL_` and its name upper cased, for example `CRYL_MAX_STEPS`, with commas
-/// between the items of a list. The command line wins over the environment.
+/// between the items of a list. The command line wins over the environment,
+/// and `--name=false` turns an on/off setting off.
 #[derive(Parser, Debug)]
 #[command(name = "cryl")]
 #[command(about = "Secret generation tool")]
@@ -30,7 +31,7 @@ pub enum Commands {
     /// Path to specification file
     spec: String,
     #[command(flatten)]
-    flags: Flags,
+    settings: Settings,
   },
 
   /// Load specification from stdin
@@ -39,7 +40,7 @@ pub enum Commands {
     /// Format of the specification
     format: Format,
     #[command(flatten)]
-    flags: Flags,
+    settings: Settings,
   },
 
   /// Print the JSON Schema of specifications to stdout

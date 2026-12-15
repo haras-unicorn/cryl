@@ -7,7 +7,7 @@ use cryl::prelude::*;
 
 use crate::logging;
 use crate::sandbox;
-use crate::settings::{Flags, Settings};
+use crate::settings::{Given, Settings};
 
 /// Print the JSON Schema of specifications, indented when `pretty`
 pub fn print_schema(pretty: bool) -> CrylResult<()> {
@@ -23,22 +23,22 @@ pub fn print_schema(pretty: bool) -> CrylResult<()> {
 
 /// Run the specification in the file at `path`, in the format of its
 /// extension
-pub fn run_from_path(path: &Path, flags: &Flags) -> CrylResult<()> {
+pub fn run_from_path(path: &Path, given: &Given) -> CrylResult<()> {
   let format = Format::detect_from_path(path)?;
   let content = std::fs::read_to_string(path)?;
-  run(content, format, Some(path), flags)
+  run(content, format, Some(path), given)
 }
 
 /// Run the specification on stdin, in `format`
-pub fn run_from_stdin(format: Format, flags: &Flags) -> CrylResult<()> {
+pub fn run_from_stdin(format: Format, given: &Given) -> CrylResult<()> {
   let mut content = String::new();
   std::io::stdin().read_to_string(&mut content)?;
-  run(content, format, None, flags)
+  run(content, format, None, given)
 }
 
 /// Run one step given on the command line, here and without the sandbox
 pub fn run_commanded(step: Commanded) -> CrylResult<()> {
-  logging::init(&Settings::resolve(&Flags::default())?.log)?;
+  logging::init(&Settings::resolve(&Given::default())?.log)?;
   let invocation = sandbox::invocation(sandbox::received()?, None)?;
   step.run(&DiskContext::new(true, invocation))
 }
@@ -50,12 +50,12 @@ fn run(
   content: String,
   format: Format,
   path: Option<&Path>,
-  flags: &Flags,
+  given: &Given,
 ) -> CrylResult<()> {
   let handoff = sandbox::received()?;
   let settings = match &handoff {
     Some(handoff) => handoff.settings.clone(),
-    None => Settings::resolve(flags)?,
+    None => Settings::resolve(given)?,
   };
   logging::init(&settings.log)?;
 

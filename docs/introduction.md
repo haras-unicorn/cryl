@@ -56,8 +56,11 @@ Every setting in this chapter can also be set in the environment, as `CRYL_`
 and the name of the argument in upper case with underscores, for example
 `CRYL_MAX_STEPS=2048` or `CRYL_DRY_RUN=true`. Lists have commas between their
 items, as in `CRYL_BINDS=./state:/state,./other:/other`. The command line wins
-over the environment, which wins over the defaults. A command line argument can
-turn an on/off setting on, but not off.
+over the environment, which wins over the defaults, and only the arguments you
+type take part: one you leave out does not override the environment. An on/off
+setting is turned on with `--dry-run` and off with `--dry-run=false`, so the
+command line can undo the environment. The value needs the `=`, so that
+`--dry-run` before the specification path does not take the path as its value.
 
 The sandbox has an empty environment, so `cryl` resolves the settings outside
 it and hands the result in. Environment variables that start with

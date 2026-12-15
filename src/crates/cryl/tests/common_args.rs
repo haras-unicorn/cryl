@@ -111,6 +111,48 @@ fn test_dry_run_from_the_environment() -> anyhow::Result<()> {
   Ok(())
 }
 
+/// The command line wins over the environment in both directions: `--name`
+/// turns an on/off setting on and `--name=false` turns it off
+#[test]
+fn test_command_line_turns_settings_off() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let spec = workspace.spec(json!([
+    { "step": "text", "name": "generated.txt", "text": "generated" },
+    {
+      "step": "copy",
+      "direction": "export",
+      "path": workspace.outside("outbox"),
+      "listing": { "type": "flat" }
+    }
+  ]))?;
+
+  workspace
+    .run(&spec)
+    .env("CRYL_DRY_RUN", "true")
+    .arg("--dry-run=false")
+    .assert()
+    .success();
+  assert!(workspace.outside("outbox/generated.txt").exists());
+  Ok(())
+}
+
+/// A flag without a value does not take the specification path as its value,
+/// wherever it is
+#[test]
+fn test_flag_before_the_specification_path() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let spec = workspace.spec(texts(1))?;
+
+  workspace
+    .cryl()
+    .args(["path", "--dry-run", "--nosandbox"])
+    .arg(&spec)
+    .assert()
+    .success();
+  assert!(workspace.work("0.txt").exists());
+  Ok(())
+}
+
 /// A value that is not valid for its setting is refused
 #[test]
 fn test_invalid_setting_is_refused() -> anyhow::Result<()> {
