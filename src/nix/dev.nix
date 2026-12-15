@@ -160,6 +160,7 @@
             "https://raw.githubusercontent.com/DavidAnson/markdownlint/main/schema/markdownlint-config-schema.json";
           first-line-heading = false;
           fenced-code-language = false;
+          line-length.tables = false;
         };
 
         markdownLinkCheckConfig = json.generate "markdown-link-check.json" {
