@@ -283,10 +283,8 @@ mod tests {
 
   #[test]
   fn test_invalid_value_is_refused() -> anyhow::Result<()> {
-    let result = Settings::merge(
-      &given(&[])?,
-      environment(&[("CRYL_MAX_STEPS", "many")]),
-    );
+    let result =
+      Settings::merge(&given(&[])?, environment(&[("CRYL_MAX_STEPS", "many")]));
     assert!(matches!(result, Err(CrylError::Validation(_))));
     Ok(())
   }

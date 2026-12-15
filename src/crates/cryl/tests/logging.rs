@@ -103,9 +103,12 @@ fn test_tools_are_logged_without_secrets() -> anyhow::Result<()> {
 
   assert!(output.status.success());
   let stderr = String::from_utf8_lossy(&output.stderr);
-  assert!(events(&output.stderr).iter().any(
-    |event| event["message"] == "Running the tool" && event["tool"] == "ssh-keygen"
-  ));
+  assert!(
+    events(&output.stderr)
+      .iter()
+      .any(|event| event["message"] == "Running the tool"
+        && event["tool"] == "ssh-keygen")
+  );
   assert!(!stderr.contains("hunter2-hunter2"));
   Ok(())
 }

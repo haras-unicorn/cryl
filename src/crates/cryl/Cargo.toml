@@ -26,7 +26,11 @@ itertools = "0.16.0"
 clap-stdin = "1.0.0"
 config = "0.15.27"
 tracing = "0.1.44"
-tracing-subscriber = { version = "0.3.23", features = ["env-filter", "chrono", "json"] }
+tracing-subscriber = { version = "0.3.23", features = [
+  "env-filter",
+  "chrono",
+  "json",
+] }
 
 [dev-dependencies]
 testcontainers = "0.29.2"

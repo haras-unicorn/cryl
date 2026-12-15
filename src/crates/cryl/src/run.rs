@@ -84,8 +84,10 @@ fn run(
     dry_run = settings.dry_run,
     "Running the specification"
   );
-  let invocation =
-    sandbox::invocation(handoff, Some(SpecificationSource { content, format }))?;
+  let invocation = sandbox::invocation(
+    handoff,
+    Some(SpecificationSource { content, format }),
+  )?;
   let context = DiskContext::new(settings.allow_script, invocation);
   for step in specification.steps {
     step.run(&context, settings.dry_run)?;
