@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0](https://github.com/haras-unicorn/cryl/compare/v0.4.1...v0.5.0) - 2026-12-16
+
+### Added
+
+- overhaul ([#68](https://github.com/haras-unicorn/cryl/pull/68))
+- steps ([#66](https://github.com/haras-unicorn/cryl/pull/66))
+
+### Fixed
+
+- modernize ([#60](https://github.com/haras-unicorn/cryl/pull/60))
+
 ## [0.4.1](https://github.com/haras-unicorn/cryl/compare/v0.4.0...v0.4.1) - 2026-06-10
 
 ### Added
