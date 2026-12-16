@@ -165,6 +165,20 @@ let
     builtins.map (
       step: step.step
     ) downstream.cryl.specifications.${specification}.steps;
+
+  invocationWith =
+    crylConfig:
+    (inputs.haraspkgs.lib.makeFlake {
+      inherit inputs;
+      modules = [
+        selfLib.cryl.modules.flake
+        {
+          cryl = crylConfig // {
+            enable = true;
+          };
+        }
+      ];
+    }).cryl.shellInvocationForPath;
 in
 {
   self.unitTests.flake-module = {
@@ -265,6 +279,38 @@ in
     test-home-has-own-age-path-without-nixos = {
       expr = (homeCrylConfig "separate").sops.age.path;
       expected = "age/separate-alice.txt";
+    };
+
+    test-invocation-is-sandboxed-by-default = {
+      expr = invocationWith { };
+      expected = "cryl path --envsubst --binds $out --env out";
+    };
+
+    test-invocation-adds-sandbox-args-after-the-output-binds = {
+      expr = invocationWith {
+        sandboxArgs = [
+          "--ro-binds"
+          "/some path"
+        ];
+      };
+      expected = "cryl path --envsubst --binds $out --env out --ro-binds '/some path'";
+    };
+
+    test-invocation-adds-extra-args-last = {
+      expr = invocationWith {
+        sandboxArgs = [ "--allow-net" ];
+        extraArgs = [ "--log=debug" ];
+      };
+      expected = "cryl path --envsubst --binds $out --env out --allow-net '--log=debug'";
+    };
+
+    test-invocation-without-sandbox-ignores-sandbox-args = {
+      expr = invocationWith {
+        sandboxed = false;
+        sandboxArgs = [ "--allow-net" ];
+        extraArgs = [ "--log=debug" ];
+      };
+      expected = "cryl path --envsubst --nosandbox '--log=debug'";
     };
   };
 

@@ -18,7 +18,22 @@ true
 
 ## extraArgs
 
-Extra cryl arguments
+Extra cryl arguments, passed whether it runs sandboxed or not\. They are escaped
+for the shell, so `$out` stays as it is\.
+
+_Type:_ list of string
+
+_Default:_
+
+```nix
+[ ]
+```
+
+## sandboxArgs
+
+Extra cryl arguments, passed only when it runs sandboxed, for example
+`--ro-binds` or `--tools`\. They come after the arguments that bind `$out`, and
+are escaped for the shell like `extraArgs`\.
 
 _Type:_ list of string
 

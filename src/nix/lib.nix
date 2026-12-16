@@ -349,7 +349,20 @@
         extraArgs = lib.mkOption {
           type = lib.types.listOf lib.types.str;
           default = [ ];
-          description = "Extra cryl arguments";
+          description = ''
+            Extra cryl arguments, passed whether it runs sandboxed or not. They
+            are escaped for the shell, so `$out` stays as it is.
+          '';
+        };
+
+        sandboxArgs = lib.mkOption {
+          type = lib.types.listOf lib.types.str;
+          default = [ ];
+          description = ''
+            Extra cryl arguments, passed only when it runs sandboxed, for
+            example `--ro-binds` or `--tools`. They come after the arguments
+            that bind `$out`, and are escaped for the shell like `extraArgs`.
+          '';
         };
 
         shellInvocationForPath = lib.mkOption {
@@ -371,11 +384,28 @@
       config = {
         shellInvocationForPath = lib.mkIf config.enable (
           let
-            extraArgs = lib.escapeShellArgs config.extraArgs;
             sandboxArgs =
-              if config.sandboxed then "--binds $out --env out" else "--nosandbox";
+              if config.sandboxed then
+                [
+                  "--binds"
+                  "$out"
+                  "--env"
+                  "out"
+                ]
+                ++ builtins.map lib.escapeShellArg config.sandboxArgs
+              else
+                [ "--nosandbox" ];
+            extraArgs = builtins.map lib.escapeShellArg config.extraArgs;
           in
-          "cryl path --envsubst ${sandboxArgs} ${extraArgs}"
+          lib.concatStringsSep " " (
+            [
+              "cryl"
+              "path"
+              "--envsubst"
+            ]
+            ++ sandboxArgs
+            ++ extraArgs
+          )
         );
 
         specifications = lib.mkIf config.enable (
