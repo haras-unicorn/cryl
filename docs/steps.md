@@ -17,10 +17,10 @@ Some things hold for many steps:
 
 - Paths are relative to the working directory, which the `working-directory`
   step changes.
-- `renew` (`boolean`, `= false`) overwrites what the step makes if it exists.
-  Without it, an existing file is kept. Steps that make two matching files, like
-  a private and a public key, keep the existing private file and make the
-  missing public file from it, so the two always match.
+- Steps that make secrets keep them from run to run, and make them again when
+  they expire or leak. They have `state` and `lifetime` arguments for it, see
+  the [Renewal](./renewal.md) chapter. `copy`, `openbao`, `working-directory`
+  and `manifest` do not make secrets.
 - Files with a `private` name are readable only by their owner.
 
 ## Directory listing
@@ -80,6 +80,13 @@ with `--binds` or `--ro-binds`.
 - `allow_fail` (`boolean`, `= false`): Succeed without copying when the
   directory or a listed file is missing. Useful on the first run, when nothing
   exists yet.
+- `state` (`StateFile`, optional): The state file copies are written down in.
+  Without it, the `state` of the specification. Without either, copies are not
+  written down.
+
+A copy into the working directory of a file in the state is written down as part
+of that file, so what is made from the copy follows the original. See
+[Renewal](./renewal.md#copies).
 
 ### openbao
 
@@ -111,15 +118,15 @@ helps to audit and detect tampering:
 
 - `cryl_version`: The version of `cryl`.
 - `timestamp`: When the step ran (RFC 3339).
-- `cli_hash`: SHA256 hash of the command line `cryl` was started with, before
+- `cli_hash`: SHA512 hash of the command line `cryl` was started with, before
   the sandbox.
-- `working_directory_hash`: SHA256 hash of the canonical working directory
+- `working_directory_hash`: SHA512 hash of the canonical working directory
   `cryl` was started in, before the sandbox.
-- `spec_hash` and `spec_format`: SHA256 hash and format of the specification.
+- `spec_hash` and `spec_format`: SHA512 hash and format of the specification.
 - `tools`: The version and the path of every tool `cryl` can run.
-- `environment_hashes`: SHA256 hashes of the environment variables `cryl` was
+- `environment_hashes`: SHA512 hashes of the environment variables `cryl` was
   started with, by name, before the sandbox.
-- `output_hashes`: SHA256 hashes of all the files in the working directory,
+- `output_hashes`: SHA512 hashes of all the files in the working directory,
   except the manifest itself.
 
 Arguments:
@@ -136,7 +143,6 @@ Writes a text file.
 
 - `name` (`path`): The file to write.
 - `text` (`string`): The content.
-- `renew`
 
 ### json, yaml and toml
 
@@ -144,7 +150,6 @@ Write a value as a file in the format of the step.
 
 - `name` (`path`): The file to write.
 - `value` (`object`): The content.
-- `renew`
 
 ### env
 
@@ -155,7 +160,6 @@ are escaped, and nothing is trimmed.
 - `name` (`path`): The `.env` file to write.
 - `variables` (`DirectoryListing`): The files whose content become the
   variables. Names are upper cased.
-- `renew`
 
 ### mustache
 
@@ -166,16 +170,14 @@ variable names are made as in `env`, and with `.` replaced by `_`, so
 - `name` (`path`): The rendered file.
 - `template` (`string`): The template.
 - `listing` (`DirectoryListing`): The files whose content become the variables.
-- `renew`
 
 ### script
 
-Saves a Nushell script and runs it with `nu` in the working directory. Without
-`renew`, an existing script is neither overwritten nor run again.
+Saves a Nushell script and runs it with `nu` in the working directory. A script
+that is kept is neither overwritten nor run again.
 
 - `name` (`path`): Where to save the script.
 - `text` (`string`): The script.
-- `renew`
 
 A specification can only use this step with the `--allow-script` argument.
 
@@ -189,7 +191,6 @@ Generates an alphanumeric id.
 
 - `name` (`path`): The file to write.
 - `length` (`int`, `= 16`): The number of characters.
-- `renew`
 
 ### key
 
@@ -197,7 +198,6 @@ Generates an alphanumeric key.
 
 - `name` (`path`): The file to write.
 - `length` (`int`, `= 32`): The number of characters.
-- `renew`
 
 ### pin
 
@@ -205,7 +205,6 @@ Generates a numeric PIN.
 
 - `name` (`path`): The file to write.
 - `length` (`int`, `= 8`): The number of digits.
-- `renew`
 
 ### password
 
@@ -215,7 +214,6 @@ memory, 2 iterations and 1 thread.
 - `private` (`path`): The password.
 - `public` (`path`): The hash.
 - `length` (`int`, `= 16`): The number of characters in the password.
-- `renew`
 
 ### password-crypt-3
 
@@ -226,7 +224,31 @@ it.
 - `private` (`path`): The password.
 - `public` (`path`): The hash.
 - `length` (`int`, `= 16`): The number of characters in the password.
-- `renew`
+
+## Algorithms
+
+The steps that make keys follow the NSA's guidance for national security
+systems: CNSA 2.0, the post-quantum suite, and CNSA 1.0, the classical suite it
+still accepts while systems move. The default of a step is the best algorithm
+that the bundled tools can make. Hashes are SHA-512.
+
+No algorithm is ever removed, because servers take years to move. One that
+neither suite approves still works, and the step logs a warning with `tracing`,
+which shows at the default log level. The warning comes from the step every time
+it runs, also when it keeps an existing key. Pick the older algorithm only for
+what can not use the default.
+
+| Step            | Default           | Others                  | Warns            |
+| --------------- | ----------------- | ----------------------- | ---------------- |
+| `tls-*`         | `ml-dsa-87`       | `ec-p384`, `rsa` (4096) | `ec` (P-256)     |
+| `ssh-key`       | `ecdsa-p384`      |                         | `ed25519`        |
+| `wireguard-key` | Curve25519        |                         | always, no other |
+| `age-key`       | ML-KEM-768 hybrid |                         |                  |
+
+OpenSSH has no key type from the post-quantum suite of the NSA yet, so `ssh-key`
+defaults to the classical one that CNSA 1.0 approves. WireGuard only has
+Curve25519 keys. Its author has said that a post-quantum version is being
+planned. Until it exists, give every peer a preshared key.
 
 ## Key pairs
 
@@ -238,13 +260,15 @@ Each of these writes the private key to `private` and the public key to
 Generates an [age] key pair with `age-keygen`. The public key is the recipient
 that the `sops` step encrypts for, and the private key decrypts.
 
-- `private` (`path`), `public` (`path`), `renew`
+- `private` (`path`), `public` (`path`)
 
 ### ssh-key
 
-Generates an ed25519 SSH key pair with `ssh-keygen`.
+Generates an SSH key pair with `ssh-keygen`.
 
-- `private` (`path`), `public` (`path`), `renew`
+- `private` (`path`), `public` (`path`)
+- `algorithm` (`"ecdsa-p384"` or `"ed25519"`, `= "ecdsa-p384"`): The key
+  algorithm. `ed25519` is not approved by the NSA and warns.
 - `comment` (`string`): The comment of the key, for example an email or a host
   name.
 - `password` (`path`, optional): A file whose content is the passphrase that
@@ -252,16 +276,16 @@ Generates an ed25519 SSH key pair with `ssh-keygen`.
 
 ### wireguard-key
 
-Generates a [WireGuard] key pair.
+Generates a [WireGuard] key pair. It warns every time, because WireGuard keys
+are not post-quantum.
 
-- `private` (`path`), `public` (`path`), `renew`
+- `private` (`path`), `public` (`path`)
 
 ### ceph-key
 
 Generates a CephFS key.
 
 - `name` (`path`): The file to write.
-- `renew`
 
 ## Secret sharing
 
@@ -271,14 +295,14 @@ Splits a key into [Shamir] shares and rebuilds it from them.
 
 Saves the shares as `<prefix>-0`, `<prefix>-1` and so on. Any `threshold` of
 them rebuild the key. The key is trimmed before it is split. Shares of different
-splits do not combine, so without `renew` the shares are kept only when all of
-them exist, and some missing is an error.
+splits do not combine, so the shares are kept only when all of them exist, and
+some missing is an error. They are tracked by the first one, `<prefix>-0`: mark
+it as leaked to split again.
 
 - `key` (`path`): The key to split.
 - `prefix` (`path`): The path prefix of the shares.
 - `threshold` (`int`): The number of shares that rebuild the key.
 - `shares` (`int`): The number of shares.
-- `renew`
 
 ### key-combine
 
@@ -289,7 +313,6 @@ SSH keys keep working.
 - `shares` (`list<path>`): The share files, at least `threshold` of them.
 - `threshold` (`int`): The number of shares that rebuild the key, as it was
   given to `key-split`.
-- `renew`
 
 ## SOPS
 
@@ -297,15 +320,14 @@ SSH keys keep working.
 
 Collects the listed files into a YAML file, and encrypts it with [SOPS] for an
 age recipient. The keys are the paths with `-` between their parts, or the map
-keys. Nothing is trimmed. Without `renew`, an existing plain file is kept, and a
-missing encrypted file is made from it.
+keys. Nothing is trimmed. It is made again whenever a file it collects changes,
+and it is always made again as a whole, with a new plain file.
 
 - `age` (`path`): The file with the age recipient, a public age key. Usually it
   is the `public` file of an `age-key` step.
 - `secrets` (`DirectoryListing`): The files whose content become the secrets.
 - `private` (`path`): The plain YAML file.
 - `public` (`path`): The encrypted YAML file.
-- `renew`
 
 The `private` file contains the secrets in plain text, so handle it with care.
 
@@ -313,17 +335,21 @@ The `private` file contains the secrets in plain text, so handle it with care.
 
 The TLS steps make a chain of certificates. All of them write the private key to
 `private` and the certificate to `public`, and all of them write the OpenSSL
-configuration they used to `config`. Without `renew`, an existing private key is
-kept and a missing certificate is made from it.
+configuration they used to `config`. A certificate that is made again, because
+it expired or the CA that signed it changed, is signed again with the same
+private key. A key that leaked is replaced.
 
 Arguments that all of them have:
 
 - `common_name` (`string`): The common name, for example `example.com`.
 - `organization` (`string`): The organization.
 - `config` (`path`): The OpenSSL configuration of the certificate.
-- `private` (`path`), `public` (`path`), `renew`
-- `algorithm` (`"ec"` or `"rsa"`, `= "ec"`): The key algorithm. `ec` is the
-  prime256v1 curve and `rsa` is 4096 bits.
+- `private` (`path`), `public` (`path`)
+- `algorithm` (`"ml-dsa-87"`, `"ec-p384"`, `"ec"` or `"rsa"`, `= "ml-dsa-87"`):
+  The key algorithm. `ml-dsa-87` is post-quantum, but many TLS clients and
+  servers do not know it yet. `ec-p384` is the P-384 curve, `rsa` is 4096 bits,
+  and `ec` is the prime256v1 curve, which the NSA does not approve and warns.
+  Certificates are signed with SHA-512.
 - `days` (`int`, `= 3650`): The days the certificate is valid.
 
 ### tls-root

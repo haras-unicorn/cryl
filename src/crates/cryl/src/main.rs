@@ -13,29 +13,41 @@
 #![deny(clippy::allow_attributes_without_reason)]
 
 mod cli;
+mod logging;
 mod run;
 mod sandbox;
+mod settings;
 
 use std::path::Path;
 
-use clap::Parser;
+use clap::{CommandFactory, FromArgMatches};
 use cryl::CrylResult;
 
 use crate::cli::{Cli, Commands};
+use crate::settings::{Given, Settings};
 
 fn main() -> CrylResult<()> {
-  match Cli::parse().command {
+  let matches = Cli::command().get_matches();
+  let command = Cli::from_arg_matches(&matches)
+    .unwrap_or_else(|error| error.exit())
+    .command;
+  let given = |settings: &Settings| match matches.subcommand() {
+    Some((_, matches)) => Given::new(settings, matches),
+    None => Ok(Given::default()),
+  };
+  match command {
     Commands::Schema { pretty } => run::print_schema(pretty),
-    Commands::Path {
-      spec,
-      common,
-      sandbox,
-    } => run::run_from_path(Path::new(&spec), &common, &sandbox),
-    Commands::Stdin {
+    Commands::Path { spec, settings } => {
+      run::run_from_path(Path::new(&spec), &given(&settings)?)
+    }
+    Commands::Stdin { format, settings } => {
+      run::run_from_stdin(format, &given(&settings)?)
+    }
+    Commands::Leak {
+      state,
+      secret,
       format,
-      common,
-      sandbox,
-    } => run::run_from_stdin(format, &common, &sandbox),
+    } => run::leak(&state, format, &secret),
     Commands::Step(step) => run::run_commanded(step),
   }
 }

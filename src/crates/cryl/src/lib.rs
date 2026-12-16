@@ -18,23 +18,24 @@
 #![deny(clippy::allow_attributes_without_reason)]
 
 mod common;
-pub mod context;
 pub mod schema;
 pub mod steps;
 pub mod tools;
 
 pub use common::{
   Access, CrylError, CrylResult, Direction, DirectoryListing, Format,
-  MultiCrylError, TlsAlgorithm, deserialize, serialize,
+  MultiCrylError, Name, TlsAlgorithm, deserialize, serialize,
 };
+pub use common::{context, state};
 
 /// What running steps takes, for `use cryl::prelude::*`
 pub mod prelude {
+  pub use crate::common::Renewal;
   pub use crate::common::{
     Access, CrylError, CrylResult, Direction, DirectoryListing, Format,
     deserialize,
   };
-  pub use crate::context::{
+  pub use crate::common::{
     Context, DiskContext, Invocation, SpecificationSource,
   };
   pub use crate::schema::Specification;

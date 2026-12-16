@@ -1,12 +1,21 @@
 //! CLI argument parsing for cryl
 
-use clap::{ArgAction, Args, Parser, Subcommand};
+use std::path::PathBuf;
+
+use clap::{ArgAction, Parser, Subcommand};
 use cryl::prelude::*;
+
+use crate::settings::Settings;
 
 /// cryl - Secret generation tool
 ///
 /// A high-performance, sandboxed CLI tool for generating, encrypting, and
 /// managing infrastructure secrets.
+///
+/// Every setting that is a flag here can also be set in the environment as
+/// `CRYL__` and its name upper cased, for example `CRYL__MAX_STEPS`, with commas
+/// between the items of a list. The command line wins over the environment,
+/// and `--name=false` turns an on/off setting off.
 #[derive(Parser, Debug)]
 #[command(name = "cryl")]
 #[command(about = "Secret generation tool")]
@@ -24,9 +33,7 @@ pub enum Commands {
     /// Path to specification file
     spec: String,
     #[command(flatten)]
-    common: CommonArgs,
-    #[command(flatten)]
-    sandbox: SandboxArgs,
+    settings: Settings,
   },
 
   /// Load specification from stdin
@@ -35,9 +42,7 @@ pub enum Commands {
     /// Format of the specification
     format: Format,
     #[command(flatten)]
-    common: CommonArgs,
-    #[command(flatten)]
-    sandbox: SandboxArgs,
+    settings: Settings,
   },
 
   /// Print the JSON Schema of specifications to stdout
@@ -47,100 +52,20 @@ pub enum Commands {
     pretty: bool,
   },
 
+  /// Mark a secret as leaked in a state file, so the next run that makes it
+  /// replaces it, and what is made from it is made again
+  Leak {
+    /// Path of the state file
+    state: PathBuf,
+    /// Path of the secret, as the state file has it: relative to the state
+    /// file
+    secret: String,
+    /// Format of the state file. Without it, the extension decides.
+    #[arg(long)]
+    format: Option<Format>,
+  },
+
   /// Run one step in the current working directory, without the sandbox
   #[command(subcommand)]
   Step(Commanded),
-}
-
-#[derive(Args, Debug, Clone)]
-pub struct CommonArgs {
-  /// Skip the steps that send anything out of the working directory
-  #[arg(long)]
-  pub dry_run: bool,
-
-  /// Allow the script step
-  #[arg(long)]
-  pub allow_script: bool,
-
-  /// Maximum allowed steps
-  #[arg(long, default_value = "1024")]
-  pub max_steps: usize,
-
-  /// Maximum allowed specification size in bytes
-  #[arg(long, default_value = "1048576")]
-  pub max_specification_size: usize,
-
-  /// Turn on logging from modules
-  #[arg(long)]
-  pub verbose: bool,
-
-  /// Turn on logging from tools (implies verbose)
-  #[arg(long)]
-  pub very_verbose: bool,
-
-  /// Stay in current working directory (non-sandboxed only)
-  #[arg(long)]
-  pub stay: bool,
-
-  /// Don't remove working directory contents (non-sandboxed only)
-  #[arg(long)]
-  pub keep: bool,
-
-  /// Run envsubst on the specification before running (only in `${foo}` format)
-  #[arg(long)]
-  pub envsubst: bool,
-}
-
-#[derive(Args, Debug, Clone)]
-pub struct SandboxArgs {
-  /// Don't use sandbox while running
-  #[arg(long)]
-  pub nosandbox: bool,
-
-  /// Additional read-only bind mounts for bubblewrap
-  /// Format: `<target and source>,<target>:<source>,...`
-  #[arg(long, value_delimiter = ',')]
-  pub ro_binds: Vec<BindMount>,
-
-  /// Additional bind mounts for bubblewrap
-  /// Format: `<target and source>,<target>:<source>,...`
-  #[arg(long, value_delimiter = ',')]
-  pub binds: Vec<BindMount>,
-
-  /// Additional tool binaries for bubblewrap PATH
-  #[arg(long, value_delimiter = ',')]
-  pub tools: Vec<String>,
-
-  /// Environment variables to pass through
-  #[arg(long, value_delimiter = ',')]
-  pub env: Vec<String>,
-
-  /// Allow network while running
-  #[arg(long)]
-  pub allow_net: bool,
-}
-
-#[derive(Clone, Debug)]
-pub struct BindMount {
-  pub source: String,
-  pub target: Option<String>,
-}
-
-impl std::str::FromStr for BindMount {
-  type Err = &'static str;
-
-  fn from_str(s: &str) -> Result<Self, Self::Err> {
-    let parts = s.split(':').collect::<Vec<_>>();
-    match parts.len() {
-      1 => Ok(BindMount {
-        source: String::from(parts[0]),
-        target: None,
-      }),
-      2 => Ok(BindMount {
-        source: String::from(parts[0]),
-        target: Some(String::from(parts[1])),
-      }),
-      _ => Err("Invalid bind mount format. Use 'path' or 'source:target'"),
-    }
-  }
 }

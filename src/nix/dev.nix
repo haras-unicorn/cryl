@@ -66,7 +66,6 @@
             "bwrap"
             "cachix"
             "chdir"
-            "chrono"
             "clearenv"
             "clippy"
             "cryl"
@@ -85,6 +84,7 @@
             "haraspkgs"
             "hostnames"
             "itertools"
+            "jiff"
             "keygen"
             "keyid"
             "keypair"
@@ -147,6 +147,19 @@
             "hashicorp"
             "goarch"
             "setcap"
+            "cnsa"
+            "preshared"
+            "pkeyopts"
+            "secp"
+            "nistp"
+            "mountinfo"
+            "ramfs"
+            "noswap"
+            "btrfs"
+            "relatime"
+            "subvol"
+            "nosuid"
+            "nodev"
           ];
         };
 
@@ -155,6 +168,7 @@
             "https://raw.githubusercontent.com/DavidAnson/markdownlint/main/schema/markdownlint-config-schema.json";
           first-line-heading = false;
           fenced-code-language = false;
+          line-length.tables = false;
         };
 
         markdownLinkCheckConfig = json.generate "markdown-link-check.json" {
@@ -275,6 +289,8 @@
           pkgs.marksman
           pkgs.release-plz
           pkgs.cargo-edit
+          pkgs.mount
+          pkgs.util-linux
         ];
       in
       {
@@ -639,6 +655,7 @@
             commands = ''
               ${cargoSetup}
               SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt \
+                TMPDIR=/dev/shm \
                 cargo test
             '';
           };

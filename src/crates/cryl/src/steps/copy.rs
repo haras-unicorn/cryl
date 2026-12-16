@@ -4,11 +4,10 @@ use std::path::{Path, PathBuf};
 
 use clap_stdin::FileOrStdin;
 
-use crate::common::{Access, Direction};
 use crate::common::{
-  CrylError, CrylResult, DirectoryListing, Format, deserialize, relative_inside,
+  Access, Context, CrylError, CrylResult, Direction, DirectoryListing, Format,
+  Renewal, State, StateFile, deserialize, key_of, relative_inside,
 };
-use crate::context::Context;
 use crate::steps::Step;
 
 /// Copy listed files between the working directory and another directory,
@@ -18,6 +17,10 @@ use crate::steps::Step;
 /// the working directory on export. Its keys are the paths the files get on
 /// the other side, so a map listing renames them. A single file copy inside
 /// the working directory is an import from `.` with a one entry map.
+///
+/// A copy into the working directory of a file the state keeps track of is
+/// kept track of as part of that file, so what is made from the copy follows
+/// the original. Copies of other files, like imports, are not.
 #[derive(
   Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
@@ -32,6 +35,11 @@ pub struct Arguments {
   /// Succeed without copying when the directory or a listed file is missing
   #[serde(default)]
   pub allow_fail: bool,
+  /// The state file copies are kept track of in, which is the `state` of
+  /// the specification if it has one. Without either, copies are not kept
+  /// track of.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub state: Option<StateFile>,
 }
 
 /// Copy listed files between the working directory and another directory,
@@ -50,6 +58,12 @@ pub struct Command {
   /// Succeed without copying when the directory or a listed file is missing
   #[arg(long)]
   pub allow_fail: bool,
+  /// Path of the state file copies are kept track of in
+  #[arg(long)]
+  pub state: Option<PathBuf>,
+  /// Format of the state file. Without it, the extension decides.
+  #[arg(long, requires = "state")]
+  pub state_format: Option<Format>,
 }
 
 impl TryFrom<Command> for Arguments {
@@ -61,6 +75,9 @@ impl TryFrom<Command> for Arguments {
       path: command.path,
       listing: deserialize(&command.listing.contents()?, command.format)?,
       allow_fail: command.allow_fail,
+      state: command
+        .state
+        .map(|path| StateFile::new(path, command.state_format)),
     })
   }
 }
@@ -86,15 +103,17 @@ impl Step for Copy {
       path,
       listing,
       allow_fail,
+      ..
     } = &self.arguments;
 
-    let working_directory = PathBuf::from(".");
+    let working_directory = context.current_directory()?;
+    let other_side = working_directory.join(path);
     let (source, destination) = match direction {
-      Direction::Import => (path, &working_directory),
-      Direction::Export => (&working_directory, path),
+      Direction::Import => (&other_side, &working_directory),
+      Direction::Export => (&working_directory, &other_side),
     };
 
-    if !source.is_dir() {
+    if !context.is_dir(source) {
       if *allow_fail {
         return Ok(());
       }
@@ -103,17 +122,17 @@ impl Step for Copy {
       )));
     }
 
-    for (key, content) in context.list(source, listing, *allow_fail, "/")? {
-      let relative = relative_inside(Path::new(&key))?;
-      context.write(
-        &destination.join(relative),
-        &content,
-        Access::Private,
-        true,
-      )?;
+    let mut copies = Vec::new();
+    for (listed, content) in context.list_in(source, listing, *allow_fail)? {
+      let to = destination.join(listed.name.to_path()?);
+      context.write(&to, &content, Access::Private, Renewal::Replace)?;
+      copies.push(Copied {
+        from: source.join(&listed.path),
+        to,
+      });
     }
 
-    Ok(())
+    self.keep_track(context, &working_directory, &copies)
   }
 
   fn exports(&self) -> bool {
@@ -121,13 +140,57 @@ impl Step for Copy {
   }
 }
 
+/// A file a copy wrote, and the file it copied
+struct Copied {
+  from: PathBuf,
+  to: PathBuf,
+}
+
+impl Copy {
+  /// Write down the copies of files the state keeps track of that went into
+  /// the working directory, after the copy, so that a copy of the state file
+  /// itself is the state that is written to
+  fn keep_track<C: Context>(
+    &self,
+    context: &C,
+    working_directory: &Path,
+    copies: &[Copied],
+  ) -> CrylResult<()> {
+    let file = self.arguments.state.as_ref().or(context.default_state());
+    let Some(file) = file else {
+      return Ok(());
+    };
+    let mut state = State::load(context, file)?;
+    let key = |path: &Path| key_of(working_directory, file.path(), path);
+    let mut changed = false;
+    let inside = |path: &Path| {
+      path
+        .strip_prefix(working_directory)
+        .is_ok_and(|relative| relative_inside(relative).is_ok())
+    };
+    for copied in copies {
+      if !inside(&copied.to) {
+        continue;
+      }
+      let from = key(&copied.from);
+      if state.entry(&from).is_some() {
+        changed |= state.record_copy(&key(&copied.to), &from);
+      }
+    }
+    if changed {
+      state.store(context, file)?;
+    }
+    Ok(())
+  }
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::common::DiskContext;
   use crate::common::TempCurrentDir;
-  use crate::context::DiskContext;
   use serial_test::serial;
-  use std::collections::HashMap;
+
   use std::str::FromStr;
 
   fn map(entries: &[(&str, &str)]) -> DirectoryListing {
@@ -135,7 +198,7 @@ mod tests {
       entries
         .iter()
         .map(|(to, from)| (to.to_string(), PathBuf::from(from)))
-        .collect::<HashMap<_, _>>(),
+        .collect(),
     )
   }
 
@@ -149,6 +212,7 @@ mod tests {
       path: path.to_path_buf(),
       listing,
       allow_fail: false,
+      state: None,
     })
     .run(&DiskContext::default())
   }
@@ -216,6 +280,52 @@ mod tests {
 
   #[test]
   #[serial(working_directory)]
+  fn test_copies_of_tracked_files_are_kept_track_of() -> anyhow::Result<()> {
+    let temp = TempCurrentDir::new()?;
+    std::fs::create_dir("work")?;
+    std::env::set_current_dir("work")?;
+    let file = StateFile::new(PathBuf::from("state.toml"), None);
+    let context = DiskContext::default().with_state(Some(file.clone()));
+    let mut state = State::default();
+    state.record("key", &[], &[], None, jiff::Timestamp::now())?;
+    state.store(&context, &file)?;
+    std::fs::write("key", "secret")?;
+    std::fs::write("imported", "not kept track of")?;
+    let outside = temp.path().join("outside");
+    let copy = |direction, path: &Path, listing| {
+      Copy::new(Arguments {
+        direction,
+        path: path.to_path_buf(),
+        listing,
+        allow_fail: false,
+        state: None,
+      })
+      .run(&context)
+    };
+
+    let listing = map(&[("copy", "key"), ("other", "imported")]);
+    copy(Direction::Import, Path::new("."), listing.clone())?;
+    copy(Direction::Import, Path::new("."), listing)?;
+    copy(Direction::Export, &outside, map(&[("exported", "key")]))?;
+    copy(
+      Direction::Export,
+      Path::new("sub"),
+      map(&[("inner", "key")]),
+    )?;
+
+    let state = State::load(&context, &file)?;
+    let copied = state.entry("copy");
+    assert_eq!(copied.map(|entry| entry.version), Some(1));
+    assert_eq!(state.owner("copy"), "key");
+    assert_eq!(state.owner("sub/inner"), "key");
+    assert!(state.entry("other").is_none());
+    assert!(state.entry("../outside/exported").is_none());
+    assert_eq!(std::fs::read_to_string(outside.join("exported"))?, "secret");
+    Ok(())
+  }
+
+  #[test]
+  #[serial(working_directory)]
   fn test_copy_overwrites() -> anyhow::Result<()> {
     let _temp = TempCurrentDir::new()?;
     std::fs::write("from.txt", "new")?;
@@ -243,6 +353,7 @@ mod tests {
       path: missing,
       listing,
       allow_fail: true,
+      state: None,
     })
     .run(&DiskContext::default())?;
     Ok(())
@@ -282,6 +393,7 @@ mod tests {
         path: PathBuf::from("other"),
         listing: DirectoryListing::Flat,
         allow_fail: false,
+        state: None,
       })
     };
     assert!(!step(Direction::Import).exports());
@@ -301,6 +413,8 @@ mod tests {
       format: Format::Json,
       listing: FileOrStdin::from_str(&listing_path.to_string_lossy())?,
       allow_fail: true,
+      state: None,
+      state_format: None,
     })?;
 
     assert_eq!(arguments.direction, Direction::Export);

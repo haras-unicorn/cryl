@@ -1,14 +1,15 @@
 //! The `env` step: write listed files as a `.env` file
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use clap_stdin::FileOrStdin;
 
+use crate::common::Context;
+use crate::common::Renewal;
 use crate::common::{
-  Access, CrylError, CrylResult, DirectoryListing, Format, deserialize,
+  Access, CrylError, CrylResult, DirectoryListing, Format, Listed, deserialize,
 };
-use crate::context::Context;
-use crate::steps::Step;
+use crate::steps::Secret;
 
 /// Write the listed files of the working directory as a `.env` file, one
 /// `NAME="content"` line each. Names are the listed paths with `_` between
@@ -24,9 +25,6 @@ pub struct Arguments {
   pub name: PathBuf,
   /// Files whose content become the variables
   pub variables: DirectoryListing,
-  /// Overwrite the file if it exists
-  #[serde(default)]
-  pub renew: bool,
 }
 
 /// Write listed files of the working directory as a `.env` file. The listing
@@ -39,9 +37,6 @@ pub struct Command {
   pub format: Format,
   /// Listing of the files whose content become the variables, `-` for stdin
   pub variables: FileOrStdin,
-  /// Overwrite the file if it exists
-  #[arg(long)]
-  pub renew: bool,
 }
 
 impl TryFrom<Command> for Arguments {
@@ -51,7 +46,6 @@ impl TryFrom<Command> for Arguments {
     Ok(Self {
       name: command.name,
       variables: deserialize(&command.variables.contents()?, command.format)?,
-      renew: command.renew,
     })
   }
 }
@@ -62,7 +56,7 @@ pub struct Env {
   arguments: Arguments,
 }
 
-impl Step for Env {
+impl Secret for Env {
   type Schema = Arguments;
   type Command = Command;
   type Arguments = Arguments;
@@ -71,54 +65,48 @@ impl Step for Env {
     Self { arguments }
   }
 
-  fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
-    let Arguments {
-      name,
-      variables,
-      renew,
-    } = &self.arguments;
+  fn secret(&self) -> PathBuf {
+    self.arguments.name.clone()
+  }
+
+  fn make<C: Context>(&self, context: &C, renewal: Renewal) -> CrylResult<()> {
+    let Arguments { name, variables } = &self.arguments;
     let mut lines = context
-      .list(Path::new("."), variables, false, "_")?
+      .list(variables)?
       .into_iter()
-      .map(|(key, content)| {
+      .map(|(Listed { name, .. }, content)| {
         let escaped = String::from_utf8_lossy(&content)
           .replace('\\', "\\\\")
           .replace('\n', "\\n")
           .replace('\r', "\\r")
           .replace('"', "\\\"");
-        format!("{}=\"{escaped}\"", key.to_uppercase())
+        format!("{}=\"{escaped}\"", name.joined("_").to_uppercase())
       })
       .collect::<Vec<_>>();
     lines.sort();
-    context.write(name, lines.join("\n").as_bytes(), Access::Private, *renew)
-  }
-
-  fn exports(&self) -> bool {
-    false
+    context.write(name, lines.join("\n").as_bytes(), Access::Private, renewal)
   }
 }
 
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::common::DiskContext;
   use crate::common::TempCurrentDir;
-  use crate::context::DiskContext;
   use serial_test::serial;
-  use std::collections::HashMap;
   use std::os::unix::fs::PermissionsExt;
   use std::str::FromStr;
 
   fn env(
     name: &str,
     variables: DirectoryListing,
-    renew: bool,
+    renewal: Renewal,
   ) -> CrylResult<()> {
     Env::new(Arguments {
       name: PathBuf::from(name),
       variables,
-      renew,
     })
-    .run(&DiskContext::default())
+    .make(&DiskContext::default(), renewal)
   }
 
   fn map(entries: &[(&str, &str)]) -> DirectoryListing {
@@ -126,7 +114,7 @@ mod tests {
       entries
         .iter()
         .map(|(key, path)| (key.to_string(), PathBuf::from(path)))
-        .collect::<HashMap<_, _>>(),
+        .collect(),
     )
   }
 
@@ -141,7 +129,7 @@ mod tests {
     env(
       "out/.env",
       map(&[("db_user", "vars/user"), ("db_quoted", "vars/quoted")]),
-      false,
+      Renewal::Keep,
     )?;
 
     assert_eq!(
@@ -160,7 +148,7 @@ mod tests {
     std::fs::create_dir_all("db")?;
     std::fs::write("db/user", "admin")?;
 
-    env(".env", DirectoryListing::Deep, false)?;
+    env(".env", DirectoryListing::Deep, Renewal::Keep)?;
 
     assert_eq!(std::fs::read_to_string(".env")?, "DB_USER=\"admin\"");
     Ok(())
@@ -170,7 +158,7 @@ mod tests {
   #[serial(working_directory)]
   fn test_env_missing_file() -> anyhow::Result<()> {
     let _temp = TempCurrentDir::new()?;
-    assert!(env(".env", map(&[("a", "missing")]), false).is_err());
+    assert!(env(".env", map(&[("a", "missing")]), Renewal::Keep).is_err());
     Ok(())
   }
 
@@ -181,10 +169,10 @@ mod tests {
     std::fs::write("value", "new")?;
     std::fs::write(".env", "existing")?;
 
-    env(".env", map(&[("a", "value")]), false)?;
+    env(".env", map(&[("a", "value")]), Renewal::Keep)?;
     assert_eq!(std::fs::read_to_string(".env")?, "existing");
 
-    env(".env", map(&[("a", "value")]), true)?;
+    env(".env", map(&[("a", "value")]), Renewal::Replace)?;
     assert_eq!(std::fs::read_to_string(".env")?, "A=\"new\"");
     Ok(())
   }
@@ -199,7 +187,6 @@ mod tests {
       name: PathBuf::from(".env"),
       format: Format::Yaml,
       variables: FileOrStdin::from_str("listing.yaml")?,
-      renew: false,
     })?;
 
     assert!(matches!(arguments.variables, DirectoryListing::Map(_)));

@@ -2,16 +2,19 @@
 
 use std::path::PathBuf;
 
+use crate::common::Context;
+use crate::common::Renewal;
 use crate::common::{
   Access, CrylResult, TlsAlgorithm, build_basic_constraints,
   build_intermediary_final_config, build_intermediary_request_config,
 };
-use crate::context::Context;
-use crate::steps::{Step, tls};
+use crate::steps::{Secret, tls};
 
 /// Generate a TLS intermediary CA: a private key, a request for it, and the
-/// certificate a CA signs for it. Without `renew`, an existing private key is
-/// kept and a missing certificate is made from it, so the two always match.
+/// certificate a CA signs for it. The private key is kept as long as the
+/// state says so, and the certificate is made from it, so the two always
+/// match. The state keeps track of the private key, which is made from the
+/// private key of the CA that signs it.
 #[derive(
   Debug,
   Clone,
@@ -54,10 +57,6 @@ pub struct Arguments {
   #[serde(default = "default_days")]
   #[arg(long, default_value_t = default_days())]
   pub days: u32,
-  /// Overwrite the key and the certificate if they exist
-  #[serde(default)]
-  #[arg(long)]
-  pub renew: bool,
 }
 
 /// See [`Arguments`]
@@ -66,16 +65,23 @@ pub struct TlsIntermediary {
   arguments: Arguments,
 }
 
-impl Step for TlsIntermediary {
+impl Secret for TlsIntermediary {
   type Schema = Arguments;
   type Command = Arguments;
   type Arguments = Arguments;
 
+  const KEEPS_KEY: bool = true;
+
   fn new(arguments: Arguments) -> Self {
+    arguments.algorithm.warn_if_unapproved("tls-intermediary");
     Self { arguments }
   }
 
-  fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
+  fn secret(&self) -> PathBuf {
+    self.arguments.private.clone()
+  }
+
+  fn make<C: Context>(&self, context: &C, renewal: Renewal) -> CrylResult<()> {
     let Arguments {
       common_name,
       organization,
@@ -90,7 +96,6 @@ impl Step for TlsIntermediary {
       algorithm,
       pathlen,
       days,
-      renew,
     } = &self.arguments;
     let authority = tls::Authority {
       public: ca_public,
@@ -110,10 +115,20 @@ impl Step for TlsIntermediary {
         request_config,
         request_config_content.as_bytes(),
         Access::Public,
-        true,
+        Renewal::Replace,
       )?;
-      context.write(config, config_content.as_bytes(), Access::Public, true)?;
-      context.write(request, &request_content, Access::Public, true)?;
+      context.write(
+        config,
+        config_content.as_bytes(),
+        Access::Public,
+        Renewal::Replace,
+      )?;
+      context.write(
+        request,
+        &request_content,
+        Access::Public,
+        Renewal::Replace,
+      )?;
       tls::sign(context, &request_content, authority, &config_content, *days)
     };
     let generate = || -> CrylResult<(Vec<u8>, Vec<u8>)> {
@@ -121,11 +136,7 @@ impl Step for TlsIntermediary {
       let certificate = certify(&key)?;
       Ok((key, certificate))
     };
-    context.write_pair(private, public, *renew, generate, certify)
-  }
-
-  fn exports(&self) -> bool {
-    false
+    context.write_pair(private, public, renewal, generate, certify)
   }
 }
 
@@ -140,9 +151,10 @@ fn default_days() -> u32 {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::context::DiskContext;
+  use crate::common::DiskContext;
   use crate::steps::tls::testing::{certificate_text, matches, verifies};
   use crate::steps::tls_root::{self, TlsRoot};
+  use clap::ValueEnum;
   use std::path::Path;
   use tempfile::TempDir;
 
@@ -157,18 +169,17 @@ mod tests {
       config: path(temp, "ca.conf"),
       private: path(temp, "ca.key"),
       public: path(temp, "ca.crt"),
-      algorithm: TlsAlgorithm::Ec,
+      algorithm: TlsAlgorithm::default(),
       pathlen: -1,
       days: 30,
-      renew: false,
     })
-    .run(&DiskContext::default())
+    .make(&DiskContext::default(), Renewal::Keep)
   }
 
   fn tls_intermediary(
     temp: &TempDir,
     algorithm: TlsAlgorithm,
-    renew: bool,
+    renewal: Renewal,
   ) -> CrylResult<()> {
     TlsIntermediary::new(Arguments {
       common_name: "Test Intermediary CA".to_string(),
@@ -184,9 +195,8 @@ mod tests {
       algorithm,
       pathlen: 0,
       days: 30,
-      renew,
     })
-    .run(&DiskContext::default())
+    .make(&DiskContext::default(), renewal)
   }
 
   fn certificate(temp: &TempDir) -> PathBuf {
@@ -199,10 +209,10 @@ mod tests {
 
   #[test]
   fn test_tls_intermediary() -> anyhow::Result<()> {
-    for algorithm in [TlsAlgorithm::Ec, TlsAlgorithm::Rsa] {
+    for algorithm in TlsAlgorithm::value_variants().iter().copied() {
       let temp = TempDir::new()?;
       tls_root(&temp)?;
-      tls_intermediary(&temp, algorithm, false)?;
+      tls_intermediary(&temp, algorithm, Renewal::Keep)?;
 
       let root: &Path = &path(&temp, "ca.crt");
       assert!(verifies(root, &[], &certificate(&temp))?);
@@ -221,19 +231,19 @@ mod tests {
   {
     let temp = TempDir::new()?;
     tls_root(&temp)?;
-    tls_intermediary(&temp, TlsAlgorithm::Ec, false)?;
+    tls_intermediary(&temp, TlsAlgorithm::Ec, Renewal::Keep)?;
     let key_before = std::fs::read(key(&temp))?;
     let certificate_before = std::fs::read(certificate(&temp))?;
 
-    tls_intermediary(&temp, TlsAlgorithm::Ec, false)?;
+    tls_intermediary(&temp, TlsAlgorithm::Ec, Renewal::Keep)?;
     assert_eq!(std::fs::read(certificate(&temp))?, certificate_before);
 
     std::fs::remove_file(certificate(&temp))?;
-    tls_intermediary(&temp, TlsAlgorithm::Ec, false)?;
+    tls_intermediary(&temp, TlsAlgorithm::Ec, Renewal::Keep)?;
     assert_eq!(std::fs::read(key(&temp))?, key_before);
     assert!(matches(&certificate(&temp), &key(&temp))?);
 
-    tls_intermediary(&temp, TlsAlgorithm::Ec, true)?;
+    tls_intermediary(&temp, TlsAlgorithm::Ec, Renewal::Replace)?;
     assert_ne!(std::fs::read(key(&temp))?, key_before);
     assert!(matches(&certificate(&temp), &key(&temp))?);
     Ok(())

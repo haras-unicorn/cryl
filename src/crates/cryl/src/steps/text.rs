@@ -3,9 +3,10 @@
 use std::path::PathBuf;
 
 use crate::common::Access;
+use crate::common::Context;
 use crate::common::CrylResult;
-use crate::context::Context;
-use crate::steps::Step;
+use crate::common::Renewal;
+use crate::steps::Secret;
 
 /// Write a text file with the given content
 #[derive(
@@ -22,10 +23,6 @@ pub struct Arguments {
   pub name: PathBuf,
   /// Content to write
   pub text: String,
-  /// Overwrite the file if it exists
-  #[serde(default)]
-  #[arg(long)]
-  pub renew: bool,
 }
 
 /// See [`Arguments`]
@@ -34,7 +31,7 @@ pub struct Text {
   arguments: Arguments,
 }
 
-impl Step for Text {
+impl Secret for Text {
   type Schema = Arguments;
   type Command = Arguments;
   type Arguments = Arguments;
@@ -43,35 +40,34 @@ impl Step for Text {
     Self { arguments }
   }
 
-  fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
+  fn secret(&self) -> PathBuf {
+    self.arguments.name.clone()
+  }
+
+  fn make<C: Context>(&self, context: &C, renewal: Renewal) -> CrylResult<()> {
     context.write(
       &self.arguments.name,
       self.arguments.text.as_bytes(),
       Access::Private,
-      self.arguments.renew,
+      renewal,
     )
-  }
-
-  fn exports(&self) -> bool {
-    false
   }
 }
 
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::context::DiskContext;
+  use crate::common::DiskContext;
   use std::fs;
   use std::path::Path;
   use tempfile::TempDir;
 
-  fn text(name: &Path, text: &str, renew: bool) -> CrylResult<()> {
+  fn text(name: &Path, text: &str, renewal: Renewal) -> CrylResult<()> {
     Text::new(Arguments {
       name: name.to_path_buf(),
       text: text.to_string(),
-      renew,
     })
-    .run(&DiskContext::default())
+    .make(&DiskContext::default(), renewal)
   }
 
   #[test]
@@ -79,7 +75,7 @@ mod tests {
     let temp = TempDir::new()?;
     let path = temp.path().join("test_text.txt");
 
-    text(&path, "Hello, World!", false)?;
+    text(&path, "Hello, World!", Renewal::Keep)?;
 
     assert_eq!(fs::read_to_string(&path)?, "Hello, World!");
     Ok(())
@@ -90,7 +86,7 @@ mod tests {
     let temp = TempDir::new()?;
     let path = temp.path().join("empty.txt");
 
-    text(&path, "", false)?;
+    text(&path, "", Renewal::Keep)?;
 
     assert_eq!(fs::read_to_string(&path)?, "");
     Ok(())
@@ -102,31 +98,31 @@ mod tests {
     let path = temp.path().join("multiline.txt");
     let content = "Line 1\nLine 2\nLine 3";
 
-    text(&path, content, false)?;
+    text(&path, content, Renewal::Keep)?;
 
     assert_eq!(fs::read_to_string(&path)?, content);
     Ok(())
   }
 
   #[test]
-  fn test_text_renew_false_no_overwrite() -> anyhow::Result<()> {
+  fn test_text_kept_is_not_overwritten() -> anyhow::Result<()> {
     let temp = TempDir::new()?;
     let path = temp.path().join("test_text.txt");
     fs::write(&path, "Original content")?;
 
-    text(&path, "New content", false)?;
+    text(&path, "New content", Renewal::Keep)?;
 
     assert_eq!(fs::read_to_string(&path)?, "Original content");
     Ok(())
   }
 
   #[test]
-  fn test_text_renew_true_overwrites() -> anyhow::Result<()> {
+  fn test_text_replaced_is_overwritten() -> anyhow::Result<()> {
     let temp = TempDir::new()?;
     let path = temp.path().join("test_text.txt");
     fs::write(&path, "Original content")?;
 
-    text(&path, "New content", true)?;
+    text(&path, "New content", Renewal::Replace)?;
 
     assert_eq!(fs::read_to_string(&path)?, "New content");
     Ok(())
@@ -139,7 +135,7 @@ mod tests {
     let temp = TempDir::new()?;
     let path = temp.path().join("test_text.txt");
 
-    text(&path, "Secret content", false)?;
+    text(&path, "Secret content", Renewal::Keep)?;
 
     let mode = fs::metadata(&path)?.permissions().mode();
     assert_eq!(mode & 0o777, 0o600);
@@ -153,7 +149,7 @@ mod tests {
     // cspell:disable-next-line
     let content = "Hello 世界! 🌍 émojis";
 
-    text(&path, content, false)?;
+    text(&path, content, Renewal::Keep)?;
 
     assert_eq!(fs::read_to_string(&path)?, content);
     Ok(())
@@ -164,19 +160,9 @@ mod tests {
     let temp = TempDir::new()?;
     let path = temp.path().join("subdir").join("test_text.txt");
 
-    text(&path, "Hello, World!", false)?;
+    text(&path, "Hello, World!", Renewal::Keep)?;
 
     assert_eq!(fs::read_to_string(&path)?, "Hello, World!");
     Ok(())
-  }
-
-  #[test]
-  fn test_text_does_not_export() {
-    let step = Text::new(Arguments {
-      name: PathBuf::from("file"),
-      text: String::new(),
-      renew: false,
-    });
-    assert!(!step.exports());
   }
 }

@@ -3,9 +3,10 @@
 
 use std::path::PathBuf;
 
+use crate::common::Context;
+use crate::common::Renewal;
 use crate::common::{Access, CrylError, CrylResult};
-use crate::context::Context;
-use crate::steps::Step;
+use crate::steps::Secret;
 use crate::tools;
 
 /// Rebuild a key from the Shamir shares `key-split` made. The key ends with a
@@ -27,10 +28,6 @@ pub struct Arguments {
   /// Paths of the shares, at least `threshold` of them
   #[arg(required = true)]
   pub shares: Vec<PathBuf>,
-  /// Overwrite the key if it exists
-  #[serde(default)]
-  #[arg(long)]
-  pub renew: bool,
 }
 
 /// See [`Arguments`]
@@ -39,7 +36,7 @@ pub struct KeyCombine {
   arguments: Arguments,
 }
 
-impl Step for KeyCombine {
+impl Secret for KeyCombine {
   type Schema = Arguments;
   type Command = Arguments;
   type Arguments = Arguments;
@@ -48,12 +45,15 @@ impl Step for KeyCombine {
     Self { arguments }
   }
 
-  fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
+  fn secret(&self) -> PathBuf {
+    self.arguments.key.clone()
+  }
+
+  fn make<C: Context>(&self, context: &C, renewal: Renewal) -> CrylResult<()> {
     let Arguments {
       key,
       threshold,
       shares,
-      renew,
     } = &self.arguments;
     let given = shares.len();
     if *threshold == 0 || given < *threshold as usize {
@@ -62,7 +62,7 @@ impl Step for KeyCombine {
          number of shares given ({given})"
       )));
     }
-    if context.existing(key, *renew)?.is_some() {
+    if context.existing(key, renewal)?.is_some() {
       return Ok(());
     }
 
@@ -78,18 +78,14 @@ impl Step for KeyCombine {
       .arg("-q")
       .stdin(input)
       .run()?;
-    context.write(key, &rebuilt, Access::Private, true)
-  }
-
-  fn exports(&self) -> bool {
-    false
+    context.write(key, &rebuilt, Access::Private, Renewal::Replace)
   }
 }
 
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::context::DiskContext;
+  use crate::common::DiskContext;
   use crate::steps::key_split::{self, KeySplit};
   use std::os::unix::fs::PermissionsExt;
   use std::path::Path;
@@ -109,9 +105,8 @@ mod tests {
         .to_string(),
       threshold: 2,
       shares: 3,
-      renew: false,
     })
-    .run(&DiskContext::default())?;
+    .make(&DiskContext::default(), Renewal::Keep)?;
     Ok(())
   }
 
@@ -119,7 +114,7 @@ mod tests {
     temp: &TempDir,
     key: &Path,
     shares: &[u32],
-    renew: bool,
+    renewal: Renewal,
   ) -> CrylResult<()> {
     KeyCombine::new(Arguments {
       key: key.to_path_buf(),
@@ -128,9 +123,8 @@ mod tests {
         .iter()
         .map(|index| temp.path().join(format!("subdir/share-{index}")))
         .collect(),
-      renew,
     })
-    .run(&DiskContext::default())
+    .make(&DiskContext::default(), renewal)
   }
 
   #[test]
@@ -140,7 +134,7 @@ mod tests {
 
     for (index, shares) in [[0, 1], [1, 2], [0, 2]].iter().enumerate() {
       let key = temp.path().join(format!("rebuilt/key-{index}"));
-      key_combine(&temp, &key, shares, false)?;
+      key_combine(&temp, &key, shares, Renewal::Keep)?;
 
       assert_eq!(std::fs::read_to_string(&key)?, format!("{}\n", KEY.trim()));
       let mode = std::fs::metadata(&key)?.permissions().mode() & 0o777;
@@ -150,16 +144,16 @@ mod tests {
   }
 
   #[test]
-  fn test_key_combine_renew() -> anyhow::Result<()> {
+  fn test_key_combine_keeps_or_replaces() -> anyhow::Result<()> {
     let temp = TempDir::new()?;
     split(&temp)?;
     let key = temp.path().join("rebuilt");
     std::fs::write(&key, "existing")?;
 
-    key_combine(&temp, &key, &[0, 1], false)?;
+    key_combine(&temp, &key, &[0, 1], Renewal::Keep)?;
     assert_eq!(std::fs::read_to_string(&key)?, "existing");
 
-    key_combine(&temp, &key, &[0, 1], true)?;
+    key_combine(&temp, &key, &[0, 1], Renewal::Replace)?;
     assert_eq!(std::fs::read_to_string(&key)?, format!("{}\n", KEY.trim()));
     Ok(())
   }
@@ -170,9 +164,9 @@ mod tests {
     split(&temp)?;
     let key = temp.path().join("rebuilt");
 
-    assert!(key_combine(&temp, &key, &[0], false).is_err());
-    assert!(key_combine(&temp, &key, &[], false).is_err());
-    assert!(key_combine(&temp, &key, &[0, 7], false).is_err());
+    assert!(key_combine(&temp, &key, &[0], Renewal::Keep).is_err());
+    assert!(key_combine(&temp, &key, &[], Renewal::Keep).is_err());
+    assert!(key_combine(&temp, &key, &[0, 7], Renewal::Keep).is_err());
     assert!(!key.exists());
     Ok(())
   }

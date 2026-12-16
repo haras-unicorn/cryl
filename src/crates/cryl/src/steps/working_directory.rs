@@ -3,8 +3,8 @@
 
 use std::path::PathBuf;
 
+use crate::common::Context;
 use crate::common::CrylResult;
-use crate::context::Context;
 use crate::steps::Step;
 
 /// Make a directory, with its parents, and make it the working directory of
@@ -39,10 +39,8 @@ impl Step for WorkingDirectory {
     Self { arguments }
   }
 
-  fn run<C: Context>(&self, _context: &C) -> CrylResult<()> {
-    std::fs::create_dir_all(&self.arguments.path)?;
-    std::env::set_current_dir(&self.arguments.path)?;
-    Ok(())
+  fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
+    context.enter(&self.arguments.path)
   }
 
   fn exports(&self) -> bool {
@@ -53,8 +51,10 @@ impl Step for WorkingDirectory {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::common::DiskContext;
+  use crate::common::Renewal;
   use crate::common::TempCurrentDir;
-  use crate::context::DiskContext;
+  use crate::steps::Secret;
   use crate::steps::text::{self, Text};
   use serial_test::serial;
   use std::path::Path;
@@ -92,9 +92,8 @@ mod tests {
     Text::new(text::Arguments {
       name: PathBuf::from("text"),
       text: "my text".to_string(),
-      renew: false,
     })
-    .run(&DiskContext::default())?;
+    .make(&DiskContext::default(), Renewal::Keep)?;
 
     assert_eq!(std::fs::read_to_string(new_dir.join("text"))?, "my text");
     Ok(())

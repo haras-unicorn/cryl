@@ -1,91 +1,84 @@
-use super::{CrylError, CrylResult};
+//! Random strings, made from the randomness of OpenSSL
 
-/// Generate random alphanumeric string using OpenSSL
-pub fn generate_random_alphanumeric(length: usize) -> CrylResult<String> {
+use super::CrylResult;
+use crate::common::Context;
+use crate::tools;
+
+/// The characters a random string is made of
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Characters {
+  /// Letters of both cases and digits
+  Alphanumeric,
+  /// Digits only
+  Digits,
+}
+
+/// A random string of `length` characters of the kind `characters`, made with
+/// the OpenSSL that `context` runs. OpenSSL gives random bytes as base64, and
+/// the characters that do not belong to `characters` are dropped until there
+/// are enough.
+pub fn random_string<C: Context + ?Sized>(
+  context: &C,
+  characters: Characters,
+  length: usize,
+) -> CrylResult<String> {
   let mut result = String::new();
-  let alphabet: Vec<char> =
-    ('a'..='z').chain('A'..='Z').chain('0'..='9').collect();
-
   while result.len() < length {
-    let needed = length.saturating_sub(result.len());
-    let batch_size = std::cmp::max(needed.saturating_mul(2), 32);
-
-    // Use OpenSSL for randomness
-    let output = std::process::Command::new("openssl")
-      .args(["rand", "-base64", &batch_size.to_string()])
-      .output()?;
-
-    if !output.status.success() {
-      return Err(CrylError::ToolExecution {
-        tool: "openssl".to_string(),
-        exit_code: output.status.code().unwrap_or(-1),
-        stderr: String::from_utf8_lossy(&output.stderr).to_string(),
-      });
-    }
-
-    let base64 = String::from_utf8_lossy(&output.stdout);
-    for c in base64.chars() {
-      if result.len() >= length {
-        break;
-      }
-      if alphabet.contains(&c) {
-        result.push(c);
-      }
-    }
+    let missing = length.saturating_sub(result.len());
+    let bytes = missing.saturating_mul(2).max(32);
+    let base64 = context
+      .tool(tools::OPENSSL)
+      .arg("rand")
+      .arg("-base64")
+      .arg(bytes.to_string())
+      .run()?;
+    result.extend(
+      String::from_utf8_lossy(&base64)
+        .chars()
+        .filter(|character| characters.accepts(*character))
+        .take(missing),
+    );
   }
-
   Ok(result)
 }
 
-/// Generate random numeric string (digits only)
-pub fn generate_random_digits(length: usize) -> CrylResult<String> {
-  let mut result = String::new();
-
-  while result.len() < length {
-    let needed = length.saturating_sub(result.len());
-    let batch_size = std::cmp::max(needed.saturating_mul(2), 32);
-
-    let output = std::process::Command::new("openssl")
-      .args(["rand", "-base64", &batch_size.to_string()])
-      .output()?;
-
-    if !output.status.success() {
-      return Err(CrylError::ToolExecution {
-        tool: "openssl".to_string(),
-        exit_code: output.status.code().unwrap_or(-1),
-        stderr: String::from_utf8_lossy(&output.stderr).to_string(),
-      });
-    }
-
-    let base64 = String::from_utf8_lossy(&output.stdout);
-    for c in base64.chars() {
-      if result.len() >= length {
-        break;
-      }
-      if c.is_ascii_digit() {
-        result.push(c);
-      }
+impl Characters {
+  fn accepts(self, character: char) -> bool {
+    match self {
+      Characters::Alphanumeric => character.is_ascii_alphanumeric(),
+      Characters::Digits => character.is_ascii_digit(),
     }
   }
-
-  Ok(result)
 }
 
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::common::DiskContext;
 
   #[test]
-  fn test_generate_random_alphanumeric() {
-    let result = generate_random_alphanumeric(16).unwrap();
+  fn test_random_alphanumeric() -> anyhow::Result<()> {
+    let result =
+      random_string(&DiskContext::default(), Characters::Alphanumeric, 16)?;
     assert_eq!(result.len(), 16);
     assert!(result.chars().all(|c| c.is_ascii_alphanumeric()));
+    Ok(())
   }
 
   #[test]
-  fn test_generate_random_digits() {
-    let result = generate_random_digits(8).unwrap();
+  fn test_random_digits() -> anyhow::Result<()> {
+    let result = random_string(&DiskContext::default(), Characters::Digits, 8)?;
     assert_eq!(result.len(), 8);
     assert!(result.chars().all(|c| c.is_ascii_digit()));
+    Ok(())
+  }
+
+  #[test]
+  fn test_random_strings_differ() -> anyhow::Result<()> {
+    let context = DiskContext::default();
+    let first = random_string(&context, Characters::Alphanumeric, 32)?;
+    let second = random_string(&context, Characters::Alphanumeric, 32)?;
+    assert_ne!(first, second);
+    Ok(())
   }
 }

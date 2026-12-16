@@ -1,15 +1,17 @@
 //! The `mustache` step: render a Mustache template with listed files
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use clap_stdin::FileOrStdin;
 
+use crate::common::Context;
+use crate::common::Renewal;
 use crate::common::{
-  Access, CrylError, CrylResult, DirectoryListing, Format, deserialize,
+  Access, CrylError, CrylResult, DirectoryListing, Format, Listed, Name,
+  deserialize,
 };
-use crate::context::Context;
-use crate::steps::Step;
+use crate::steps::Secret;
 
 /// Render a Mustache template with the listed files of the working directory
 /// as its variables. With a map listing, the variables are the map keys.
@@ -27,9 +29,6 @@ pub struct Arguments {
   pub template: String,
   /// Files whose content become the variables
   pub listing: DirectoryListing,
-  /// Overwrite the rendered file if it exists
-  #[serde(default)]
-  pub renew: bool,
 }
 
 /// Render a Mustache template file with listed files of the working directory.
@@ -44,20 +43,44 @@ pub struct Command {
   pub format: Format,
   /// Listing of the files whose content become the variables, `-` for stdin
   pub listing: FileOrStdin,
-  /// Overwrite the rendered file if it exists
-  #[arg(long)]
-  pub renew: bool,
 }
 
-impl TryFrom<Command> for Arguments {
+/// What the step runs with. The template of a command is only a path until
+/// the step runs, so that the context reads it.
+#[derive(Debug, Clone)]
+pub struct Rendering {
+  name: PathBuf,
+  template: Template,
+  listing: DirectoryListing,
+}
+
+/// Where the template comes from
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Template {
+  /// The text of the template, as a specification has it
+  Text(String),
+  /// The path of a file with the text, as a command has it
+  File(PathBuf),
+}
+
+impl From<Arguments> for Rendering {
+  fn from(arguments: Arguments) -> Self {
+    Self {
+      name: arguments.name,
+      template: Template::Text(arguments.template),
+      listing: arguments.listing,
+    }
+  }
+}
+
+impl TryFrom<Command> for Rendering {
   type Error = CrylError;
 
   fn try_from(command: Command) -> CrylResult<Self> {
     Ok(Self {
       name: command.name,
-      template: std::fs::read_to_string(&command.template)?,
+      template: Template::File(command.template),
       listing: deserialize(&command.listing.contents()?, command.format)?,
-      renew: command.renew,
     })
   }
 }
@@ -65,54 +88,62 @@ impl TryFrom<Command> for Arguments {
 /// See [`Arguments`]
 #[derive(Debug)]
 pub struct Mustache {
-  arguments: Arguments,
+  rendering: Rendering,
 }
 
-impl Step for Mustache {
+impl Secret for Mustache {
   type Schema = Arguments;
   type Command = Command;
-  type Arguments = Arguments;
+  type Arguments = Rendering;
 
-  fn new(arguments: Arguments) -> Self {
-    Self { arguments }
+  fn new(rendering: Rendering) -> Self {
+    Self { rendering }
   }
 
-  fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
-    let Arguments {
+  fn secret(&self) -> PathBuf {
+    self.rendering.name.clone()
+  }
+
+  fn make<C: Context>(&self, context: &C, renewal: Renewal) -> CrylResult<()> {
+    let Rendering {
       name,
       template,
       listing,
-      renew,
-    } = &self.arguments;
-    let keep_keys = matches!(listing, DirectoryListing::Map(_));
+    } = &self.rendering;
+    let template = match template {
+      Template::Text(text) => text.clone(),
+      Template::File(path) => {
+        String::from_utf8(context.read(path)?).map_err(|error| {
+          CrylError::Validation(format!(
+            "The template {} is not UTF-8: {error}",
+            path.display()
+          ))
+        })?
+      }
+    };
     let variables = context
-      .list(Path::new("."), listing, false, "_")?
+      .list(listing)?
       .into_iter()
-      .map(|(key, content)| {
-        let key = if keep_keys {
-          key
-        } else {
-          key.replace('.', "_").to_uppercase()
+      .map(|(Listed { name, .. }, content)| {
+        let key = match name {
+          Name::Given(key) => key,
+          Name::Path(_) => name.joined("_").replace('.', "_").to_uppercase(),
         };
         (key, String::from_utf8_lossy(&content).to_string())
       })
       .collect::<HashMap<_, _>>();
 
     let rendered =
-      mustache::compile_str(template)?.render_to_string(&variables)?;
-    context.write(name, rendered.as_bytes(), Access::Private, *renew)
-  }
-
-  fn exports(&self) -> bool {
-    false
+      mustache::compile_str(&template)?.render_to_string(&variables)?;
+    context.write(name, rendered.as_bytes(), Access::Private, renewal)
   }
 }
 
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::common::DiskContext;
   use crate::common::TempCurrentDir;
-  use crate::context::DiskContext;
   use serial_test::serial;
   use std::os::unix::fs::PermissionsExt;
   use std::str::FromStr;
@@ -120,15 +151,17 @@ mod tests {
   fn mustache(
     template: &str,
     listing: DirectoryListing,
-    renew: bool,
+    renewal: Renewal,
   ) -> CrylResult<()> {
-    Mustache::new(Arguments {
-      name: PathBuf::from("out/rendered"),
-      template: template.to_string(),
-      listing,
-      renew,
-    })
-    .run(&DiskContext::default())
+    Mustache::new(
+      Arguments {
+        name: PathBuf::from("out/rendered"),
+        template: template.to_string(),
+        listing,
+      }
+      .into(),
+    )
+    .make(&DiskContext::default(), renewal)
   }
 
   fn map(entries: &[(&str, &str)]) -> DirectoryListing {
@@ -153,7 +186,7 @@ mod tests {
     std::fs::write("vars/host", "db\nlocal")?;
 
     let listing = map(&[("user", "vars/user"), ("host", "vars/host")]);
-    mustache("{{{user}}}@{{{host}}}{{missing}}", listing, false)?;
+    mustache("{{{user}}}@{{{host}}}{{missing}}", listing, Renewal::Keep)?;
 
     assert_eq!(rendered()?, "  admin\n@db\nlocal");
     let mode = std::fs::metadata("out/rendered")?.permissions().mode() & 0o777;
@@ -171,7 +204,7 @@ mod tests {
     mustache(
       "{{#DB_USER_TXT}}user: {{DB_USER_TXT}}{{/DB_USER_TXT}}",
       DirectoryListing::List(vec![PathBuf::from("db/user.txt")]),
-      false,
+      Renewal::Keep,
     )?;
 
     assert_eq!(rendered()?, "user: admin");
@@ -182,22 +215,24 @@ mod tests {
   #[serial(working_directory)]
   fn test_mustache_missing_file() -> anyhow::Result<()> {
     let _temp = TempCurrentDir::new()?;
-    assert!(mustache("{{a}}", map(&[("a", "missing")]), false).is_err());
+    assert!(
+      mustache("{{a}}", map(&[("a", "missing")]), Renewal::Keep).is_err()
+    );
     Ok(())
   }
 
   #[test]
   #[serial(working_directory)]
-  fn test_mustache_renew() -> anyhow::Result<()> {
+  fn test_mustache_keeps_or_replaces() -> anyhow::Result<()> {
     let _temp = TempCurrentDir::new()?;
     std::fs::write("value", "new")?;
     std::fs::create_dir_all("out")?;
     std::fs::write("out/rendered", "existing")?;
 
-    mustache("{{a}}", map(&[("a", "value")]), false)?;
+    mustache("{{a}}", map(&[("a", "value")]), Renewal::Keep)?;
     assert_eq!(rendered()?, "existing");
 
-    mustache("{{a}}", map(&[("a", "value")]), true)?;
+    mustache("{{a}}", map(&[("a", "value")]), Renewal::Replace)?;
     assert_eq!(rendered()?, "new");
     Ok(())
   }
@@ -209,16 +244,21 @@ mod tests {
     std::fs::write("template.mustache", "{{a}}")?;
     std::fs::write("listing.toml", "type = \"flat\"\n")?;
 
-    let arguments = Arguments::try_from(Command {
+    let rendering = Rendering::try_from(Command {
       name: PathBuf::from("rendered"),
       template: PathBuf::from("template.mustache"),
       format: Format::Toml,
       listing: FileOrStdin::from_str("listing.toml")?,
-      renew: false,
     })?;
 
-    assert_eq!(arguments.template, "{{a}}");
-    assert!(matches!(arguments.listing, DirectoryListing::Flat));
+    assert_eq!(
+      rendering.template,
+      Template::File(PathBuf::from("template.mustache"))
+    );
+    assert!(matches!(rendering.listing, DirectoryListing::Flat));
+
+    Mustache::new(rendering).make(&DiskContext::default(), Renewal::Keep)?;
+    assert_eq!(std::fs::read_to_string("rendered")?, "");
     Ok(())
   }
 }

@@ -3,9 +3,10 @@
 use std::path::PathBuf;
 
 use crate::common::Access;
-use crate::common::{CrylError, CrylResult, generate_random_alphanumeric};
-use crate::context::Context;
-use crate::steps::Step;
+use crate::common::Context;
+use crate::common::Renewal;
+use crate::common::{Characters, CrylError, CrylResult};
+use crate::steps::Secret;
 
 /// Generate a random alphanumeric key
 #[derive(
@@ -24,10 +25,6 @@ pub struct Arguments {
   #[serde(default = "default_length")]
   #[arg(long, default_value_t = default_length())]
   pub length: u32,
-  /// Overwrite the key if it exists
-  #[serde(default)]
-  #[arg(long)]
-  pub renew: bool,
 }
 
 /// See [`Arguments`]
@@ -36,7 +33,7 @@ pub struct Key {
   arguments: Arguments,
 }
 
-impl Step for Key {
+impl Secret for Key {
   type Schema = Arguments;
   type Command = Arguments;
   type Arguments = Arguments;
@@ -45,23 +42,19 @@ impl Step for Key {
     Self { arguments }
   }
 
-  fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
-    let Arguments {
-      name,
-      length,
-      renew,
-    } = &self.arguments;
+  fn secret(&self) -> PathBuf {
+    self.arguments.name.clone()
+  }
+
+  fn make<C: Context>(&self, context: &C, renewal: Renewal) -> CrylResult<()> {
+    let Arguments { name, length } = &self.arguments;
     if *length == 0 {
       return Err(CrylError::Validation(
         "A key needs at least one character".to_string(),
       ));
     }
-    let key = generate_random_alphanumeric(*length as usize)?;
-    context.write(name, key.as_bytes(), Access::Private, *renew)
-  }
-
-  fn exports(&self) -> bool {
-    false
+    let key = context.random(Characters::Alphanumeric, *length as usize)?;
+    context.write(name, key.as_bytes(), Access::Private, renewal)
   }
 }
 
@@ -72,19 +65,18 @@ fn default_length() -> u32 {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::context::DiskContext;
+  use crate::common::DiskContext;
   use std::fs;
   use std::os::unix::fs::PermissionsExt;
   use std::path::Path;
   use tempfile::TempDir;
 
-  fn key(name: &Path, length: u32, renew: bool) -> CrylResult<()> {
+  fn key(name: &Path, length: u32, renewal: Renewal) -> CrylResult<()> {
     Key::new(Arguments {
       name: name.to_path_buf(),
       length,
-      renew,
     })
-    .run(&DiskContext::default())
+    .make(&DiskContext::default(), renewal)
   }
 
   fn is_alphanumeric(content: &str) -> bool {
@@ -103,7 +95,7 @@ mod tests {
     let temp = TempDir::new()?;
     let path = temp.path().join("subdir").join("test_key");
 
-    key(&path, 48, false)?;
+    key(&path, 48, Renewal::Keep)?;
 
     let content = fs::read_to_string(&path)?;
     assert_eq!(content.len(), 48);
@@ -115,7 +107,7 @@ mod tests {
   #[test]
   fn test_key_zero_length() -> anyhow::Result<()> {
     let temp = TempDir::new()?;
-    assert!(key(&temp.path().join("test_key"), 0, false).is_err());
+    assert!(key(&temp.path().join("test_key"), 0, Renewal::Keep).is_err());
     Ok(())
   }
 
@@ -125,10 +117,10 @@ mod tests {
     let path = temp.path().join("test_key");
     fs::write(&path, "existing")?;
 
-    key(&path, 32, false)?;
+    key(&path, 32, Renewal::Keep)?;
     assert_eq!(fs::read_to_string(&path)?, "existing");
 
-    key(&path, 32, true)?;
+    key(&path, 32, Renewal::Replace)?;
     let content = fs::read_to_string(&path)?;
     assert_eq!(content.len(), 32);
     assert!(is_alphanumeric(&content));

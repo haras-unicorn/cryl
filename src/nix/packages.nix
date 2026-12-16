@@ -24,6 +24,9 @@
             bubblewrap
             nushell
             ceph
+            bash
+            mount
+            util-linux
             ;
         };
 

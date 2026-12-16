@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::{Workspace, sandbox_works, sha256};
+use common::{Workspace, sha512};
 use predicates::str::contains;
 use serde_json::{Value, json};
 
@@ -29,9 +29,6 @@ fn bind_out(workspace: &Workspace) -> anyhow::Result<String> {
 /// results out through a bind mount
 #[test]
 fn test_sandbox_runs_steps() -> anyhow::Result<()> {
-  if !sandbox_works() {
-    return Ok(());
-  }
   let workspace = Workspace::new()?;
   let spec = workspace.spec(json!([
     { "step": "text", "name": "hello.txt", "text": "Hello from the sandbox!" },
@@ -57,9 +54,6 @@ fn test_sandbox_runs_steps() -> anyhow::Result<()> {
 /// another one
 #[test]
 fn test_sandbox_ro_binds() -> anyhow::Result<()> {
-  if !sandbox_works() {
-    return Ok(());
-  }
   let workspace = Workspace::new()?;
   let same = workspace.outside("same");
   let other = workspace.outside("other");
@@ -97,9 +91,6 @@ fn test_sandbox_ro_binds() -> anyhow::Result<()> {
 /// A dry run in the sandbox skips the exports too
 #[test]
 fn test_sandbox_dry_run() -> anyhow::Result<()> {
-  if !sandbox_works() {
-    return Ok(());
-  }
   let workspace = Workspace::new()?;
   let spec = workspace.spec(json!([
     { "step": "text", "name": "hello.txt", "text": "Hello!" },
@@ -121,9 +112,6 @@ fn test_sandbox_dry_run() -> anyhow::Result<()> {
 /// The run arguments reach the run inside the sandbox
 #[test]
 fn test_sandbox_passes_arguments() -> anyhow::Result<()> {
-  if !sandbox_works() {
-    return Ok(());
-  }
   let workspace = Workspace::new()?;
   let script = workspace.spec(json!([
     {
@@ -161,12 +149,35 @@ fn test_sandbox_passes_arguments() -> anyhow::Result<()> {
   Ok(())
 }
 
+/// Settings from the environment are resolved outside the sandbox and reach
+/// the run inside it, where the environment is empty
+#[test]
+fn test_sandbox_settings_from_the_environment() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let script = workspace.spec(json!([
+    {
+      "step": "script",
+      "name": "script.nu",
+      "text": "\"ran\" | save --force /out/output.txt"
+    }
+  ]))?;
+
+  workspace
+    .run_sandboxed(&script)
+    .env("CRYL__ALLOW_SCRIPT", "true")
+    .env("CRYL__BINDS", bind_out(&workspace)?)
+    .assert()
+    .success();
+  assert_eq!(
+    std::fs::read_to_string(workspace.outside("outbox/output.txt"))?,
+    "ran"
+  );
+  Ok(())
+}
+
 /// The manifest in the sandbox describes how cryl was started outside it
 #[test]
 fn test_sandbox_manifest() -> anyhow::Result<()> {
-  if !sandbox_works() {
-    return Ok(());
-  }
   let workspace = Workspace::new()?;
   let spec = workspace.spec(json!([
     { "step": "manifest", "path": "manifest.json" },
@@ -187,21 +198,103 @@ fn test_sandbox_manifest() -> anyhow::Result<()> {
   let working_directory = workspace.work(".").canonicalize()?;
   assert_eq!(
     written["working_directory_hash"],
-    sha256(working_directory.to_string_lossy().as_bytes())
+    sha512(working_directory.to_string_lossy().as_bytes())
   );
   assert_eq!(
     written["environment_hashes"]["CRYL_TEST_VARIABLE"],
-    sha256(b"value")
+    sha512(b"value")
   );
+  Ok(())
+}
+
+/// What the sandbox writes outside of what is bound from the host is in
+/// memory and gone after the run, and the host is left with nothing, not even
+/// the specification
+#[test]
+fn test_sandbox_leaves_nothing_behind() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let spec = workspace.spec(json!([
+    { "step": "working-directory", "path": "/stray" },
+    { "step": "text", "name": "secret.txt", "text": "secret" }
+  ]))?;
+
+  workspace.run_sandboxed(&spec).assert().success();
+
+  assert!(!workspace.work("secret.txt").exists());
+  assert_eq!(std::fs::read_dir(workspace.tmp())?.count(), 0);
+  Ok(())
+}
+
+/// A run that fails inside the sandbox leaves nothing behind either
+#[test]
+fn test_sandbox_leaves_nothing_behind_after_a_failure() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let spec = workspace.spec(json!([
+    { "step": "text", "name": "secret.txt", "text": "secret" },
+    {
+      "step": "copy",
+      "direction": "import",
+      "path": "/missing",
+      "listing": { "type": "flat" }
+    }
+  ]))?;
+
+  workspace.run_sandboxed(&spec).assert().failure();
+
+  assert_eq!(std::fs::read_dir(workspace.tmp())?.count(), 0);
+  Ok(())
+}
+
+/// The root of the sandbox is a `ramfs`, which is in memory and never swapped
+#[test]
+fn test_sandbox_root_is_a_ramfs() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let spec = workspace.spec(json!([
+    {
+      "step": "copy",
+      "direction": "import",
+      "path": "/proc/self",
+      "listing": { "type": "map", "value": { "mounts": "mountinfo" } }
+    },
+    export_all()
+  ]))?;
+
+  workspace
+    .run_sandboxed(&spec)
+    .arg("--binds")
+    .arg(bind_out(&workspace)?)
+    .assert()
+    .success();
+
+  let mounts = std::fs::read_to_string(workspace.outside("outbox/mounts"))?;
+  let root = mounts
+    .lines()
+    .find(|line| line.split(' ').nth(4) == Some("/"))
+    .unwrap_or_default();
+  assert!(root.contains(" - ramfs "), "the root is: {root}");
+  Ok(())
+}
+
+/// The sandbox says so when it cannot start
+#[test]
+fn test_sandbox_without_unshare_fails_clearly() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let spec = workspace.spec(json!([
+    { "step": "text", "name": "a.txt", "text": "a" }
+  ]))?;
+
+  workspace
+    .run_sandboxed(&spec)
+    .env("PATH", "")
+    .assert()
+    .failure()
+    .stderr(contains("Failed to start the sandbox with unshare"));
   Ok(())
 }
 
 /// An invalid specification fails in the sandbox too
 #[test]
 fn test_sandbox_invalid_specification() -> anyhow::Result<()> {
-  if !sandbox_works() {
-    return Ok(());
-  }
   let workspace = Workspace::new()?;
   let spec = workspace.spec(json!([{ "step": "nebula" }]))?;
 

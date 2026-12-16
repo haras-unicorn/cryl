@@ -10,6 +10,18 @@
     { lib, ... }:
     {
       options = {
+        state = lib.mkOption {
+          type = lib.types.either lib.types.str (lib.types.attrsOf lib.types.str);
+          default = "cryl-state.toml";
+          description = ''
+            State file of the steps that make secrets and do not have their own
+            `state`: a path relative to the working directory of the step, or
+            an attrset with the `path` and the `format` of the file. Nothing
+            keeps it from one run to the next here, so every run makes all the
+            secrets, unless the steps import and export it.
+          '';
+        };
+
         steps = lib.mkOption {
           type = lib.types.listOf lib.types.raw;
           default = [ ];
@@ -227,7 +239,6 @@
           }
           {
             step = "sops";
-            renew = true;
             age = crylConfig.sops.age.public;
             private = crylConfig.sops.private;
             public = crylConfig.sops.public;

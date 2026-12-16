@@ -20,6 +20,7 @@ impl Workspace {
     let temp = TempDir::new()?;
     let work = temp.path().join("work");
     std::fs::create_dir(&work)?;
+    std::fs::create_dir(temp.path().join("tmp"))?;
     Ok(Self { temp, work })
   }
 
@@ -43,10 +44,14 @@ impl Workspace {
     Ok(std::fs::read_to_string(self.work(name))?)
   }
 
-  /// Write `{ "steps": steps }` as a JSON specification next to the working
-  /// directory and return its path
+  /// Write the steps as a JSON specification next to the working directory
+  /// and return its path. The state file is next to the working directory
+  /// too, and the specification names it with an absolute path, so it is the
+  /// same file for the steps after a `working-directory` step.
   pub fn spec(&self, steps: serde_json::Value) -> anyhow::Result<PathBuf> {
-    self.spec_text("spec.json", &spec_json(steps).to_string())
+    let mut spec = spec_json(steps);
+    spec["state"] = serde_json::json!(self.outside("state.toml"));
+    self.spec_text("spec.json", &spec.to_string())
   }
 
   /// Write a specification with the given name and text next to the working
@@ -71,11 +76,18 @@ impl Workspace {
     command
   }
 
-  /// The cryl binary, started in the working directory
+  /// The cryl binary, started in the working directory, with the `tmp`
+  /// directory next to it as its temporary directory, so a test can see what
+  /// a run leaves in it
   pub fn cryl(&self) -> Command {
     let mut command = cryl();
-    command.current_dir(&self.work);
+    command.current_dir(&self.work).env("TMPDIR", self.tmp());
     command
+  }
+
+  /// The temporary directory of the runs of this workspace
+  pub fn tmp(&self) -> PathBuf {
+    self.outside("tmp")
   }
 }
 
@@ -89,9 +101,10 @@ pub fn cryl_path() -> PathBuf {
   PathBuf::from(env!("CARGO_BIN_EXE_cryl"))
 }
 
-/// A specification with the given steps
+/// A specification with the given steps, and the state file next to the
+/// working directory for the steps that make secrets
 pub fn spec_json(steps: serde_json::Value) -> serde_json::Value {
-  serde_json::json!({ "steps": steps })
+  serde_json::json!({ "state": "../state.toml", "steps": steps })
 }
 
 /// Write a file, with its parents
@@ -103,15 +116,8 @@ pub fn write(path: &Path, content: &str) -> anyhow::Result<()> {
   Ok(())
 }
 
-/// SHA256 of `content` in hex, as the manifest has it
-pub fn sha256(content: &[u8]) -> String {
-  use sha2::{Digest, Sha256};
-  hex::encode(Sha256::digest(content))
-}
-
-/// Whether the bubblewrap sandbox can run here. It can not in CI, where the
-/// tests already run in a container and use temporary directories the
-/// sandbox does not see.
-pub fn sandbox_works() -> bool {
-  std::env::var("CI").is_err()
+/// SHA512 of `content` in hex, as the manifest has it
+pub fn sha512(content: &[u8]) -> String {
+  use sha2::{Digest, Sha512};
+  hex::encode(Sha512::digest(content))
 }

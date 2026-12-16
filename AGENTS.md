@@ -12,24 +12,40 @@ Nix flake built on haraspkgs. `README.md` is the user-facing overview, and
   - The library is `src/lib.rs` and its modules. Its `prelude` has what running
     steps takes, and everything public is meant to be.
   - The binary is `src/main.rs`, `src/cli.rs` with the `clap` structs,
-    `src/run.rs` that reads specifications and runs their steps, and
-    `src/sandbox.rs` that runs them again inside `bwrap` and hands over how cryl
-    was started.
+    `src/settings.rs` that merges the settings of a run from the defaults, the
+    environment and the command line with the `config` crate, `src/logging.rs`
+    that sets up the JSON logs on stderr, `src/run.rs` that reads specifications
+    and runs their steps, and `src/sandbox.rs` that runs them again inside
+    `bwrap` and hands over the settings and how cryl was started.
   - `src/schema.rs` is the top level type of a specification, and
     `assets/schema.json` is the JSON Schema generated from it.
   - `src/steps/` has one file per step. Each implements the `Step` trait in
     `src/steps/mod.rs` with its arguments as written in a specification and as
     given to `cryl step`. The `steps!` list in `mod.rs` names every step once
     and makes the specification enum and the `cryl step` subcommands from it.
-    `src/steps/tls.rs` is not a step but what the TLS steps share.
-  - `src/context.rs` has the `Context` trait that steps run in: the settings of
-    the run and the operations steps share (reading, listing and writing files,
-    running tools). `DiskContext` implements it on disk.
+    The steps that make secrets implement `Secret` instead, and the list wraps
+    them in `Tracked` (`src/steps/tracked.rs`), which gives them the `state` and
+    `lifetime` arguments, decides whether to keep, reissue or replace what they
+    make, and writes down in the state what they read and wrote. `copy` writes
+    down its copies of tracked files itself. `src/steps/tls.rs` is not a step
+    but what the TLS steps share.
   - `src/tools.rs` is the one list of the external tools cryl runs and the
     packages that provide them. Steps run its binaries, the sandbox links them
     in, and the Nix build patches their versions in for the manifest.
   - `src/common/` has what the rest shares: errors, formats, file helpers and
-    the OpenSSL configurations.
+    the OpenSSL configurations, and also:
+    - `context.rs`, the `Context` trait that steps run in: the settings of the
+      run and the operations steps share (reading, listing and writing files,
+      entering a directory, running and finding tools, random strings).
+      `DiskContext` implements it on disk.
+    - `recorder.rs`, the `Recorder` context that wraps another and writes down
+      what a step reads, writes and lists, for `Tracked`.
+    - `listing.rs`, `DirectoryListing` and the pure functions that resolve it to
+      files, plus `Node`, the tree of files that `openbao` reads and writes.
+    - `state.rs`, the state file: versions, expiry, leaks, what each file was
+      made from and which secret it is part of, plus `Renewal` and `Lifetime`
+      (parsed with `jiff`). `cryl leak` in `src/run.rs` marks a file as leaked
+      in it.
   - `tests/` has the end-to-end tests that run the binary, with their shared
     helpers in `tests/common.rs`.
 - `src/nix/`: all the Nix, each file is a haraspkgs flake module.
@@ -47,14 +63,23 @@ Nix flake built on haraspkgs. `README.md` is the user-facing overview, and
 
 ## Execution
 
-A run is a specification with a list of steps that run in order. A
-`working-directory` step changes the working directory of the steps after it. A
-dry run skips the steps that export. Without `--nosandbox`, the binary starts
-itself again inside `bwrap` with `CRYL_SANDBOX` set and an empty environment.
-That second process, the worker, sees only what the sandbox mounts and runs the
-steps. If `CRYL_SANDBOX` is already set, the process is the worker. The sandbox
-construction is in `src/sandbox.rs`. `cryl step` runs one step, without the
-sandbox.
+A run is a specification with a list of steps that run in order. The steps that
+make secrets keep track of them in a state file, a plain file in the working
+directory that the specification imports and exports like any other, from the
+`state` of the step or else of the specification. The steps never see the state
+of other runs unless the specification brings it in. A `working-directory` step
+changes the working directory of the steps after it. A dry run skips the steps
+that export. Without `--nosandbox`, the binary starts itself again inside
+`bwrap` with an empty environment except for `CRYL_INTERNAL_HANDOFF`, one JSON
+blob with the settings, resolved outside, and how cryl was started. That second
+process, the worker, sees only what the sandbox mounts and runs the steps. The
+root of the sandbox is a `ramfs` that the binary mounts for every run in a mount
+namespace of its own, with `unshare` and `mount`, so it needs no root and is
+gone with the namespace. The specification reaches `bwrap` through its standard
+input. If `CRYL_INTERNAL_HANDOFF` is set, the process is the worker. Environment
+variables that start with `CRYL_INTERNAL_` are cryl's own, and the settings are
+the ones that start with `CRYL__`. The sandbox construction is in
+`src/sandbox.rs`. `cryl step` runs one step, without the sandbox.
 
 The external tools (for example `openssl`, `age-keygen`, `sops`, `ssh-keygen`)
 are found on `PATH`. The Nix package wraps the binary so they are there.
@@ -64,9 +89,22 @@ are found on `PATH`. The Nix package wraps the binary so they are there.
 - The `#![deny(...)]` attributes at the top of `main.rs` and `lib.rs` are the
   lint policy: no `unwrap`, `expect`, `panic!` or `unsafe`. Errors are
   `CrylError` in `src/common/error.rs`.
+- A step that makes a secret implements `Secret` and not `Step`: it says what it
+  makes (`secret`), whether it can keep its key when made again (`KEEPS_KEY`)
+  and makes it for a `Renewal`. `Tracked` does the rest, so a step never reads
+  the state itself. What the secret is made from is what the step read through
+  its context, and the other files it wrote are parts of the secret.
+- External tools only get files from a `Context::scratch` directory or on
+  standard input, never a path in the working directory, so the context sees
+  every file a step reads and writes. `script` is the one exception.
+- Time comes from `Context::now`, so tests of renewal are deterministic.
 - Steps go through their `Context` for files and tools, not through `std::fs` or
   `std::process` directly. Tools are called with an argument list, never a shell
   string.
+- Algorithms follow the NSA's CNSA 2.0 and CNSA 1.0, see the Algorithms section
+  of `docs/steps.md`. A step never drops an algorithm. The default is the best
+  the bundled tools make, and one that neither suite approves calls
+  `warn_unapproved` (`src/common/approval.rs`) in the `new` of its step.
 - Public items have `///` docs. Explain with names and doc comments rather than
   inline comments.
 - A new step needs its file in `src/steps/`, a line in the `steps!` list, and
@@ -121,5 +159,8 @@ that has the settings at the root, and `cargo fmt` and rust-analyzer run it.
 
 ## Notes
 
-Many tests use `/tmp`. Do not read, delete or modify test output there. Use
-`println!` for debugging instead.
+Tests keep their temporary files, which hold keys, in memory: run them with
+`TMPDIR=/dev/shm`, as the `test` check does, for example
+`TMPDIR=/dev/shm cargo test <name>`. A test fails when its temporary directory
+is not on `tmpfs` or `ramfs`. Do not read, delete or modify test output there.
+Use `println!` for debugging instead.

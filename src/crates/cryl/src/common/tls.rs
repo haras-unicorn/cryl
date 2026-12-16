@@ -1,6 +1,10 @@
 //! OpenSSL configurations for the TLS steps
 
-/// Key algorithm of a TLS key
+use super::warn_unapproved;
+
+/// Key algorithm of a TLS key. The default is the one the NSA approves for
+/// the post-quantum era. The others stay for servers that can not use it, and
+/// the ones that the NSA does not approve warn.
 #[derive(
   Debug,
   Clone,
@@ -13,12 +17,25 @@
   schemars::JsonSchema,
   clap::ValueEnum,
 )]
-#[serde(rename_all = "lowercase")]
 pub enum TlsAlgorithm {
-  /// Elliptic curve with the prime256v1 curve
+  /// ML-DSA-87, the post-quantum signature algorithm of CNSA 2.0. Many TLS
+  /// clients and servers do not know it yet.
   #[default]
+  #[serde(rename = "ml-dsa-87")]
+  #[value(name = "ml-dsa-87")]
+  MlDsa87,
+  /// Elliptic curve with the P-384 curve, which CNSA 1.0 approves
+  #[serde(rename = "ec-p384")]
+  #[value(name = "ec-p384")]
+  EcP384,
+  /// Elliptic curve with the P-256 curve (prime256v1), which the NSA does not
+  /// approve
+  #[serde(rename = "ec")]
+  #[value(name = "ec")]
   Ec,
-  /// RSA with 4096 bits
+  /// RSA with 4096 bits, which CNSA 1.0 approves from 3072 bits
+  #[serde(rename = "rsa")]
+  #[value(name = "rsa")]
   Rsa,
 }
 
@@ -26,24 +43,41 @@ impl TlsAlgorithm {
   /// The algorithm name for `openssl genpkey`
   pub fn name(&self) -> &'static str {
     match self {
-      TlsAlgorithm::Ec => "EC",
+      TlsAlgorithm::MlDsa87 => "ML-DSA-87",
+      TlsAlgorithm::EcP384 | TlsAlgorithm::Ec => "EC",
       TlsAlgorithm::Rsa => "RSA",
     }
   }
 
-  /// The `-pkeyopt` option for `openssl genpkey`
-  pub fn pkeyopt(&self) -> &'static str {
+  /// The `-pkeyopt` options for `openssl genpkey`
+  pub fn pkeyopts(&self) -> &'static [&'static str] {
     match self {
-      TlsAlgorithm::Ec => "ec_paramgen_curve:prime256v1",
-      TlsAlgorithm::Rsa => "rsa_keygen_bits:4096",
+      TlsAlgorithm::MlDsa87 => &[],
+      TlsAlgorithm::EcP384 => &["ec_paramgen_curve:secp384r1"],
+      TlsAlgorithm::Ec => &["ec_paramgen_curve:prime256v1"],
+      TlsAlgorithm::Rsa => &["rsa_keygen_bits:4096"],
     }
   }
 
   /// Key usage of leaf certificates
   pub fn leaf_key_usage(&self) -> &'static str {
     match self {
-      TlsAlgorithm::Ec => "critical,digitalSignature",
+      TlsAlgorithm::MlDsa87 | TlsAlgorithm::EcP384 | TlsAlgorithm::Ec => {
+        "critical,digitalSignature"
+      }
       TlsAlgorithm::Rsa => "critical,digitalSignature,keyEncipherment",
+    }
+  }
+
+  /// Warn when `step` uses an algorithm that the NSA does not approve
+  pub fn warn_if_unapproved(&self, step: &str) {
+    if let TlsAlgorithm::Ec = self {
+      warn_unapproved(
+        step,
+        "ec",
+        "Use ml-dsa-87, or ec-p384 or rsa for clients that need a classical \
+         algorithm",
+      );
     }
   }
 }
@@ -66,7 +100,7 @@ pub fn build_root_config(
 ) -> String {
   format!(
     r#"[req]
-default_md = sha256
+default_md = sha512
 distinguished_name = dn
 x509_extensions = ext
 prompt = no
@@ -90,7 +124,7 @@ pub fn build_intermediary_request_config(
 ) -> String {
   format!(
     r#"[req]
-default_md = sha256
+default_md = sha512
 distinguished_name = dn
 x509_extensions = ext
 prompt = no
@@ -147,7 +181,7 @@ pub fn build_leaf_request_config(
 
   format!(
     r#"[req]
-default_md = sha256
+default_md = sha512
 distinguished_name = dn
 req_extensions = ext
 prompt = no

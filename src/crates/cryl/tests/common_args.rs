@@ -1,5 +1,5 @@
-//! End-to-end tests of the arguments every run takes: `--dry-run`,
-//! `--allow-script` and the limits
+//! End-to-end tests of the settings every run takes: `--dry-run`,
+//! `--allow-script` and the limits, from the command line and the environment
 
 mod common;
 
@@ -60,6 +60,112 @@ fn test_max_steps() -> anyhow::Result<()> {
 
   workspace.run(&spec).arg("--max-steps=3").assert().success();
   assert!(workspace.work("2.txt").exists());
+  Ok(())
+}
+
+/// Settings can come from `CRYL__` environment variables, and flags win
+#[test]
+fn test_settings_from_the_environment() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let spec = workspace.spec(texts(3))?;
+
+  workspace
+    .run(&spec)
+    .env("CRYL__MAX_STEPS", "2")
+    .assert()
+    .failure()
+    .stderr(contains("exceeds maximum allowed"));
+
+  workspace
+    .run(&spec)
+    .env("CRYL__MAX_STEPS", "2")
+    .arg("--max-steps=3")
+    .assert()
+    .success();
+  assert!(workspace.work("2.txt").exists());
+  Ok(())
+}
+
+/// A boolean setting in the environment turns the setting on
+#[test]
+fn test_dry_run_from_the_environment() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let spec = workspace.spec(json!([
+    { "step": "text", "name": "generated.txt", "text": "generated" },
+    {
+      "step": "copy",
+      "direction": "export",
+      "path": workspace.outside("outbox"),
+      "listing": { "type": "flat" }
+    }
+  ]))?;
+
+  workspace
+    .run(&spec)
+    .env("CRYL__DRY_RUN", "true")
+    .assert()
+    .success();
+
+  assert_eq!(workspace.read("generated.txt")?, "generated");
+  assert!(!workspace.outside("outbox").exists());
+  Ok(())
+}
+
+/// The command line wins over the environment in both directions: `--name`
+/// turns an on/off setting on and `--name=false` turns it off
+#[test]
+fn test_command_line_turns_settings_off() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let spec = workspace.spec(json!([
+    { "step": "text", "name": "generated.txt", "text": "generated" },
+    {
+      "step": "copy",
+      "direction": "export",
+      "path": workspace.outside("outbox"),
+      "listing": { "type": "flat" }
+    }
+  ]))?;
+
+  workspace
+    .run(&spec)
+    .env("CRYL__DRY_RUN", "true")
+    .arg("--dry-run=false")
+    .assert()
+    .success();
+  assert!(workspace.outside("outbox/generated.txt").exists());
+  Ok(())
+}
+
+/// A flag without a value does not take the specification path as its value,
+/// wherever it is
+#[test]
+fn test_flag_before_the_specification_path() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let spec = workspace.spec(texts(1))?;
+
+  workspace
+    .cryl()
+    .args(["path", "--dry-run", "--nosandbox"])
+    .arg(&spec)
+    .assert()
+    .success();
+  assert!(workspace.work("0.txt").exists());
+  Ok(())
+}
+
+/// A value that is not valid for its setting is refused
+#[test]
+fn test_invalid_setting_is_refused() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let spec = workspace.spec(texts(1))?;
+
+  workspace
+    .run(&spec)
+    .env("CRYL__MAX_STEPS", "many")
+    .assert()
+    .failure()
+    .stderr(contains("Invalid settings"));
+  assert!(!workspace.work("0.txt").exists());
   Ok(())
 }
 

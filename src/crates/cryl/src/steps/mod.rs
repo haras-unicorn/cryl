@@ -24,13 +24,18 @@ mod tls;
 pub mod tls_intermediary;
 pub mod tls_leaf;
 pub mod tls_root;
+pub mod tracked;
 pub mod wireguard_key;
 pub mod working_directory;
 
-use crate::common::{CrylError, CrylResult};
-use crate::context::Context;
+pub use tracked::{Secret, Tracked};
 
-/// One kind of step: how its arguments are read, and what it does with them
+use crate::common::Context;
+use crate::common::{CrylError, CrylResult};
+
+/// One kind of step: how its arguments are read, and what it does with them.
+/// A step that makes a secret is a [`Secret`] instead, and runs as a
+/// [`Tracked`] one.
 pub trait Step: Sized {
   /// Arguments as written in a specification
   type Schema: serde::Serialize
@@ -96,7 +101,7 @@ macro_rules! steps {
       ) -> CrylResult<()> {
         match self {
           $(Self::$variant(schema) => {
-            run_step(<$step>::new(schema.into()), context, dry_run)
+            run_step($name, <$step>::new(schema.into()), context, dry_run)
           })*
         }
       }
@@ -109,7 +114,7 @@ macro_rules! steps {
           $(Self::$variant(command) => {
             let arguments = <$step as Step>::Arguments::try_from(command)
               .map_err(Into::<CrylError>::into)?;
-            run_step(<$step>::new(arguments), context, false)
+            run_step($name, <$step>::new(arguments), context, false)
           })*
         }
       }
@@ -122,46 +127,49 @@ steps! {
   "openbao" => Openbao(openbao::Openbao),
   "working-directory" => WorkingDirectory(working_directory::WorkingDirectory),
   "manifest" => Manifest(manifest::Manifest),
-  "text" => Text(text::Text),
-  "json" => Json(data::Data<data::Json>),
-  "yaml" => Yaml(data::Data<data::Yaml>),
-  "toml" => Toml(data::Data<data::Toml>),
-  "env" => Env(env::Env),
-  "mustache" => Mustache(mustache::Mustache),
-  "script" => Script(script::Script),
-  "id" => Id(id::Id),
-  "key" => Key(key::Key),
-  "pin" => Pin(pin::Pin),
-  "password" => Password(password::Password),
-  "password-crypt-3" => PasswordCrypt3(password_crypt3::PasswordCrypt3),
-  "age-key" => AgeKey(age_key::AgeKey),
-  "ssh-key" => SshKey(ssh_key::SshKey),
-  "wireguard-key" => WireguardKey(wireguard_key::WireguardKey),
-  "ceph-key" => CephKey(ceph_key::CephKey),
-  "key-split" => KeySplit(key_split::KeySplit),
-  "key-combine" => KeyCombine(key_combine::KeyCombine),
-  "sops" => Sops(sops::Sops),
-  "tls-root" => TlsRoot(tls_root::TlsRoot),
-  "tls-intermediary" => TlsIntermediary(tls_intermediary::TlsIntermediary),
-  "tls-leaf" => TlsLeaf(tls_leaf::TlsLeaf),
+  "text" => Text(Tracked<text::Text>),
+  "json" => Json(Tracked<data::Data<data::Json>>),
+  "yaml" => Yaml(Tracked<data::Data<data::Yaml>>),
+  "toml" => Toml(Tracked<data::Data<data::Toml>>),
+  "env" => Env(Tracked<env::Env>),
+  "mustache" => Mustache(Tracked<mustache::Mustache>),
+  "script" => Script(Tracked<script::Script>),
+  "id" => Id(Tracked<id::Id>),
+  "key" => Key(Tracked<key::Key>),
+  "pin" => Pin(Tracked<pin::Pin>),
+  "password" => Password(Tracked<password::Password>),
+  "password-crypt-3" => PasswordCrypt3(Tracked<password_crypt3::PasswordCrypt3>),
+  "age-key" => AgeKey(Tracked<age_key::AgeKey>),
+  "ssh-key" => SshKey(Tracked<ssh_key::SshKey>),
+  "wireguard-key" => WireguardKey(Tracked<wireguard_key::WireguardKey>),
+  "ceph-key" => CephKey(Tracked<ceph_key::CephKey>),
+  "key-split" => KeySplit(Tracked<key_split::KeySplit>),
+  "key-combine" => KeyCombine(Tracked<key_combine::KeyCombine>),
+  "sops" => Sops(Tracked<sops::Sops>),
+  "tls-root" => TlsRoot(Tracked<tls_root::TlsRoot>),
+  "tls-intermediary" => TlsIntermediary(Tracked<tls_intermediary::TlsIntermediary>),
+  "tls-leaf" => TlsLeaf(Tracked<tls_leaf::TlsLeaf>),
 }
 
 fn run_step<S: Step, C: Context>(
+  name: &str,
   step: S,
   context: &C,
   dry_run: bool,
 ) -> CrylResult<()> {
   if dry_run && step.exports() {
+    tracing::info!(step = name, "Skipping the step in a dry run");
     return Ok(());
   }
+  tracing::info!(step = name, "Running the step");
   step.run(context)
 }
 
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::common::DiskContext;
   use crate::common::TempCurrentDir;
-  use crate::context::DiskContext;
   use serial_test::serial;
   use std::path::Path;
 

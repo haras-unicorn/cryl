@@ -2,9 +2,10 @@
 
 use std::path::PathBuf;
 
+use crate::common::Context;
+use crate::common::Renewal;
 use crate::common::{Access, CrylError, CrylResult};
-use crate::context::Context;
-use crate::steps::Step;
+use crate::steps::Secret;
 use crate::tools;
 
 /// Split a key into Shamir shares, saved as `<prefix>-0`, `<prefix>-1` and so
@@ -12,8 +13,9 @@ use crate::tools;
 ///
 /// The key is trimmed before it is split, because `ssss` trims only its end,
 /// and `key-combine` ends the key with a newline, so SSH keys keep working.
-/// Shares of different splits do not combine, so without `renew` the shares
-/// are kept only when all of them exist, and some missing is an error.
+/// Shares of different splits do not combine, so the shares are kept only
+/// when all of them exist, and some missing is an error. The state keeps track
+/// of the first share, as `<prefix>-0`, and the shares are made from the key.
 #[derive(
   Debug,
   Clone,
@@ -32,10 +34,6 @@ pub struct Arguments {
   pub threshold: u32,
   /// Number of shares
   pub shares: u32,
-  /// Split again and overwrite the shares if they exist
-  #[serde(default)]
-  #[arg(long)]
-  pub renew: bool,
 }
 
 /// See [`Arguments`]
@@ -44,7 +42,7 @@ pub struct KeySplit {
   arguments: Arguments,
 }
 
-impl Step for KeySplit {
+impl Secret for KeySplit {
   type Schema = Arguments;
   type Command = Arguments;
   type Arguments = Arguments;
@@ -53,13 +51,16 @@ impl Step for KeySplit {
     Self { arguments }
   }
 
-  fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
+  fn secret(&self) -> PathBuf {
+    share_path(&self.arguments.prefix, 0)
+  }
+
+  fn make<C: Context>(&self, context: &C, renewal: Renewal) -> CrylResult<()> {
     let Arguments {
       key,
       prefix,
       threshold,
       shares,
-      renew,
     } = &self.arguments;
     if *threshold == 0 || *threshold > *shares {
       return Err(CrylError::Validation(format!(
@@ -69,11 +70,11 @@ impl Step for KeySplit {
     }
 
     let paths = (0..*shares)
-      .map(|index| PathBuf::from(format!("{prefix}-{index}")))
+      .map(|index| share_path(prefix, index))
       .collect::<Vec<_>>();
     let mut kept = 0usize;
     for path in &paths {
-      if context.existing(path, *renew)?.is_some() {
+      if context.existing(path, renewal)?.is_some() {
         kept = kept.saturating_add(1);
       }
     }
@@ -83,7 +84,8 @@ impl Step for KeySplit {
     if kept > 0 {
       return Err(CrylError::Validation(format!(
         "Only some shares of {prefix} exist, and shares of different splits \
-         do not combine. Remove them or renew to split again."
+         do not combine. Remove them all or mark `{prefix}-0` as leaked to \
+         split again."
       )));
     }
 
@@ -111,20 +113,25 @@ impl Step for KeySplit {
     }
 
     for (path, share) in paths.iter().zip(split) {
-      context.write(path, share.as_bytes(), Access::Private, true)?;
+      context.write(
+        path,
+        share.as_bytes(),
+        Access::Private,
+        Renewal::Replace,
+      )?;
     }
     Ok(())
   }
+}
 
-  fn exports(&self) -> bool {
-    false
-  }
+fn share_path(prefix: &str, index: u32) -> PathBuf {
+  PathBuf::from(format!("{prefix}-{index}"))
 }
 
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::context::DiskContext;
+  use crate::common::DiskContext;
   use std::os::unix::fs::PermissionsExt;
   use std::path::Path;
   use tempfile::TempDir;
@@ -134,16 +141,15 @@ mod tests {
     prefix: &Path,
     threshold: u32,
     shares: u32,
-    renew: bool,
+    renewal: Renewal,
   ) -> CrylResult<()> {
     KeySplit::new(Arguments {
       key: key.to_path_buf(),
       prefix: prefix.to_string_lossy().to_string(),
       threshold,
       shares,
-      renew,
     })
-    .run(&DiskContext::default())
+    .make(&DiskContext::default(), renewal)
   }
 
   fn share(temp: &TempDir, index: u32) -> PathBuf {
@@ -156,7 +162,7 @@ mod tests {
     let key = temp.path().join("key");
     std::fs::write(&key, "my_secret_key_12345")?;
 
-    key_split(&key, &temp.path().join("subdir/share"), 2, 3, false)?;
+    key_split(&key, &temp.path().join("subdir/share"), 2, 3, Renewal::Keep)?;
 
     for index in 0..3 {
       let path = share(&temp, index);
@@ -174,13 +180,13 @@ mod tests {
     let key = temp.path().join("key");
     let prefix = temp.path().join("subdir/share");
     std::fs::write(&key, "my_secret_key_12345")?;
-    key_split(&key, &prefix, 2, 3, false)?;
+    key_split(&key, &prefix, 2, 3, Renewal::Keep)?;
     let before = std::fs::read_to_string(share(&temp, 0))?;
 
-    key_split(&key, &prefix, 2, 3, false)?;
+    key_split(&key, &prefix, 2, 3, Renewal::Keep)?;
     assert_eq!(std::fs::read_to_string(share(&temp, 0))?, before);
 
-    key_split(&key, &prefix, 2, 3, true)?;
+    key_split(&key, &prefix, 2, 3, Renewal::Replace)?;
     assert_ne!(std::fs::read_to_string(share(&temp, 0))?, before);
     Ok(())
   }
@@ -191,10 +197,10 @@ mod tests {
     let key = temp.path().join("key");
     let prefix = temp.path().join("subdir/share");
     std::fs::write(&key, "my_secret_key_12345")?;
-    key_split(&key, &prefix, 2, 3, false)?;
+    key_split(&key, &prefix, 2, 3, Renewal::Keep)?;
     std::fs::remove_file(share(&temp, 1))?;
 
-    let result = key_split(&key, &prefix, 2, 3, false);
+    let result = key_split(&key, &prefix, 2, 3, Renewal::Keep);
     assert!(matches!(result, Err(CrylError::Validation(_))));
     Ok(())
   }
@@ -206,10 +212,10 @@ mod tests {
     let prefix = temp.path().join("share");
     std::fs::write(&key, "my_secret_key_12345")?;
 
-    assert!(key_split(&key, &prefix, 0, 3, false).is_err());
-    assert!(key_split(&key, &prefix, 4, 3, false).is_err());
-    assert!(key_split(&key, &prefix, 1, 0, false).is_err());
-    key_split(&key, &prefix, 3, 3, false)?;
+    assert!(key_split(&key, &prefix, 0, 3, Renewal::Keep).is_err());
+    assert!(key_split(&key, &prefix, 4, 3, Renewal::Keep).is_err());
+    assert!(key_split(&key, &prefix, 1, 0, Renewal::Keep).is_err());
+    key_split(&key, &prefix, 3, 3, Renewal::Keep)?;
     Ok(())
   }
 }

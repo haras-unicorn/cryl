@@ -50,26 +50,31 @@ validated against a formal JSON
 ensure correctness before execution.
 
 ```toml
+state = "state.toml"
+
 [[steps]]
 step = "copy"
 direction = "import"
 path = "/state"
 allow_fail = true
-listing = { type = "list", value = ["id"] }
+listing = { type = "list", value = ["id", "state.toml"] }
 
 [[steps]]
 step = "id"
 name = "id"
 length = 16
+lifetime = "90 days"
 
 [[steps]]
 step = "copy"
 direction = "export"
 path = "/state"
-listing = { type = "list", value = ["id"] }
+listing = { type = "list", value = ["id", "state.toml"] }
 ```
 
-Run it with `cryl path spec.toml --binds ./state:/state`.
+Run it with `cryl path spec.toml --binds ./state:/state`. The `state.toml` file
+remembers what was made and when, so the next run keeps the id until it is 90
+days old, and `cryl leak state.toml id` makes the next run replace it sooner.
 
 ## Features
 

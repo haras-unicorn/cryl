@@ -2,14 +2,16 @@
 
 use std::path::PathBuf;
 
+use crate::common::Context;
+use crate::common::Renewal;
 use crate::common::{Access, CrylError, CrylResult};
-use crate::context::Context;
-use crate::steps::Step;
+use crate::steps::Secret;
 use crate::tools;
 
 /// Save a Nushell script and run it with `nu` in the working directory. A
-/// specification can only use it with `--allow-script`. Without `renew`, an
-/// existing script is neither overwritten nor run again.
+/// specification can only use it with `--allow-script`. The script is saved
+/// and run again only when the state says so. The state keeps track of the
+/// script file.
 #[derive(
   Debug,
   Clone,
@@ -24,10 +26,6 @@ pub struct Arguments {
   pub name: PathBuf,
   /// The script
   pub text: String,
-  /// Overwrite and run the script again if it exists
-  #[serde(default)]
-  #[arg(long)]
-  pub renew: bool,
 }
 
 /// See [`Arguments`]
@@ -36,7 +34,7 @@ pub struct Script {
   arguments: Arguments,
 }
 
-impl Step for Script {
+impl Secret for Script {
   type Schema = Arguments;
   type Command = Arguments;
   type Arguments = Arguments;
@@ -45,42 +43,41 @@ impl Step for Script {
     Self { arguments }
   }
 
-  fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
-    let Arguments { name, text, renew } = &self.arguments;
+  fn secret(&self) -> PathBuf {
+    self.arguments.name.clone()
+  }
+
+  fn make<C: Context>(&self, context: &C, renewal: Renewal) -> CrylResult<()> {
+    let Arguments { name, text } = &self.arguments;
     if !context.allow_script() {
       return Err(CrylError::Validation(
         "The script step is not allowed. Use --allow-script to allow it."
           .to_string(),
       ));
     }
-    if context.existing(name, *renew)?.is_some() {
+    if context.existing(name, renewal)?.is_some() {
       return Ok(());
     }
-    context.write(name, text.as_bytes(), Access::Private, true)?;
+    context.write(name, text.as_bytes(), Access::Private, Renewal::Replace)?;
     context.tool(tools::NU).arg(name).run()?;
     Ok(())
-  }
-
-  fn exports(&self) -> bool {
-    false
   }
 }
 
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::context::{DiskContext, Invocation};
+  use crate::common::{DiskContext, Invocation};
   use std::os::unix::fs::PermissionsExt;
   use std::path::Path;
   use tempfile::TempDir;
 
-  fn script(name: &Path, text: &str, renew: bool) -> CrylResult<()> {
+  fn script(name: &Path, text: &str, renewal: Renewal) -> CrylResult<()> {
     Script::new(Arguments {
       name: name.to_path_buf(),
       text: text.to_string(),
-      renew,
     })
-    .run(&DiskContext::new(true, Invocation::default()))
+    .make(&DiskContext::new(true, Invocation::default()), renewal)
   }
 
   fn saving(output: &Path, text: &str) -> String {
@@ -96,7 +93,7 @@ mod tests {
       "let name = \"Alice\"\n$\"Hello, ($name)! ✓\" | save --force {output:?}"
     );
 
-    script(&path, &text, false)?;
+    script(&path, &text, Renewal::Keep)?;
 
     assert_eq!(std::fs::read_to_string(&path)?, text);
     assert_eq!(std::fs::read_to_string(&output)?, "Hello, Alice! ✓");
@@ -106,17 +103,17 @@ mod tests {
   }
 
   #[test]
-  fn test_script_renew() -> anyhow::Result<()> {
+  fn test_script_keeps_or_replaces() -> anyhow::Result<()> {
     let temp = TempDir::new()?;
     let path = temp.path().join("script.nu");
     let output = temp.path().join("output.txt");
     std::fs::write(&path, "existing")?;
 
-    script(&path, &saving(&output, "ran"), false)?;
+    script(&path, &saving(&output, "ran"), Renewal::Keep)?;
     assert_eq!(std::fs::read_to_string(&path)?, "existing");
     assert!(!output.exists());
 
-    script(&path, &saving(&output, "ran"), true)?;
+    script(&path, &saving(&output, "ran"), Renewal::Replace)?;
     assert_eq!(std::fs::read_to_string(&output)?, "ran");
     Ok(())
   }
@@ -124,7 +121,8 @@ mod tests {
   #[test]
   fn test_script_failure() -> anyhow::Result<()> {
     let temp = TempDir::new()?;
-    let result = script(&temp.path().join("script.nu"), "exit 3", false);
+    let result =
+      script(&temp.path().join("script.nu"), "exit 3", Renewal::Keep);
     assert!(matches!(
       result,
       Err(CrylError::ToolExecution { exit_code: 3, .. })
@@ -140,9 +138,8 @@ mod tests {
     let result = Script::new(Arguments {
       name: path.clone(),
       text: String::new(),
-      renew: false,
     })
-    .run(&DiskContext::default());
+    .make(&DiskContext::default(), Renewal::Keep);
 
     assert!(matches!(result, Err(CrylError::Validation(_))));
     assert!(!path.exists());

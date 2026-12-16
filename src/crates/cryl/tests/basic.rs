@@ -56,6 +56,8 @@ fn test_toml_and_yaml_specifications() -> anyhow::Result<()> {
   let toml = workspace.spec_text(
     "spec.toml",
     r#"
+state = "state.toml"
+
 [[steps]]
 step = "text"
 name = "from-toml.txt"
@@ -65,6 +67,7 @@ text = "toml"
   let yaml = workspace.spec_text(
     "spec.yaml",
     r#"
+state: state.yaml
 steps:
   - step: text
     name: from-yaml.txt
@@ -141,12 +144,20 @@ fn test_step_command() -> anyhow::Result<()> {
 
   workspace
     .cryl()
-    .args(["step", "text", "hello.txt", "Hello!"])
+    .args([
+      "step",
+      "text",
+      "hello.txt",
+      "Hello!",
+      "--state",
+      "state.toml",
+    ])
     .assert()
     .success();
   workspace
     .cryl()
     .args(["step", "id", "my-id", "--length", "20"])
+    .args(["--state", "state", "--state-format", "json"])
     .assert()
     .success();
 

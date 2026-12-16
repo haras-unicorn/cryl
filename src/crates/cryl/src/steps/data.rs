@@ -6,11 +6,12 @@ use std::path::PathBuf;
 
 use clap_stdin::FileOrStdin;
 
+use crate::common::Context;
+use crate::common::Renewal;
 use crate::common::{
   Access, CrylError, CrylResult, Format, deserialize, serialize,
 };
-use crate::context::Context;
-use crate::steps::Step;
+use crate::steps::Secret;
 
 /// Write a value as a file in the format the step is named after
 #[derive(
@@ -22,9 +23,6 @@ pub struct Arguments {
   pub name: PathBuf,
   /// The value to write
   pub value: serde_json::Value,
-  /// Overwrite the file if it exists
-  #[serde(default)]
-  pub renew: bool,
 }
 
 /// Write a value, read from a file or stdin in any format, as a file in the
@@ -37,9 +35,6 @@ pub struct Command {
   pub format: Format,
   /// The value, `-` for stdin
   pub value: FileOrStdin,
-  /// Overwrite the file if it exists
-  #[arg(long)]
-  pub renew: bool,
 }
 
 impl TryFrom<Command> for Arguments {
@@ -49,7 +44,6 @@ impl TryFrom<Command> for Arguments {
     Ok(Self {
       name: command.name,
       value: deserialize(&command.value.contents()?, command.format)?,
-      renew: command.renew,
     })
   }
 }
@@ -91,7 +85,7 @@ pub struct Data<O: Output> {
   output: PhantomData<O>,
 }
 
-impl<O: Output> Step for Data<O> {
+impl<O: Output> Secret for Data<O> {
   type Schema = Arguments;
   type Command = Command;
   type Arguments = Arguments;
@@ -103,21 +97,21 @@ impl<O: Output> Step for Data<O> {
     }
   }
 
-  fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
-    let Arguments { name, value, renew } = &self.arguments;
-    let content = serialize(value, O::FORMAT)?;
-    context.write(name, content.as_bytes(), Access::Public, *renew)
+  fn secret(&self) -> PathBuf {
+    self.arguments.name.clone()
   }
 
-  fn exports(&self) -> bool {
-    false
+  fn make<C: Context>(&self, context: &C, renewal: Renewal) -> CrylResult<()> {
+    let Arguments { name, value } = &self.arguments;
+    let content = serialize(value, O::FORMAT)?;
+    context.write(name, content.as_bytes(), Access::Public, renewal)
   }
 }
 
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::context::DiskContext;
+  use crate::common::DiskContext;
   use std::os::unix::fs::PermissionsExt;
   use std::path::Path;
   use std::str::FromStr;
@@ -130,13 +124,12 @@ mod tests {
     })
   }
 
-  fn data<O: Output>(name: &Path, renew: bool) -> CrylResult<()> {
+  fn data<O: Output>(name: &Path, renewal: Renewal) -> CrylResult<()> {
     Data::<O>::new(Arguments {
       name: name.to_path_buf(),
       value: value(),
-      renew,
     })
-    .run(&DiskContext::default())
+    .make(&DiskContext::default(), renewal)
   }
 
   #[test]
@@ -146,9 +139,9 @@ mod tests {
     let yaml = temp.path().join("out.yaml");
     let toml = temp.path().join("out.toml");
 
-    data::<Json>(&json, false)?;
-    data::<Yaml>(&yaml, false)?;
-    data::<Toml>(&toml, false)?;
+    data::<Json>(&json, Renewal::Keep)?;
+    data::<Yaml>(&yaml, Renewal::Keep)?;
+    data::<Toml>(&toml, Renewal::Keep)?;
 
     let read = |path: &Path, format| -> anyhow::Result<serde_json::Value> {
       Ok(deserialize(&std::fs::read_to_string(path)?, format)?)
@@ -168,10 +161,10 @@ mod tests {
     let path = temp.path().join("out.json");
     std::fs::write(&path, "existing")?;
 
-    data::<Json>(&path, false)?;
+    data::<Json>(&path, Renewal::Keep)?;
     assert_eq!(std::fs::read_to_string(&path)?, "existing");
 
-    data::<Json>(&path, true)?;
+    data::<Json>(&path, Renewal::Replace)?;
     assert_ne!(std::fs::read_to_string(&path)?, "existing");
     Ok(())
   }
@@ -186,7 +179,6 @@ mod tests {
       name: PathBuf::from("out.json"),
       format: Format::Toml,
       value: FileOrStdin::from_str(&source.to_string_lossy())?,
-      renew: false,
     })?;
 
     assert_eq!(
@@ -205,7 +197,6 @@ mod tests {
       value: FileOrStdin::from_str(
         &temp.path().join("missing.json").to_string_lossy(),
       )?,
-      renew: false,
     });
     assert!(result.is_err());
     Ok(())

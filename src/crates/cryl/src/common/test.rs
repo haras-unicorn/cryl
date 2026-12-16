@@ -1,5 +1,6 @@
 #[cfg(test)]
 mod test {
+  use crate::common::Mount;
   use std::{
     path::{Path, PathBuf},
     process::Command,
@@ -11,6 +12,21 @@ mod test {
     runners::AsyncRunner,
   };
   use tokio::net::TcpStream;
+
+  /// Tests keep their temporary files, which hold keys, in memory. Every
+  /// temporary directory follows `TMPDIR`, so that is what sets it.
+  #[test]
+  fn test_temporary_files_are_in_memory() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
+    let mount = Mount::of(temp.path())?;
+    assert!(
+      mount.in_memory(),
+      "{} is on {}, not in memory. Run the tests with TMPDIR=/dev/shm",
+      temp.path().display(),
+      mount.filesystem
+    );
+    Ok(())
+  }
 
   pub async fn openbao_container(
     root_token: &str,

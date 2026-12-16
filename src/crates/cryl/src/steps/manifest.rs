@@ -3,10 +3,11 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use crate::common::Renewal;
 use crate::common::{
   Access, CrylResult, DirectoryListing, Format, relative_inside, serialize,
 };
-use crate::context::{Context, Invocation};
+use crate::common::{Context, Invocation};
 use crate::steps::Step;
 use crate::tools;
 
@@ -45,19 +46,19 @@ pub struct Record {
   pub cryl_version: String,
   /// When the manifest was written, in RFC 3339
   pub timestamp: String,
-  /// SHA256 of each environment variable cryl was started with
+  /// SHA512 of each environment variable cryl was started with
   pub environment_hashes: HashMap<String, String>,
   /// The tools found on `PATH`, by their name
   pub tools: HashMap<String, ToolRecord>,
-  /// SHA256 of the canonical working directory cryl was started in
+  /// SHA512 of the canonical working directory cryl was started in
   pub working_directory_hash: String,
-  /// SHA256 of the command line, space delimited
+  /// SHA512 of the command line, space delimited
   pub cli_hash: String,
-  /// SHA256 of the specification, when the run had one
+  /// SHA512 of the specification, when the run had one
   pub spec_hash: Option<String>,
   /// Format of the specification, when the run had one
   pub spec_format: Option<String>,
-  /// SHA256 of each file of the working directory, by its `/` delimited path
+  /// SHA512 of each file of the working directory, by its `/` delimited path
   pub output_hashes: HashMap<String, String>,
 }
 
@@ -89,18 +90,19 @@ impl Step for Manifest {
 
     let mut record = Record::new(context.invocation());
     for (binary, package) in tools::binaries() {
-      record.record_tool(binary, package.version);
+      if let Some(found) = context.tool_path(binary) {
+        record.record_tool(binary, package.version, &found);
+      }
     }
-    let files =
-      context.list(Path::new("."), &DirectoryListing::Deep, false, "/")?;
-    for (key, content) in files {
+    for (listed, content) in context.list(&DirectoryListing::Deep)? {
+      let key = listed.name.joined("/");
       if Some(&key) != itself.as_ref() {
         record.record_output(&key, &content);
       }
     }
 
     let content = serialize(&record, format)?;
-    context.write(path, content.as_bytes(), Access::Public, true)
+    context.write(path, content.as_bytes(), Access::Public, Renewal::Replace)
   }
 
   fn exports(&self) -> bool {
@@ -114,7 +116,7 @@ impl Record {
     let specification = invocation.specification.as_ref();
     Self {
       cryl_version: tools::cryl_version().to_string(),
-      timestamp: chrono::Utc::now().to_rfc3339(),
+      timestamp: jiff::Timestamp::now().to_string(),
       environment_hashes: invocation
         .environment
         .iter()
@@ -129,20 +131,16 @@ impl Record {
     }
   }
 
-  /// Record the tool `binary` with the `version` of its package, if it is on
-  /// `PATH`
-  pub fn record_tool(&mut self, binary: &str, version: &str) {
-    if let Ok(found) = which::which(binary)
-      && let Ok(canonical) = std::fs::canonicalize(&found)
-    {
-      self.tools.insert(
-        binary.to_string(),
-        ToolRecord {
-          version: version.to_string(),
-          path: canonical.to_string_lossy().to_string(),
-        },
-      );
-    }
+  /// Record the tool `binary` with the `version` of its package, and the
+  /// canonical `path` of its binary
+  pub fn record_tool(&mut self, binary: &str, version: &str, path: &Path) {
+    self.tools.insert(
+      binary.to_string(),
+      ToolRecord {
+        version: version.to_string(),
+        path: path.to_string_lossy().to_string(),
+      },
+    );
   }
 
   /// Record an output file, by its `/` delimited path, and its hash
@@ -151,10 +149,10 @@ impl Record {
   }
 }
 
-/// SHA256 of `content` in hex
+/// SHA512 of `content` in hex. CNSA 2.0 asks for SHA-384 or SHA-512.
 pub fn hash(content: &[u8]) -> String {
-  use sha2::{Digest, Sha256};
-  hex::encode(Sha256::digest(content))
+  use sha2::{Digest, Sha512};
+  hex::encode(Sha512::digest(content))
 }
 
 /// The key the manifest at `path` gets in a deep listing of the working
@@ -172,7 +170,7 @@ fn own_key(path: &Path) -> Option<String> {
 mod tests {
   use super::*;
   use crate::common::TempCurrentDir;
-  use crate::context::{DiskContext, SpecificationSource};
+  use crate::common::{DiskContext, SpecificationSource};
   use serial_test::serial;
 
   fn manifest(path: &str, format: Option<Format>) -> CrylResult<()> {
@@ -200,7 +198,7 @@ mod tests {
   fn test_hash() {
     assert_eq!(
       hash(b"test data"),
-      "916f0027a575074ce72a331777c3478d6513f786a591bd892da1a577bf2335f9"
+      "0e1e21ecf105ec853d24d728867ad70613c21663a4693074b2a3619c1bd39d66b588c33723bb466c72424e80e3ca63c249078ab347bab9428500e7ee43059d0d"
     );
   }
 
