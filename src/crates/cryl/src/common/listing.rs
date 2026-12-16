@@ -4,7 +4,7 @@
 //! [`Node`] tree of values.
 
 use std::collections::BTreeMap;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use super::{CrylError, CrylResult, relative_inside};
 
@@ -158,13 +158,19 @@ impl Node {
     listing: &DirectoryListing,
     allow_fail: bool,
   ) -> CrylResult<Vec<(Listed, Vec<u8>)>> {
+    let tree = self.files();
     let walked = match listing.walks() {
-      Some(depth) => self.walk(depth),
+      Some(Depth::Deep) => tree.keys().cloned().collect(),
+      Some(Depth::Flat) => tree
+        .keys()
+        .filter(|path| path.components().count() == 1)
+        .cloned()
+        .collect(),
       None => Vec::new(),
     };
     let mut files = Vec::new();
     for listed in listing.resolve(walked)? {
-      match self.file(&listed.path) {
+      match tree.get(&listed.path) {
         Some(content) => {
           let content = content.as_bytes().to_vec();
           files.push((listed, content));
@@ -204,42 +210,30 @@ impl Node {
     Ok(())
   }
 
-  fn walk(&self, depth: Depth) -> Vec<PathBuf> {
-    let mut files = Vec::new();
-    self.walk_into(Path::new(""), depth, &mut files);
+  /// Every file by its whole path. A name with a `/` in it is a path too, so
+  /// a directory and a flat key like `secrets/api-key.txt`, which is what
+  /// `bao kv put` makes, are the same file.
+  fn files(&self) -> BTreeMap<PathBuf, &str> {
+    let mut files = BTreeMap::new();
+    self.files_into(Path::new(""), &mut files);
     files
   }
 
-  fn walk_into(&self, prefix: &Path, depth: Depth, files: &mut Vec<PathBuf>) {
-    let Self::Directory(entries) = self else {
-      return;
-    };
-    for (name, node) in entries {
-      let path = prefix.join(name);
-      match node {
-        Self::File(_) => files.push(path),
-        Self::Directory(_) if depth == Depth::Deep => {
-          node.walk_into(&path, depth, files)
-        }
-        Self::Directory(_) => {}
+  fn files_into<'a>(
+    &'a self,
+    prefix: &Path,
+    files: &mut BTreeMap<PathBuf, &'a str>,
+  ) {
+    match self {
+      Self::File(content) if !prefix.as_os_str().is_empty() => {
+        files.insert(prefix.to_path_buf(), content);
       }
-    }
-  }
-
-  fn file(&self, path: &Path) -> Option<&str> {
-    let mut current = self;
-    for component in path.components() {
-      let Component::Normal(part) = component else {
-        continue;
-      };
-      let Self::Directory(entries) = current else {
-        return None;
-      };
-      current = entries.get(part.to_string_lossy().as_ref())?;
-    }
-    match current {
-      Self::File(content) => Some(content),
-      Self::Directory(_) => None,
+      Self::File(_) => {}
+      Self::Directory(entries) => {
+        for (name, node) in entries {
+          node.files_into(&prefix.join(name), files);
+        }
+      }
     }
   }
 }
@@ -265,6 +259,34 @@ mod tests {
       name,
       path: PathBuf::from(path),
     }
+  }
+
+  #[test]
+  fn test_a_key_with_slashes_is_a_path_in_the_tree() -> anyhow::Result<()> {
+    let tree: Node = serde_yaml::from_str(
+      "top: a\nsecrets/api-key.txt: b\nsub:\n  deeper/file: c\n",
+    )?;
+
+    let names = |listing| -> anyhow::Result<Vec<String>> {
+      Ok(
+        tree
+          .list(&listing, false)?
+          .into_iter()
+          .map(|(listed, _)| listed.name.joined("/"))
+          .collect(),
+      )
+    };
+
+    assert_eq!(
+      names(DirectoryListing::Deep)?,
+      ["secrets/api-key.txt", "sub/deeper/file", "top"]
+    );
+    assert_eq!(names(DirectoryListing::Flat)?, ["top"]);
+    assert_eq!(
+      names(DirectoryListing::List(paths(&["secrets/api-key.txt"])))?,
+      ["secrets/api-key.txt"]
+    );
+    Ok(())
   }
 
   fn tree() -> anyhow::Result<Node> {
