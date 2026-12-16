@@ -4,7 +4,7 @@ use std::io::Read;
 use std::path::Path;
 
 use cryl::prelude::*;
-use cryl::state::{State, StateFile, normalise_key};
+use cryl::state::{State, StateFile, normalize_key};
 
 use crate::logging;
 use crate::sandbox;
@@ -55,7 +55,7 @@ pub fn leak(
   logging::init(&Settings::resolve(&Given::default())?.log)?;
   let context = DiskContext::default();
   let file = StateFile::new(state.to_path_buf(), format);
-  let secret = normalise_key(secret);
+  let secret = normalize_key(secret);
   let mut state = State::load(&context, &file)?;
   state.leak(&secret)?;
   state.store(&context, &file)?;

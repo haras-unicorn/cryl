@@ -321,8 +321,8 @@ impl State {
 /// different working directories are not the same file. A file that is not
 /// next to or below the state file goes up with `..`.
 pub fn key_of(working_directory: &Path, state: &Path, file: &Path) -> String {
-  let file = normalise(&working_directory.join(file));
-  let state = normalise(&working_directory.join(state));
+  let file = normalize(&working_directory.join(file));
+  let state = normalize(&working_directory.join(state));
   let directory = state.parent().unwrap_or(Path::new(""));
   let directory = directory.components().collect::<Vec<_>>();
   let file = file.components().collect::<Vec<_>>();
@@ -338,11 +338,11 @@ pub fn key_of(working_directory: &Path, state: &Path, file: &Path) -> String {
 
 /// A path as the state names it, which is how `cryl leak` finds a file: with
 /// the `.` and the `..` that cancel out taken away
-pub fn normalise_key(key: &str) -> String {
-  joined(&normalise(Path::new(key)))
+pub fn normalize_key(key: &str) -> String {
+  joined(&normalize(Path::new(key)))
 }
 
-fn normalise(path: &Path) -> PathBuf {
+fn normalize(path: &Path) -> PathBuf {
   let mut parts = Vec::new();
   for component in path.components() {
     match component {
@@ -646,7 +646,7 @@ mod tests {
 
   #[test]
   fn test_leaking_names_a_file_the_way_the_state_does() {
-    assert_eq!(normalise_key("./a//b/../c"), "a/c");
-    assert_eq!(normalise_key("key"), "key");
+    assert_eq!(normalize_key("./a//b/../c"), "a/c");
+    assert_eq!(normalize_key("key"), "key");
   }
 }
