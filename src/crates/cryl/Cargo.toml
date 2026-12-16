@@ -25,11 +25,11 @@ itertools = "0.16.0"
 clap-stdin = "1.0.0"
 config = "0.15.27"
 tracing = "0.1.44"
-tracing-subscriber = { version = "0.3.23", features = [
-  "env-filter",
-  "json",
+tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
+jiff = { version = "1.1.1", default-features = false, features = [
+  "std",
+  "serde",
 ] }
-jiff = { version = "1.1.1", default-features = false, features = ["std", "serde"] }
 
 [dev-dependencies]
 testcontainers = "0.29.2"

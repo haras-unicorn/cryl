@@ -10,7 +10,7 @@ use crate::common::{
 };
 use crate::context::Context;
 use crate::state::Renewal;
-use crate::steps::Step;
+use crate::steps::{Inputs, Secret};
 
 /// Render a Mustache template with the listed files of the working directory
 /// as its variables. With a map listing, the variables are the map keys.
@@ -28,9 +28,6 @@ pub struct Arguments {
   pub template: String,
   /// Files whose content become the variables
   pub listing: DirectoryListing,
-  /// Overwrite the rendered file if it exists
-  #[serde(default)]
-  pub renew: bool,
 }
 
 /// Render a Mustache template file with listed files of the working directory.
@@ -45,9 +42,6 @@ pub struct Command {
   pub format: Format,
   /// Listing of the files whose content become the variables, `-` for stdin
   pub listing: FileOrStdin,
-  /// Overwrite the rendered file if it exists
-  #[arg(long)]
-  pub renew: bool,
 }
 
 /// What the step runs with. The template of a command is only a path until
@@ -57,7 +51,6 @@ pub struct Rendering {
   name: PathBuf,
   template: Template,
   listing: DirectoryListing,
-  renew: bool,
 }
 
 /// Where the template comes from
@@ -75,7 +68,6 @@ impl From<Arguments> for Rendering {
       name: arguments.name,
       template: Template::Text(arguments.template),
       listing: arguments.listing,
-      renew: arguments.renew,
     }
   }
 }
@@ -88,7 +80,6 @@ impl TryFrom<Command> for Rendering {
       name: command.name,
       template: Template::File(command.template),
       listing: deserialize(&command.listing.contents()?, command.format)?,
-      renew: command.renew,
     })
   }
 }
@@ -99,7 +90,7 @@ pub struct Mustache {
   rendering: Rendering,
 }
 
-impl Step for Mustache {
+impl Secret for Mustache {
   type Schema = Arguments;
   type Command = Command;
   type Arguments = Rendering;
@@ -108,12 +99,26 @@ impl Step for Mustache {
     Self { rendering }
   }
 
-  fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
+  fn secret(&self) -> PathBuf {
+    self.rendering.name.clone()
+  }
+
+  fn inputs(&self) -> Inputs {
+    let listed = Inputs::of(&self.rendering.listing);
+    match (&self.rendering.template, listed) {
+      (Template::File(template), Inputs::Files(mut files)) => {
+        files.push(template.clone());
+        Inputs::Files(files)
+      }
+      (_, listed) => listed,
+    }
+  }
+
+  fn make<C: Context>(&self, context: &C, renewal: Renewal) -> CrylResult<()> {
     let Rendering {
       name,
       template,
       listing,
-      renew,
     } = &self.rendering;
     let template = match template {
       Template::Text(text) => text.clone(),
@@ -142,16 +147,7 @@ impl Step for Mustache {
 
     let rendered =
       mustache::compile_str(&template)?.render_to_string(&variables)?;
-    context.write(
-      name,
-      rendered.as_bytes(),
-      Access::Private,
-      Renewal::from(*renew),
-    )
-  }
-
-  fn exports(&self) -> bool {
-    false
+    context.write(name, rendered.as_bytes(), Access::Private, renewal)
   }
 }
 
@@ -167,18 +163,17 @@ mod tests {
   fn mustache(
     template: &str,
     listing: DirectoryListing,
-    renew: bool,
+    renewal: Renewal,
   ) -> CrylResult<()> {
     Mustache::new(
       Arguments {
         name: PathBuf::from("out/rendered"),
         template: template.to_string(),
         listing,
-        renew,
       }
       .into(),
     )
-    .run(&DiskContext::default())
+    .make(&DiskContext::default(), renewal)
   }
 
   fn map(entries: &[(&str, &str)]) -> DirectoryListing {
@@ -203,7 +198,7 @@ mod tests {
     std::fs::write("vars/host", "db\nlocal")?;
 
     let listing = map(&[("user", "vars/user"), ("host", "vars/host")]);
-    mustache("{{{user}}}@{{{host}}}{{missing}}", listing, false)?;
+    mustache("{{{user}}}@{{{host}}}{{missing}}", listing, Renewal::Keep)?;
 
     assert_eq!(rendered()?, "  admin\n@db\nlocal");
     let mode = std::fs::metadata("out/rendered")?.permissions().mode() & 0o777;
@@ -221,7 +216,7 @@ mod tests {
     mustache(
       "{{#DB_USER_TXT}}user: {{DB_USER_TXT}}{{/DB_USER_TXT}}",
       DirectoryListing::List(vec![PathBuf::from("db/user.txt")]),
-      false,
+      Renewal::Keep,
     )?;
 
     assert_eq!(rendered()?, "user: admin");
@@ -232,22 +227,24 @@ mod tests {
   #[serial(working_directory)]
   fn test_mustache_missing_file() -> anyhow::Result<()> {
     let _temp = TempCurrentDir::new()?;
-    assert!(mustache("{{a}}", map(&[("a", "missing")]), false).is_err());
+    assert!(
+      mustache("{{a}}", map(&[("a", "missing")]), Renewal::Keep).is_err()
+    );
     Ok(())
   }
 
   #[test]
   #[serial(working_directory)]
-  fn test_mustache_renew() -> anyhow::Result<()> {
+  fn test_mustache_keeps_or_replaces() -> anyhow::Result<()> {
     let _temp = TempCurrentDir::new()?;
     std::fs::write("value", "new")?;
     std::fs::create_dir_all("out")?;
     std::fs::write("out/rendered", "existing")?;
 
-    mustache("{{a}}", map(&[("a", "value")]), false)?;
+    mustache("{{a}}", map(&[("a", "value")]), Renewal::Keep)?;
     assert_eq!(rendered()?, "existing");
 
-    mustache("{{a}}", map(&[("a", "value")]), true)?;
+    mustache("{{a}}", map(&[("a", "value")]), Renewal::Replace)?;
     assert_eq!(rendered()?, "new");
     Ok(())
   }
@@ -264,7 +261,6 @@ mod tests {
       template: PathBuf::from("template.mustache"),
       format: Format::Toml,
       listing: FileOrStdin::from_str("listing.toml")?,
-      renew: false,
     })?;
 
     assert_eq!(
@@ -273,7 +269,7 @@ mod tests {
     );
     assert!(matches!(rendering.listing, DirectoryListing::Flat));
 
-    Mustache::new(rendering).run(&DiskContext::default())?;
+    Mustache::new(rendering).make(&DiskContext::default(), Renewal::Keep)?;
     assert_eq!(std::fs::read_to_string("rendered")?, "");
     Ok(())
   }

@@ -5,7 +5,8 @@ A small tool for generating, encrypting, and managing secrets.
 `cryl` allows you to create and renew secrets using a specification. The
 specification is a list of steps that `cryl` runs in order. A step can import
 existing secrets, generate or renew secrets, and export them, and it can do
-other things like writing a manifest of the result.
+other things like writing a manifest of the result. How secrets are kept and
+renewed between runs is in the [Renewal](./renewal.md) chapter.
 
 `cryl` can also be used as a Nix flake-parts module or NixOS test module
 directly integrating with `sops-nix` to allow you to generate all secrets you
@@ -114,6 +115,11 @@ In addition to the main commands above, `cryl` provides several other commands:
 - `cryl schema`: Print the JSON schema used to validate specifications to
   stdout. This can be useful for IDE integration or validation tools.
 
+- `cryl leak <state file> <secret>`: Mark a secret as leaked in a
+  [state file](./renewal.md). The next run makes it again, and what was made
+  from it. `--format` is the format of the state file when its extension does
+  not say.
+
 - `cryl step <step> [args]`: Run a single step in the current directory without
   the sandbox, with the arguments of the step on the command line. This allows
   you to try any step without a full specification. See the [Steps](steps.md)
@@ -129,12 +135,14 @@ A specification is a list of steps in the order of execution. Here is an example
 in TOML format:
 
 ```toml
+state = "state.toml"
+
 [[steps]]
 step = "copy"
 direction = "import"
 path = "/state"
 allow_fail = true
-listing = { type = "list", value = ["id", "key"] }
+listing = { type = "list", value = ["id", "key", "state.toml"] }
 
 [[steps]]
 step = "id"
@@ -145,13 +153,13 @@ length = 16
 step = "key"
 name = "key"
 length = 32
-renew = true
+lifetime = "90 days"
 
 [[steps]]
 step = "copy"
 direction = "export"
 path = "/state"
-listing = { type = "list", value = ["id", "key"] }
+listing = { type = "list", value = ["id", "key", "state.toml"] }
 ```
 
 You run it with a directory mounted at `/state`:
@@ -162,18 +170,19 @@ cryl path spec.toml --binds ./state:/state
 
 This specification will instruct `cryl` to do the following:
 
-1. Copy the `id` and the `key` files from `/state` into the working directory
-   while allowing `cryl` to fail if they do not exist (useful when generating
-   secrets for the first time)
+1. Copy the `id` and the `key` files and the `state.toml` state file from
+   `/state` into the working directory while allowing `cryl` to fail if they do
+   not exist (useful when generating secrets for the first time)
 
 2. Generate the `id` file with an alphanumeric identifier of length 16, unless
-   it exists
+   the state says it is already there
 
-3. Generate the `key` file with an alphanumeric key of length 32, overwriting
-   the one that was imported (renewal)
+3. Generate the `key` file with an alphanumeric key of length 32, unless the
+   state says it is already there and it is less than 90 days old. Both steps
+   write down what they made in `state.toml`.
 
-4. Copy the `id` and the `key` files into `/state`, overwriting the files there
-   if they exist
+4. Copy the `id` and the `key` files and the state into `/state`, overwriting
+   the files there if they exist
 
 `cryl` validates every specification against the [schema.json] file. All the
 steps and their arguments are in the [Steps](./steps.md) chapter.

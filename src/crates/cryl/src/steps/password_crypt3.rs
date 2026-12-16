@@ -6,13 +6,13 @@ use std::path::PathBuf;
 use crate::common::{Characters, CrylError, CrylResult};
 use crate::context::Context;
 use crate::state::Renewal;
-use crate::steps::Step;
+use crate::steps::Secret;
 use crate::tools;
 
 /// Generate a random alphanumeric password and its yescrypt hash in the
-/// crypt(3) format that `/etc/shadow` uses, made with `mkpasswd`. Without
-/// `renew`, an existing password is kept and a missing hash is made from it,
-/// so the two always match.
+/// crypt(3) format that `/etc/shadow` uses, made with `mkpasswd`. The
+/// password is kept as long as the state says so, and the hash is made from
+/// it, so the two always match. The state keeps track of the password.
 #[derive(
   Debug,
   Clone,
@@ -31,10 +31,6 @@ pub struct Arguments {
   #[serde(default = "default_length")]
   #[arg(long, default_value_t = default_length())]
   pub length: u32,
-  /// Overwrite the password and the hash if they exist
-  #[serde(default)]
-  #[arg(long)]
-  pub renew: bool,
 }
 
 /// See [`Arguments`]
@@ -43,21 +39,26 @@ pub struct PasswordCrypt3 {
   arguments: Arguments,
 }
 
-impl Step for PasswordCrypt3 {
+impl Secret for PasswordCrypt3 {
   type Schema = Arguments;
   type Command = Arguments;
   type Arguments = Arguments;
+
+  const KEEPS_KEY: bool = true;
 
   fn new(arguments: Arguments) -> Self {
     Self { arguments }
   }
 
-  fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
+  fn secret(&self) -> PathBuf {
+    self.arguments.private.clone()
+  }
+
+  fn make<C: Context>(&self, context: &C, renewal: Renewal) -> CrylResult<()> {
     let Arguments {
       public,
       private,
       length,
-      renew,
     } = &self.arguments;
     if *length == 0 {
       return Err(CrylError::Validation(
@@ -79,11 +80,7 @@ impl Step for PasswordCrypt3 {
       let hashed = hash(password.as_bytes())?;
       Ok((password.into_bytes(), hashed))
     };
-    context.write_pair(private, public, Renewal::from(*renew), generate, hash)
-  }
-
-  fn exports(&self) -> bool {
-    false
+    context.write_pair(private, public, renewal, generate, hash)
   }
 }
 
@@ -103,15 +100,14 @@ mod tests {
     public: &Path,
     private: &Path,
     length: u32,
-    renew: bool,
+    renewal: Renewal,
   ) -> CrylResult<()> {
     PasswordCrypt3::new(Arguments {
       public: public.to_path_buf(),
       private: private.to_path_buf(),
       length,
-      renew,
     })
-    .run(&DiskContext::default())
+    .make(&DiskContext::default(), renewal)
   }
 
   fn mode(path: &Path) -> anyhow::Result<u32> {
@@ -132,7 +128,7 @@ mod tests {
     let public = temp.path().join("subdir1").join("hash");
     let private = temp.path().join("subdir2").join("password");
 
-    password(&public, &private, 24, false)?;
+    password(&public, &private, 24, Renewal::Keep)?;
 
     let content = std::fs::read_to_string(&private)?;
     assert_eq!(content.len(), 24);
@@ -151,12 +147,12 @@ mod tests {
     std::fs::write(&public, "existing_hash")?;
     std::fs::write(&private, "existing_password")?;
 
-    password(&public, &private, 16, false)?;
+    password(&public, &private, 16, Renewal::Keep)?;
     assert_eq!(std::fs::read_to_string(&public)?, "existing_hash");
     assert_eq!(std::fs::read_to_string(&private)?, "existing_password");
 
     std::fs::remove_file(&public)?;
-    password(&public, &private, 16, false)?;
+    password(&public, &private, 16, Renewal::Keep)?;
     assert_eq!(std::fs::read_to_string(&private)?, "existing_password");
     assert!(std::fs::read_to_string(&public)?.starts_with("$y$"));
     Ok(())
@@ -170,7 +166,7 @@ mod tests {
     std::fs::write(&public, "existing_hash")?;
     std::fs::write(&private, "existing_password")?;
 
-    password(&public, &private, 16, true)?;
+    password(&public, &private, 16, Renewal::Replace)?;
 
     assert_eq!(std::fs::read_to_string(&private)?.len(), 16);
     assert!(std::fs::read_to_string(&public)?.starts_with("$y$"));

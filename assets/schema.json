@@ -4,6 +4,17 @@
   "description": "The steps of a run, in the order they run. The working directory a\n`working-directory` step moves to stays for the steps after it.",
   "type": "object",
   "properties": {
+    "state": {
+      "description": "The state file of the steps that make secrets and do not name their\nown, relative to the working directory of the step. Cryl reads the file\nbefore such a step and writes it after, so import it before the first\nstep and export it after the last to keep it from run to run.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/StateFile"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "steps": {
       "description": "Steps to run in order",
       "type": "array",
@@ -16,47 +27,6 @@
     "steps"
   ],
   "$defs": {
-    "AgeKeyArguments": {
-      "description": "Generate an age key pair. Without `renew`, an existing private key is kept\nand a missing public key is derived from it, so the two always match.",
-      "type": "object",
-      "properties": {
-        "private": {
-          "description": "Path of the private key, readable only by the owner",
-          "type": "string"
-        },
-        "public": {
-          "description": "Path of the public key, readable by everyone",
-          "type": "string"
-        },
-        "renew": {
-          "description": "Overwrite both keys if they exist",
-          "type": "boolean",
-          "default": false
-        }
-      },
-      "required": [
-        "public",
-        "private"
-      ]
-    },
-    "CephKeyArguments": {
-      "description": "Generate a CephFS key",
-      "type": "object",
-      "properties": {
-        "name": {
-          "description": "Path of the key",
-          "type": "string"
-        },
-        "renew": {
-          "description": "Overwrite the key if it exists",
-          "type": "boolean",
-          "default": false
-        }
-      },
-      "required": [
-        "name"
-      ]
-    },
     "CopyArguments": {
       "description": "Copy listed files between the working directory and another directory,\noverwriting files that exist on the side they go to.\n\nThe listing is read on the side the files come from: `path` on import,\nthe working directory on export. Its keys are the paths the files get on\nthe other side, so a map listing renames them. A single file copy inside\nthe working directory is an import from `.` with a one entry map.",
       "type": "object",
@@ -83,28 +53,6 @@
         "direction",
         "path",
         "listing"
-      ]
-    },
-    "DataArguments": {
-      "description": "Write a value as a file in the format the step is named after",
-      "type": "object",
-      "properties": {
-        "name": {
-          "description": "Path of the file",
-          "type": "string"
-        },
-        "renew": {
-          "description": "Overwrite the file if it exists",
-          "type": "boolean",
-          "default": false
-        },
-        "value": {
-          "description": "The value to write"
-        }
-      },
-      "required": [
-        "name",
-        "value"
       ]
     },
     "Direction": {
@@ -193,29 +141,6 @@
         }
       ]
     },
-    "EnvArguments": {
-      "description": "Write the listed files of the working directory as a `.env` file, one\n`NAME=\"content\"` line each. Names are the listed paths with `_` between\ntheir parts, or the map keys, upper cased. Backslashes, newlines,\ncarriage returns and double quotes in the content are escaped, and nothing\nis trimmed.",
-      "type": "object",
-      "properties": {
-        "name": {
-          "description": "Path of the `.env` file, readable only by the owner",
-          "type": "string"
-        },
-        "renew": {
-          "description": "Overwrite the file if it exists",
-          "type": "boolean",
-          "default": false
-        },
-        "variables": {
-          "description": "Files whose content become the variables",
-          "$ref": "#/$defs/DirectoryListing"
-        }
-      },
-      "required": [
-        "name",
-        "variables"
-      ]
-    },
     "Format": {
       "description": "Supported serialization formats",
       "oneOf": [
@@ -236,124 +161,13 @@
         }
       ]
     },
-    "IdArguments": {
-      "description": "Generate a random alphanumeric id",
-      "type": "object",
-      "properties": {
-        "length": {
-          "description": "Number of characters",
-          "type": "integer",
-          "format": "uint32",
-          "default": 16,
-          "minimum": 0
-        },
-        "name": {
-          "description": "Path of the id",
-          "type": "string"
-        },
-        "renew": {
-          "description": "Overwrite the id if it exists",
-          "type": "boolean",
-          "default": false
-        }
-      },
-      "required": [
-        "name"
-      ]
-    },
-    "KeyArguments": {
-      "description": "Generate a random alphanumeric key",
-      "type": "object",
-      "properties": {
-        "length": {
-          "description": "Number of characters",
-          "type": "integer",
-          "format": "uint32",
-          "default": 32,
-          "minimum": 0
-        },
-        "name": {
-          "description": "Path of the key",
-          "type": "string"
-        },
-        "renew": {
-          "description": "Overwrite the key if it exists",
-          "type": "boolean",
-          "default": false
-        }
-      },
-      "required": [
-        "name"
-      ]
-    },
-    "KeyCombineArguments": {
-      "description": "Rebuild a key from the Shamir shares `key-split` made. The key ends with a\nnewline, see `key-split`.",
-      "type": "object",
-      "properties": {
-        "key": {
-          "description": "Path of the rebuilt key, readable only by the owner",
-          "type": "string"
-        },
-        "renew": {
-          "description": "Overwrite the key if it exists",
-          "type": "boolean",
-          "default": false
-        },
-        "shares": {
-          "description": "Paths of the shares, at least `threshold` of them",
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "threshold": {
-          "description": "Number of shares that rebuild the key, as given to `key-split`",
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0
-        }
-      },
-      "required": [
-        "key",
-        "threshold",
-        "shares"
-      ]
-    },
-    "KeySplitArguments": {
-      "description": "Split a key into Shamir shares, saved as `<prefix>-0`, `<prefix>-1` and so\non. Any `threshold` of them rebuild the key with `key-combine`.\n\nThe key is trimmed before it is split, because `ssss` trims only its end,\nand `key-combine` ends the key with a newline, so SSH keys keep working.\nShares of different splits do not combine, so without `renew` the shares\nare kept only when all of them exist, and some missing is an error.",
-      "type": "object",
-      "properties": {
-        "key": {
-          "description": "Path of the key to split",
-          "type": "string"
-        },
-        "prefix": {
-          "description": "Path prefix of the shares",
-          "type": "string"
-        },
-        "renew": {
-          "description": "Split again and overwrite the shares if they exist",
-          "type": "boolean",
-          "default": false
-        },
-        "shares": {
-          "description": "Number of shares",
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0
-        },
-        "threshold": {
-          "description": "Number of shares that rebuild the key",
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0
-        }
-      },
-      "required": [
-        "key",
-        "prefix",
-        "threshold",
-        "shares"
+    "Lifetime": {
+      "description": "How long a file lasts before it is made again, like `30d`, `1 year 6 months` or `2h 30m`",
+      "type": "string",
+      "examples": [
+        "30d",
+        "1 year 6 months",
+        "2h 30m"
       ]
     },
     "ManifestArguments": {
@@ -379,34 +193,6 @@
       },
       "required": [
         "path"
-      ]
-    },
-    "MustacheArguments": {
-      "description": "Render a Mustache template with the listed files of the working directory\nas its variables. With a map listing, the variables are the map keys.\nOtherwise they are the listed paths with `_` between their parts and `.`\nreplaced by `_`, upper cased, so `db/user.txt` is `DB_USER_TXT`. Nothing is\ntrimmed.",
-      "type": "object",
-      "properties": {
-        "listing": {
-          "description": "Files whose content become the variables",
-          "$ref": "#/$defs/DirectoryListing"
-        },
-        "name": {
-          "description": "Path of the rendered file, readable only by the owner",
-          "type": "string"
-        },
-        "renew": {
-          "description": "Overwrite the rendered file if it exists",
-          "type": "boolean",
-          "default": false
-        },
-        "template": {
-          "description": "The template",
-          "type": "string"
-        }
-      },
-      "required": [
-        "name",
-        "template",
-        "listing"
       ]
     },
     "OpenbaoArguments": {
@@ -435,147 +221,6 @@
         "direction",
         "path",
         "listing"
-      ]
-    },
-    "PasswordArguments": {
-      "description": "Generate a random alphanumeric password and its argon2id hash, with 19 MiB\nof memory, 2 iterations and 1 thread. Without `renew`, an existing password\nis kept and a missing hash is made from it, so the two always match.",
-      "type": "object",
-      "properties": {
-        "length": {
-          "description": "Number of characters in the password",
-          "type": "integer",
-          "format": "uint32",
-          "default": 16,
-          "minimum": 0
-        },
-        "private": {
-          "description": "Path of the password, readable only by the owner",
-          "type": "string"
-        },
-        "public": {
-          "description": "Path of the hash, readable by everyone",
-          "type": "string"
-        },
-        "renew": {
-          "description": "Overwrite the password and the hash if they exist",
-          "type": "boolean",
-          "default": false
-        }
-      },
-      "required": [
-        "public",
-        "private"
-      ]
-    },
-    "PasswordCrypt3Arguments": {
-      "description": "Generate a random alphanumeric password and its yescrypt hash in the\ncrypt(3) format that `/etc/shadow` uses, made with `mkpasswd`. Without\n`renew`, an existing password is kept and a missing hash is made from it,\nso the two always match.",
-      "type": "object",
-      "properties": {
-        "length": {
-          "description": "Number of characters in the password",
-          "type": "integer",
-          "format": "uint32",
-          "default": 16,
-          "minimum": 0
-        },
-        "private": {
-          "description": "Path of the password, readable only by the owner",
-          "type": "string"
-        },
-        "public": {
-          "description": "Path of the hash, readable by everyone",
-          "type": "string"
-        },
-        "renew": {
-          "description": "Overwrite the password and the hash if they exist",
-          "type": "boolean",
-          "default": false
-        }
-      },
-      "required": [
-        "public",
-        "private"
-      ]
-    },
-    "PinArguments": {
-      "description": "Generate a random numeric PIN",
-      "type": "object",
-      "properties": {
-        "length": {
-          "description": "Number of digits",
-          "type": "integer",
-          "format": "uint32",
-          "default": 8,
-          "minimum": 0
-        },
-        "name": {
-          "description": "Path of the PIN",
-          "type": "string"
-        },
-        "renew": {
-          "description": "Overwrite the PIN if it exists",
-          "type": "boolean",
-          "default": false
-        }
-      },
-      "required": [
-        "name"
-      ]
-    },
-    "ScriptArguments": {
-      "description": "Save a Nushell script and run it with `nu` in the working directory. A\nspecification can only use it with `--allow-script`. Without `renew`, an\nexisting script is neither overwritten nor run again.",
-      "type": "object",
-      "properties": {
-        "name": {
-          "description": "Path of the script, readable only by the owner",
-          "type": "string"
-        },
-        "renew": {
-          "description": "Overwrite and run the script again if it exists",
-          "type": "boolean",
-          "default": false
-        },
-        "text": {
-          "description": "The script",
-          "type": "string"
-        }
-      },
-      "required": [
-        "name",
-        "text"
-      ]
-    },
-    "SopsArguments": {
-      "description": "Collect the listed files of the working directory into a YAML file, and\nencrypt it with `sops` for an age recipient. Keys are the listed paths with\n`-` between their parts, or the map keys. Nothing is trimmed.\n\nWithout `renew`, an existing plain file is kept, and a missing encrypted\nfile is made from it, so the two always match.",
-      "type": "object",
-      "properties": {
-        "age": {
-          "description": "Path of the file with the age recipient, a public age key",
-          "type": "string"
-        },
-        "private": {
-          "description": "Path of the plain YAML file, readable only by the owner",
-          "type": "string"
-        },
-        "public": {
-          "description": "Path of the encrypted YAML file, readable by everyone",
-          "type": "string"
-        },
-        "renew": {
-          "description": "Overwrite both files if they exist",
-          "type": "boolean",
-          "default": false
-        },
-        "secrets": {
-          "description": "Files whose content become the secrets",
-          "$ref": "#/$defs/DirectoryListing"
-        }
-      },
-      "required": [
-        "age",
-        "public",
-        "private",
-        "secrets"
       ]
     },
     "Specified": {
@@ -646,7 +291,7 @@
               "const": "text"
             }
           },
-          "$ref": "#/$defs/TextArguments",
+          "$ref": "#/$defs/TrackedTextArguments",
           "required": [
             "step"
           ]
@@ -660,7 +305,7 @@
               "const": "json"
             }
           },
-          "$ref": "#/$defs/DataArguments",
+          "$ref": "#/$defs/TrackedDataArguments",
           "required": [
             "step"
           ]
@@ -674,7 +319,7 @@
               "const": "yaml"
             }
           },
-          "$ref": "#/$defs/DataArguments",
+          "$ref": "#/$defs/TrackedDataArguments",
           "required": [
             "step"
           ]
@@ -688,7 +333,7 @@
               "const": "toml"
             }
           },
-          "$ref": "#/$defs/DataArguments",
+          "$ref": "#/$defs/TrackedDataArguments",
           "required": [
             "step"
           ]
@@ -702,7 +347,7 @@
               "const": "env"
             }
           },
-          "$ref": "#/$defs/EnvArguments",
+          "$ref": "#/$defs/TrackedEnvArguments",
           "required": [
             "step"
           ]
@@ -716,7 +361,7 @@
               "const": "mustache"
             }
           },
-          "$ref": "#/$defs/MustacheArguments",
+          "$ref": "#/$defs/TrackedMustacheArguments",
           "required": [
             "step"
           ]
@@ -730,7 +375,7 @@
               "const": "script"
             }
           },
-          "$ref": "#/$defs/ScriptArguments",
+          "$ref": "#/$defs/TrackedScriptArguments",
           "required": [
             "step"
           ]
@@ -744,7 +389,7 @@
               "const": "id"
             }
           },
-          "$ref": "#/$defs/IdArguments",
+          "$ref": "#/$defs/TrackedIdArguments",
           "required": [
             "step"
           ]
@@ -758,7 +403,7 @@
               "const": "key"
             }
           },
-          "$ref": "#/$defs/KeyArguments",
+          "$ref": "#/$defs/TrackedKeyArguments",
           "required": [
             "step"
           ]
@@ -772,7 +417,7 @@
               "const": "pin"
             }
           },
-          "$ref": "#/$defs/PinArguments",
+          "$ref": "#/$defs/TrackedPinArguments",
           "required": [
             "step"
           ]
@@ -786,7 +431,7 @@
               "const": "password"
             }
           },
-          "$ref": "#/$defs/PasswordArguments",
+          "$ref": "#/$defs/TrackedPasswordArguments",
           "required": [
             "step"
           ]
@@ -800,7 +445,7 @@
               "const": "password-crypt-3"
             }
           },
-          "$ref": "#/$defs/PasswordCrypt3Arguments",
+          "$ref": "#/$defs/TrackedPasswordCrypt3Arguments",
           "required": [
             "step"
           ]
@@ -814,7 +459,7 @@
               "const": "age-key"
             }
           },
-          "$ref": "#/$defs/AgeKeyArguments",
+          "$ref": "#/$defs/TrackedAgeKeyArguments",
           "required": [
             "step"
           ]
@@ -828,7 +473,7 @@
               "const": "ssh-key"
             }
           },
-          "$ref": "#/$defs/SshKeyArguments",
+          "$ref": "#/$defs/TrackedSshKeyArguments",
           "required": [
             "step"
           ]
@@ -842,7 +487,7 @@
               "const": "wireguard-key"
             }
           },
-          "$ref": "#/$defs/WireguardKeyArguments",
+          "$ref": "#/$defs/TrackedWireguardKeyArguments",
           "required": [
             "step"
           ]
@@ -856,7 +501,7 @@
               "const": "ceph-key"
             }
           },
-          "$ref": "#/$defs/CephKeyArguments",
+          "$ref": "#/$defs/TrackedCephKeyArguments",
           "required": [
             "step"
           ]
@@ -870,7 +515,7 @@
               "const": "key-split"
             }
           },
-          "$ref": "#/$defs/KeySplitArguments",
+          "$ref": "#/$defs/TrackedKeySplitArguments",
           "required": [
             "step"
           ]
@@ -884,7 +529,7 @@
               "const": "key-combine"
             }
           },
-          "$ref": "#/$defs/KeyCombineArguments",
+          "$ref": "#/$defs/TrackedKeyCombineArguments",
           "required": [
             "step"
           ]
@@ -898,7 +543,7 @@
               "const": "sops"
             }
           },
-          "$ref": "#/$defs/SopsArguments",
+          "$ref": "#/$defs/TrackedSopsArguments",
           "required": [
             "step"
           ]
@@ -912,7 +557,7 @@
               "const": "tls-root"
             }
           },
-          "$ref": "#/$defs/TlsRootArguments",
+          "$ref": "#/$defs/TrackedTlsRootArguments",
           "required": [
             "step"
           ]
@@ -926,7 +571,7 @@
               "const": "tls-intermediary"
             }
           },
-          "$ref": "#/$defs/TlsIntermediaryArguments",
+          "$ref": "#/$defs/TrackedTlsIntermediaryArguments",
           "required": [
             "step"
           ]
@@ -940,7 +585,7 @@
               "const": "tls-leaf"
             }
           },
-          "$ref": "#/$defs/TlsLeafArguments",
+          "$ref": "#/$defs/TrackedTlsLeafArguments",
           "required": [
             "step"
           ]
@@ -962,68 +607,31 @@
         }
       ]
     },
-    "SshKeyArguments": {
-      "description": "Generate an SSH key pair. Without `renew`, an existing private key is kept\nand a missing public key is derived from it, so the two always match.",
-      "type": "object",
-      "properties": {
-        "algorithm": {
-          "description": "Key algorithm",
-          "$ref": "#/$defs/SshAlgorithm",
-          "default": "ecdsa-p384"
-        },
-        "comment": {
-          "description": "Comment of the key, for example an email or a host name",
+    "StateFile": {
+      "description": "The state file a step keeps its secrets in, as the path of the file with\nthe format of its extension, or with the format spelled out",
+      "anyOf": [
+        {
+          "description": "The path of the state file, in the format of its extension",
           "type": "string"
         },
-        "password": {
-          "description": "Path of a file whose content is the passphrase that encrypts the private\nkey. Without it the key is not encrypted.",
-          "type": [
-            "string",
-            "null"
-          ],
-          "default": null
-        },
-        "private": {
-          "description": "Path of the private key, readable only by the owner",
-          "type": "string"
-        },
-        "public": {
-          "description": "Path of the public key, readable by everyone",
-          "type": "string"
-        },
-        "renew": {
-          "description": "Overwrite both keys if they exist",
-          "type": "boolean",
-          "default": false
+        {
+          "description": "The path of the state file and the format it is in",
+          "type": "object",
+          "properties": {
+            "format": {
+              "description": "The format the state file is in",
+              "$ref": "#/$defs/Format"
+            },
+            "path": {
+              "description": "The path of the state file",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "format"
+          ]
         }
-      },
-      "required": [
-        "comment",
-        "public",
-        "private"
-      ]
-    },
-    "TextArguments": {
-      "description": "Write a text file with the given content",
-      "type": "object",
-      "properties": {
-        "name": {
-          "description": "Path of the file to write",
-          "type": "string"
-        },
-        "renew": {
-          "description": "Overwrite the file if it exists",
-          "type": "boolean",
-          "default": false
-        },
-        "text": {
-          "description": "Content to write",
-          "type": "string"
-        }
-      },
-      "required": [
-        "name",
-        "text"
       ]
     },
     "TlsAlgorithm": {
@@ -1051,8 +659,719 @@
         }
       ]
     },
-    "TlsIntermediaryArguments": {
-      "description": "Generate a TLS intermediary CA: a private key, a request for it, and the\ncertificate a CA signs for it. Without `renew`, an existing private key is\nkept and a missing certificate is made from it, so the two always match.",
+    "TrackedAgeKeyArguments": {
+      "description": "Generate an age key pair. The private key is kept as long as the state\nsays so, and the public key is derived from it, so the two always match.\nThe state keeps track of the private key.",
+      "type": "object",
+      "properties": {
+        "lifetime": {
+          "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`. Without it, the secret does not expire.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lifetime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "private": {
+          "description": "Path of the private key, readable only by the owner",
+          "type": "string"
+        },
+        "public": {
+          "description": "Path of the public key, readable by everyone",
+          "type": "string"
+        },
+        "state": {
+          "description": "The state file this secret is kept track of in, which is the `state` of\nthe specification if it has one. One of the two is needed.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StateFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "public",
+        "private"
+      ]
+    },
+    "TrackedCephKeyArguments": {
+      "description": "Generate a CephFS key",
+      "type": "object",
+      "properties": {
+        "lifetime": {
+          "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`. Without it, the secret does not expire.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lifetime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "description": "Path of the key",
+          "type": "string"
+        },
+        "state": {
+          "description": "The state file this secret is kept track of in, which is the `state` of\nthe specification if it has one. One of the two is needed.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StateFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "TrackedDataArguments": {
+      "description": "Write a value as a file in the format the step is named after",
+      "type": "object",
+      "properties": {
+        "lifetime": {
+          "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`. Without it, the secret does not expire.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lifetime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "description": "Path of the file",
+          "type": "string"
+        },
+        "state": {
+          "description": "The state file this secret is kept track of in, which is the `state` of\nthe specification if it has one. One of the two is needed.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StateFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "value": {
+          "description": "The value to write"
+        }
+      },
+      "required": [
+        "name",
+        "value"
+      ]
+    },
+    "TrackedEnvArguments": {
+      "description": "Write the listed files of the working directory as a `.env` file, one\n`NAME=\"content\"` line each. Names are the listed paths with `_` between\ntheir parts, or the map keys, upper cased. Backslashes, newlines,\ncarriage returns and double quotes in the content are escaped, and nothing\nis trimmed.",
+      "type": "object",
+      "properties": {
+        "lifetime": {
+          "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`. Without it, the secret does not expire.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lifetime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "description": "Path of the `.env` file, readable only by the owner",
+          "type": "string"
+        },
+        "state": {
+          "description": "The state file this secret is kept track of in, which is the `state` of\nthe specification if it has one. One of the two is needed.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StateFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "variables": {
+          "description": "Files whose content become the variables",
+          "$ref": "#/$defs/DirectoryListing"
+        }
+      },
+      "required": [
+        "name",
+        "variables"
+      ]
+    },
+    "TrackedIdArguments": {
+      "description": "Generate a random alphanumeric id",
+      "type": "object",
+      "properties": {
+        "length": {
+          "description": "Number of characters",
+          "type": "integer",
+          "format": "uint32",
+          "default": 16,
+          "minimum": 0
+        },
+        "lifetime": {
+          "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`. Without it, the secret does not expire.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lifetime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "description": "Path of the id",
+          "type": "string"
+        },
+        "state": {
+          "description": "The state file this secret is kept track of in, which is the `state` of\nthe specification if it has one. One of the two is needed.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StateFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "TrackedKeyArguments": {
+      "description": "Generate a random alphanumeric key",
+      "type": "object",
+      "properties": {
+        "length": {
+          "description": "Number of characters",
+          "type": "integer",
+          "format": "uint32",
+          "default": 32,
+          "minimum": 0
+        },
+        "lifetime": {
+          "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`. Without it, the secret does not expire.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lifetime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "description": "Path of the key",
+          "type": "string"
+        },
+        "state": {
+          "description": "The state file this secret is kept track of in, which is the `state` of\nthe specification if it has one. One of the two is needed.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StateFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "TrackedKeyCombineArguments": {
+      "description": "Rebuild a key from the Shamir shares `key-split` made. The key ends with a\nnewline, see `key-split`.",
+      "type": "object",
+      "properties": {
+        "key": {
+          "description": "Path of the rebuilt key, readable only by the owner",
+          "type": "string"
+        },
+        "lifetime": {
+          "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`. Without it, the secret does not expire.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lifetime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "shares": {
+          "description": "Paths of the shares, at least `threshold` of them",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "state": {
+          "description": "The state file this secret is kept track of in, which is the `state` of\nthe specification if it has one. One of the two is needed.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StateFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "threshold": {
+          "description": "Number of shares that rebuild the key, as given to `key-split`",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "key",
+        "threshold",
+        "shares"
+      ]
+    },
+    "TrackedKeySplitArguments": {
+      "description": "Split a key into Shamir shares, saved as `<prefix>-0`, `<prefix>-1` and so\non. Any `threshold` of them rebuild the key with `key-combine`.\n\nThe key is trimmed before it is split, because `ssss` trims only its end,\nand `key-combine` ends the key with a newline, so SSH keys keep working.\nShares of different splits do not combine, so the shares are kept only\nwhen all of them exist, and some missing is an error. The state keeps track\nof the first share, as `<prefix>-0`, and the shares are made from the key.",
+      "type": "object",
+      "properties": {
+        "key": {
+          "description": "Path of the key to split",
+          "type": "string"
+        },
+        "lifetime": {
+          "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`. Without it, the secret does not expire.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lifetime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "prefix": {
+          "description": "Path prefix of the shares",
+          "type": "string"
+        },
+        "shares": {
+          "description": "Number of shares",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "state": {
+          "description": "The state file this secret is kept track of in, which is the `state` of\nthe specification if it has one. One of the two is needed.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StateFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "threshold": {
+          "description": "Number of shares that rebuild the key",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "key",
+        "prefix",
+        "threshold",
+        "shares"
+      ]
+    },
+    "TrackedMustacheArguments": {
+      "description": "Render a Mustache template with the listed files of the working directory\nas its variables. With a map listing, the variables are the map keys.\nOtherwise they are the listed paths with `_` between their parts and `.`\nreplaced by `_`, upper cased, so `db/user.txt` is `DB_USER_TXT`. Nothing is\ntrimmed.",
+      "type": "object",
+      "properties": {
+        "lifetime": {
+          "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`. Without it, the secret does not expire.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lifetime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "listing": {
+          "description": "Files whose content become the variables",
+          "$ref": "#/$defs/DirectoryListing"
+        },
+        "name": {
+          "description": "Path of the rendered file, readable only by the owner",
+          "type": "string"
+        },
+        "state": {
+          "description": "The state file this secret is kept track of in, which is the `state` of\nthe specification if it has one. One of the two is needed.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StateFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "template": {
+          "description": "The template",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "template",
+        "listing"
+      ]
+    },
+    "TrackedPasswordArguments": {
+      "description": "Generate a random alphanumeric password and its argon2id hash, with 19 MiB\nof memory, 2 iterations and 1 thread. The password is kept as long as the\nstate says so, and the hash is made from it, so the two always match. The\nstate keeps track of the password.",
+      "type": "object",
+      "properties": {
+        "length": {
+          "description": "Number of characters in the password",
+          "type": "integer",
+          "format": "uint32",
+          "default": 16,
+          "minimum": 0
+        },
+        "lifetime": {
+          "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`. Without it, the secret does not expire.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lifetime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "private": {
+          "description": "Path of the password, readable only by the owner",
+          "type": "string"
+        },
+        "public": {
+          "description": "Path of the hash, readable by everyone",
+          "type": "string"
+        },
+        "state": {
+          "description": "The state file this secret is kept track of in, which is the `state` of\nthe specification if it has one. One of the two is needed.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StateFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "public",
+        "private"
+      ]
+    },
+    "TrackedPasswordCrypt3Arguments": {
+      "description": "Generate a random alphanumeric password and its yescrypt hash in the\ncrypt(3) format that `/etc/shadow` uses, made with `mkpasswd`. The\npassword is kept as long as the state says so, and the hash is made from\nit, so the two always match. The state keeps track of the password.",
+      "type": "object",
+      "properties": {
+        "length": {
+          "description": "Number of characters in the password",
+          "type": "integer",
+          "format": "uint32",
+          "default": 16,
+          "minimum": 0
+        },
+        "lifetime": {
+          "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`. Without it, the secret does not expire.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lifetime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "private": {
+          "description": "Path of the password, readable only by the owner",
+          "type": "string"
+        },
+        "public": {
+          "description": "Path of the hash, readable by everyone",
+          "type": "string"
+        },
+        "state": {
+          "description": "The state file this secret is kept track of in, which is the `state` of\nthe specification if it has one. One of the two is needed.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StateFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "public",
+        "private"
+      ]
+    },
+    "TrackedPinArguments": {
+      "description": "Generate a random numeric PIN",
+      "type": "object",
+      "properties": {
+        "length": {
+          "description": "Number of digits",
+          "type": "integer",
+          "format": "uint32",
+          "default": 8,
+          "minimum": 0
+        },
+        "lifetime": {
+          "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`. Without it, the secret does not expire.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lifetime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "description": "Path of the PIN",
+          "type": "string"
+        },
+        "state": {
+          "description": "The state file this secret is kept track of in, which is the `state` of\nthe specification if it has one. One of the two is needed.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StateFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "TrackedScriptArguments": {
+      "description": "Save a Nushell script and run it with `nu` in the working directory. A\nspecification can only use it with `--allow-script`. The script is saved\nand run again only when the state says so. The state keeps track of the\nscript file.",
+      "type": "object",
+      "properties": {
+        "lifetime": {
+          "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`. Without it, the secret does not expire.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lifetime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "description": "Path of the script, readable only by the owner",
+          "type": "string"
+        },
+        "state": {
+          "description": "The state file this secret is kept track of in, which is the `state` of\nthe specification if it has one. One of the two is needed.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StateFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "text": {
+          "description": "The script",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "text"
+      ]
+    },
+    "TrackedSopsArguments": {
+      "description": "Collect the listed files of the working directory into a YAML file, and\nencrypt it with `sops` for an age recipient. Keys are the listed paths with\n`-` between their parts, or the map keys. Nothing is trimmed.\n\nThe plain file is kept as long as the state says so, and a missing\nencrypted file is made from it, so the two always match. The state keeps\ntrack of the plain file, which is made from the age recipient and the\nlisted files, or from every secret in the state when the listing is flat\nor deep.",
+      "type": "object",
+      "properties": {
+        "age": {
+          "description": "Path of the file with the age recipient, a public age key",
+          "type": "string"
+        },
+        "lifetime": {
+          "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`. Without it, the secret does not expire.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lifetime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "private": {
+          "description": "Path of the plain YAML file, readable only by the owner",
+          "type": "string"
+        },
+        "public": {
+          "description": "Path of the encrypted YAML file, readable by everyone",
+          "type": "string"
+        },
+        "secrets": {
+          "description": "Files whose content become the secrets",
+          "$ref": "#/$defs/DirectoryListing"
+        },
+        "state": {
+          "description": "The state file this secret is kept track of in, which is the `state` of\nthe specification if it has one. One of the two is needed.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StateFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "age",
+        "public",
+        "private",
+        "secrets"
+      ]
+    },
+    "TrackedSshKeyArguments": {
+      "description": "Generate an SSH key pair. The private key is kept as long as the state\nsays so, and the public key is derived from it, so the two always match.\nThe state keeps track of the private key, which is made from the\npassphrase file.",
+      "type": "object",
+      "properties": {
+        "algorithm": {
+          "description": "Key algorithm",
+          "$ref": "#/$defs/SshAlgorithm",
+          "default": "ecdsa-p384"
+        },
+        "comment": {
+          "description": "Comment of the key, for example an email or a host name",
+          "type": "string"
+        },
+        "lifetime": {
+          "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`. Without it, the secret does not expire.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lifetime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "password": {
+          "description": "Path of a file whose content is the passphrase that encrypts the private\nkey. Without it the key is not encrypted.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "private": {
+          "description": "Path of the private key, readable only by the owner",
+          "type": "string"
+        },
+        "public": {
+          "description": "Path of the public key, readable by everyone",
+          "type": "string"
+        },
+        "state": {
+          "description": "The state file this secret is kept track of in, which is the `state` of\nthe specification if it has one. One of the two is needed.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StateFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "comment",
+        "public",
+        "private"
+      ]
+    },
+    "TrackedTextArguments": {
+      "description": "Write a text file with the given content",
+      "type": "object",
+      "properties": {
+        "lifetime": {
+          "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`. Without it, the secret does not expire.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lifetime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "description": "Path of the file to write",
+          "type": "string"
+        },
+        "state": {
+          "description": "The state file this secret is kept track of in, which is the `state` of\nthe specification if it has one. One of the two is needed.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StateFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "text": {
+          "description": "Content to write",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "text"
+      ]
+    },
+    "TrackedTlsIntermediaryArguments": {
+      "description": "Generate a TLS intermediary CA: a private key, a request for it, and the\ncertificate a CA signs for it. The private key is kept as long as the\nstate says so, and the certificate is made from it, so the two always\nmatch. The state keeps track of the private key, which is made from the\nprivate key of the CA that signs it.",
       "type": "object",
       "properties": {
         "algorithm": {
@@ -1083,6 +1402,17 @@
           "default": 3650,
           "minimum": 0
         },
+        "lifetime": {
+          "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`. Without it, the secret does not expire.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lifetime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "organization": {
           "description": "Organization, for example `Example`",
           "type": "string"
@@ -1101,11 +1431,6 @@
           "description": "Path of the certificate, readable by everyone",
           "type": "string"
         },
-        "renew": {
-          "description": "Overwrite the key and the certificate if they exist",
-          "type": "boolean",
-          "default": false
-        },
         "request": {
           "description": "Path of the request",
           "type": "string"
@@ -1117,6 +1442,17 @@
         "serial": {
           "description": "Path of the serial number file of the CA that signs this one",
           "type": "string"
+        },
+        "state": {
+          "description": "The state file this secret is kept track of in, which is the `state` of\nthe specification if it has one. One of the two is needed.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StateFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -1132,8 +1468,8 @@
         "public"
       ]
     },
-    "TlsLeafArguments": {
-      "description": "Generate a TLS certificate that is not a CA, for servers and clients: a\nprivate key, a request for it, and the certificate a CA signs for it.\nWithout `renew`, an existing private key is kept and a missing certificate\nis made from it, so the two always match.",
+    "TrackedTlsLeafArguments": {
+      "description": "Generate a TLS certificate that is not a CA, for servers and clients: a\nprivate key, a request for it, and the certificate a CA signs for it.\nThe private key is kept as long as the state says so, and the certificate\nis made from it, so the two always match. The state keeps track of the\nprivate key, which is made from the private key of the CA that signs it.",
       "type": "object",
       "properties": {
         "algorithm": {
@@ -1164,6 +1500,17 @@
           "default": 3650,
           "minimum": 0
         },
+        "lifetime": {
+          "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`. Without it, the secret does not expire.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lifetime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "organization": {
           "description": "Organization, for example `Example`",
           "type": "string"
@@ -1175,11 +1522,6 @@
         "public": {
           "description": "Path of the certificate, readable by everyone",
           "type": "string"
-        },
-        "renew": {
-          "description": "Overwrite the key and the certificate if they exist",
-          "type": "boolean",
-          "default": false
         },
         "request": {
           "description": "Path of the request",
@@ -1200,6 +1542,17 @@
         "serial": {
           "description": "Path of the serial number file of the CA that signs this one",
           "type": "string"
+        },
+        "state": {
+          "description": "The state file this secret is kept track of in, which is the `state` of\nthe specification if it has one. One of the two is needed.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StateFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -1215,8 +1568,8 @@
         "public"
       ]
     },
-    "TlsRootArguments": {
-      "description": "Generate a TLS root CA: a private key and a certificate it signs itself.\nWithout `renew`, an existing private key is kept and a missing certificate\nis made from it, so the two always match.",
+    "TrackedTlsRootArguments": {
+      "description": "Generate a TLS root CA: a private key and a certificate it signs itself.\nThe private key is kept as long as the state says so, and the certificate\nis made from it, so the two always match. The state keeps track of the\nprivate key.",
       "type": "object",
       "properties": {
         "algorithm": {
@@ -1239,6 +1592,17 @@
           "default": 3650,
           "minimum": 0
         },
+        "lifetime": {
+          "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`. Without it, the secret does not expire.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lifetime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "organization": {
           "description": "Organization, for example `Example`",
           "type": "string"
@@ -1257,10 +1621,16 @@
           "description": "Path of the certificate, readable by everyone",
           "type": "string"
         },
-        "renew": {
-          "description": "Overwrite the key and the certificate if they exist",
-          "type": "boolean",
-          "default": false
+        "state": {
+          "description": "The state file this secret is kept track of in, which is the `state` of\nthe specification if it has one. One of the two is needed.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StateFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -1271,10 +1641,21 @@
         "public"
       ]
     },
-    "WireguardKeyArguments": {
-      "description": "Generate a WireGuard key pair. Without `renew`, an existing private key is\nkept and a missing public key is derived from it, so the two always match.\n\nWireGuard only has Curve25519 keys, which the NSA does not approve and a\nquantum computer breaks, so this step warns on every run. A preshared key\non every peer is what protects a tunnel against that for now.",
+    "TrackedWireguardKeyArguments": {
+      "description": "Generate a WireGuard key pair. The private key is kept as long as the\nstate says so, and the public key is derived from it, so the two always\nmatch. The state keeps track of the private key.\n\nWireGuard only has Curve25519 keys, which the NSA does not approve and a\nquantum computer breaks, so this step warns on every run. A preshared key\non every peer is what protects a tunnel against that for now.",
       "type": "object",
       "properties": {
+        "lifetime": {
+          "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`. Without it, the secret does not expire.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lifetime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "private": {
           "description": "Path of the private key, readable only by the owner",
           "type": "string"
@@ -1283,10 +1664,16 @@
           "description": "Path of the public key, readable by everyone",
           "type": "string"
         },
-        "renew": {
-          "description": "Overwrite both keys if they exist",
-          "type": "boolean",
-          "default": false
+        "state": {
+          "description": "The state file this secret is kept track of in, which is the `state` of\nthe specification if it has one. One of the two is needed.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StateFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [

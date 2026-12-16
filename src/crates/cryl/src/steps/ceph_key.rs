@@ -6,7 +6,7 @@ use crate::common::Access;
 use crate::common::CrylResult;
 use crate::context::Context;
 use crate::state::Renewal;
-use crate::steps::Step;
+use crate::steps::Secret;
 use crate::tools;
 
 /// Generate a CephFS key
@@ -22,10 +22,6 @@ use crate::tools;
 pub struct Arguments {
   /// Path of the key
   pub name: PathBuf,
-  /// Overwrite the key if it exists
-  #[serde(default)]
-  #[arg(long)]
-  pub renew: bool,
 }
 
 /// See [`Arguments`]
@@ -34,7 +30,7 @@ pub struct CephKey {
   arguments: Arguments,
 }
 
-impl Step for CephKey {
+impl Secret for CephKey {
   type Schema = Arguments;
   type Command = Arguments;
   type Arguments = Arguments;
@@ -43,9 +39,13 @@ impl Step for CephKey {
     Self { arguments }
   }
 
-  fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
-    let Arguments { name, renew } = &self.arguments;
-    if context.existing(name, Renewal::from(*renew))?.is_some() {
+  fn secret(&self) -> PathBuf {
+    self.arguments.name.clone()
+  }
+
+  fn make<C: Context>(&self, context: &C, renewal: Renewal) -> CrylResult<()> {
+    let Arguments { name } = &self.arguments;
+    if context.existing(name, renewal)?.is_some() {
       return Ok(());
     }
     let key = context
@@ -53,10 +53,6 @@ impl Step for CephKey {
       .arg("--gen-print-key")
       .run()?;
     context.write(name, &key, Access::Private, Renewal::Replace)
-  }
-
-  fn exports(&self) -> bool {
-    false
   }
 }
 
@@ -68,12 +64,11 @@ mod tests {
   use std::path::Path;
   use tempfile::TempDir;
 
-  fn ceph_key(name: &Path, renew: bool) -> CrylResult<()> {
+  fn ceph_key(name: &Path, renewal: Renewal) -> CrylResult<()> {
     CephKey::new(Arguments {
       name: name.to_path_buf(),
-      renew,
     })
-    .run(&DiskContext::default())
+    .make(&DiskContext::default(), renewal)
   }
 
   #[test]
@@ -81,7 +76,7 @@ mod tests {
     let temp = TempDir::new()?;
     let path = temp.path().join("subdir").join("ceph_key");
 
-    ceph_key(&path, false)?;
+    ceph_key(&path, Renewal::Keep)?;
 
     assert!(!std::fs::read_to_string(&path)?.trim().is_empty());
     let mode = std::fs::metadata(&path)?.permissions().mode() & 0o777;
@@ -95,10 +90,10 @@ mod tests {
     let path = temp.path().join("ceph_key");
     std::fs::write(&path, "original_key")?;
 
-    ceph_key(&path, false)?;
+    ceph_key(&path, Renewal::Keep)?;
     assert_eq!(std::fs::read_to_string(&path)?, "original_key");
 
-    ceph_key(&path, true)?;
+    ceph_key(&path, Renewal::Replace)?;
     assert_ne!(std::fs::read_to_string(&path)?, "original_key");
     Ok(())
   }

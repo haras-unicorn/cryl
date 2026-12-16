@@ -132,7 +132,7 @@ fn test_logging_in_the_sandbox_and_in_steps() -> anyhow::Result<()> {
   let output = workspace
     .cryl()
     .env("CRYL__LOG", "info")
-    .args(["step", "text", "b.txt", "b"])
+    .args(["step", "text", "b.txt", "b", "--state", "state.toml"])
     .output()?;
   assert!(output.status.success());
   assert!(has_step_event(

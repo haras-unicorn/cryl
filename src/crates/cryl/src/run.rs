@@ -4,6 +4,7 @@ use std::io::Read;
 use std::path::Path;
 
 use cryl::prelude::*;
+use cryl::state::{State, StateFile, normalise_key};
 
 use crate::logging;
 use crate::sandbox;
@@ -41,6 +42,25 @@ pub fn run_commanded(step: Commanded) -> CrylResult<()> {
   logging::init(&Settings::resolve(&Given::default())?.log)?;
   let invocation = sandbox::invocation(sandbox::received()?, None)?;
   step.run(&DiskContext::new(true, invocation))
+}
+
+/// Mark the secret `secret` in the state file `state` as leaked, so the
+/// next run that makes it replaces it. The secret is named the way the state
+/// file names it, which is relative to the state file.
+pub fn leak(
+  state: &Path,
+  format: Option<Format>,
+  secret: &str,
+) -> CrylResult<()> {
+  logging::init(&Settings::resolve(&Given::default())?.log)?;
+  let context = DiskContext::default();
+  let file = StateFile::new(state.to_path_buf(), format);
+  let secret = normalise_key(secret);
+  let mut state = State::load(&context, &file)?;
+  state.leak(&secret)?;
+  state.store(&context, &file)?;
+  tracing::info!(secret, "Marked the secret as leaked");
+  Ok(())
 }
 
 /// Check the specification, and run its steps here, or in the sandbox unless
@@ -88,7 +108,8 @@ fn run(
     handoff,
     Some(SpecificationSource { content, format }),
   )?;
-  let context = DiskContext::new(settings.allow_script, invocation);
+  let context = DiskContext::new(settings.allow_script, invocation)
+    .with_state(specification.state);
   for step in specification.steps {
     step.run(&context, settings.dry_run)?;
   }

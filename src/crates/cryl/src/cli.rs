@@ -1,5 +1,7 @@
 //! CLI argument parsing for cryl
 
+use std::path::PathBuf;
+
 use clap::{ArgAction, Parser, Subcommand};
 use cryl::prelude::*;
 
@@ -48,6 +50,19 @@ pub enum Commands {
     /// Indent the schema
     #[arg(long, default_value_t = true, action = ArgAction::Set)]
     pretty: bool,
+  },
+
+  /// Mark a secret as leaked in a state file, so the next run that makes it
+  /// replaces it, and what is made from it is made again
+  Leak {
+    /// Path of the state file
+    state: PathBuf,
+    /// Path of the secret, as the state file has it: relative to the state
+    /// file
+    secret: String,
+    /// Format of the state file. Without it, the extension decides.
+    #[arg(long)]
+    format: Option<Format>,
   },
 
   /// Run one step in the current working directory, without the sandbox

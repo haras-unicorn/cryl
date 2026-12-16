@@ -117,7 +117,7 @@ impl Record {
     let specification = invocation.specification.as_ref();
     Self {
       cryl_version: tools::cryl_version().to_string(),
-      timestamp: chrono::Utc::now().to_rfc3339(),
+      timestamp: jiff::Timestamp::now().to_string(),
       environment_hashes: invocation
         .environment
         .iter()

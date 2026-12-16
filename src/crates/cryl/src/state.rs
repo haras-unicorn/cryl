@@ -5,16 +5,21 @@
 //!
 //! Versions are numbers and never hashes of the secrets, so the state tells
 //! nothing about them. How the state and the secrets stay in sync is up to the
-//! user: files without an entry are made anew, and an entry for a file that
-//! is gone makes nothing.
+//! user: files without an entry are made anew, and a file that is in the
+//! state but gone from the disk is made anew as well.
 
 use std::collections::BTreeMap;
-use std::time::Duration;
+use std::path::{Component, Path, PathBuf};
+use std::str::FromStr;
 
-use chrono::{DateTime, Utc};
+use jiff::{Span, Timestamp, tz::TimeZone};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::common::{CrylError, CrylResult, Format, deserialize, serialize};
+use crate::common::{
+  Access, CrylError, CrylResult, Format, deserialize, serialize,
+};
+use crate::context::Context;
 
 /// How a file is to be made again
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,6 +31,52 @@ pub enum Renewal {
   Reissue,
   /// The file is made again from nothing, so a key is a new key
   Replace,
+}
+
+/// How long a file lasts before it is made again, written the way people
+/// write it: `30d`, `1 year 6 months` or `2h 30m`. Months and years are
+/// counted in UTC calendar time.
+#[derive(Debug, Clone, Copy)]
+pub struct Lifetime(Span);
+
+/// The state file a step keeps its secrets in, as the path of the file with
+/// the format of its extension, or with the format spelled out
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum StateFile {
+  /// The path of the state file, in the format of its extension
+  Path(PathBuf),
+  /// The path of the state file and the format it is in
+  WithFormat {
+    /// The path of the state file
+    path: PathBuf,
+    /// The format the state file is in
+    format: Format,
+  },
+}
+
+/// The files cryl keeps track of, by their path relative to the state file
+/// (see [`key_of`])
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct State {
+  #[serde(default)]
+  files: BTreeMap<String, Entry>,
+}
+
+/// What the state knows of one file
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Entry {
+  /// Counts the times the file was made, starting with 1
+  pub version: u64,
+  /// When the file is to be made again, if ever
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub expires: Option<Timestamp>,
+  /// Whether the file leaked, so that the next run replaces it
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+  pub leaked: bool,
+  /// The versions of the files it was made from, when it was made
+  #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+  pub inputs: BTreeMap<String, u64>,
 }
 
 impl Renewal {
@@ -40,36 +91,100 @@ impl Renewal {
   }
 }
 
-/// The `renew` flag of a step, until the state takes its place: a file is
-/// either kept or replaced
-impl From<bool> for Renewal {
-  fn from(renew: bool) -> Self {
-    if renew { Self::Replace } else { Self::Keep }
+impl Lifetime {
+  /// When a file made at `now` expires
+  pub fn expiry(self, now: Timestamp) -> CrylResult<Timestamp> {
+    now
+      .to_zoned_datetime(TimeZone::UTC)
+      .checked_add(self.0)
+      .map(|expiry| expiry.timestamp())
+      .map_err(|error| {
+        CrylError::Validation(format!(
+          "The lifetime {self} is too long: {error}"
+        ))
+      })
   }
 }
 
-/// The files cryl keeps track of, by their path as the specification names
-/// it
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct State {
-  #[serde(default)]
-  files: BTreeMap<String, Entry>,
+impl FromStr for Lifetime {
+  type Err = CrylError;
+
+  fn from_str(text: &str) -> CrylResult<Self> {
+    let span = text.parse::<Span>().map_err(|error| {
+      CrylError::Validation(format!("Invalid lifetime '{text}': {error}"))
+    })?;
+    if span.is_negative() {
+      return Err(CrylError::Validation(format!(
+        "The lifetime '{text}' is negative"
+      )));
+    }
+    Ok(Self(span))
+  }
 }
 
-/// What the state knows of one file
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Entry {
-  /// Counts the times the file was made, starting with 1
-  pub version: u64,
-  /// When the file is to be made again, if ever
-  #[serde(default, skip_serializing_if = "Option::is_none")]
-  pub expires: Option<DateTime<Utc>>,
-  /// Whether the file leaked, so that the next run replaces it
-  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-  pub leaked: bool,
-  /// The versions of the files it was made from, when it was made
-  #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-  pub inputs: BTreeMap<String, u64>,
+impl std::fmt::Display for Lifetime {
+  fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    write!(formatter, "{:#}", self.0)
+  }
+}
+
+impl Serialize for Lifetime {
+  fn serialize<S: serde::Serializer>(
+    &self,
+    serializer: S,
+  ) -> Result<S::Ok, S::Error> {
+    serializer.collect_str(self)
+  }
+}
+
+impl<'de> Deserialize<'de> for Lifetime {
+  fn deserialize<D: serde::Deserializer<'de>>(
+    deserializer: D,
+  ) -> Result<Self, D::Error> {
+    let text = String::deserialize(deserializer)?;
+    text.parse().map_err(serde::de::Error::custom)
+  }
+}
+
+impl JsonSchema for Lifetime {
+  fn schema_name() -> std::borrow::Cow<'static, str> {
+    "Lifetime".into()
+  }
+
+  fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({
+      "type": "string",
+      "description": "How long a file lasts before it is made again, like \
+        `30d`, `1 year 6 months` or `2h 30m`",
+      "examples": ["30d", "1 year 6 months", "2h 30m"]
+    })
+  }
+}
+
+impl StateFile {
+  /// The state file at `path`, in `format` or else the format of its
+  /// extension
+  pub fn new(path: PathBuf, format: Option<Format>) -> Self {
+    match format {
+      Some(format) => Self::WithFormat { path, format },
+      None => Self::Path(path),
+    }
+  }
+
+  /// The path of the state file
+  pub fn path(&self) -> &Path {
+    match self {
+      Self::Path(path) | Self::WithFormat { path, .. } => path,
+    }
+  }
+
+  /// The format of the state file, spelled out or from its extension
+  pub fn format(&self) -> CrylResult<Format> {
+    match self {
+      Self::Path(path) => Format::detect_from_path(path),
+      Self::WithFormat { format, .. } => Ok(*format),
+    }
+  }
 }
 
 impl State {
@@ -86,9 +201,46 @@ impl State {
     serialize(self, format)
   }
 
+  /// Read the state in `file`. A file that is not there is an empty state.
+  pub fn load<C: Context>(context: &C, file: &StateFile) -> CrylResult<Self> {
+    let format = file.format()?;
+    match context.existing(file.path(), Renewal::Keep)? {
+      Some(content) => {
+        let content = String::from_utf8(content).map_err(|error| {
+          CrylError::Validation(format!(
+            "The state file {} is not UTF-8: {error}",
+            file.path().display()
+          ))
+        })?;
+        Self::parse(&content, format)
+      }
+      None => Ok(Self::default()),
+    }
+  }
+
+  /// Write the state to `file`
+  pub fn store<C: Context>(
+    &self,
+    context: &C,
+    file: &StateFile,
+  ) -> CrylResult<()> {
+    let content = self.render(file.format()?)?;
+    context.write(
+      file.path(),
+      content.as_bytes(),
+      Access::Private,
+      Renewal::Replace,
+    )
+  }
+
   /// The entry of the file at `path`
   pub fn entry(&self, path: &str) -> Option<&Entry> {
     self.files.get(path)
+  }
+
+  /// The paths of all the files in the state
+  pub fn paths(&self) -> impl Iterator<Item = &str> {
+    self.files.keys().map(String::as_str)
   }
 
   /// How to make the file at `path` at `now`: a file that is not in the state
@@ -96,7 +248,7 @@ impl State {
   /// that have changed since is made again from them. Files that were made
   /// from a file that changed keep their own keys, because it is that file
   /// that is no longer good and not theirs.
-  pub fn renewal(&self, path: &str, now: DateTime<Utc>) -> Renewal {
+  pub fn renewal(&self, path: &str, now: Timestamp) -> Renewal {
     let Some(entry) = self.entry(path) else {
       return Renewal::Replace;
     };
@@ -122,10 +274,10 @@ impl State {
     &mut self,
     path: &str,
     inputs: &[&str],
-    lifetime: Option<Duration>,
-    now: DateTime<Utc>,
+    lifetime: Option<Lifetime>,
+    now: Timestamp,
   ) -> CrylResult<()> {
-    let expires = lifetime.map(|lifetime| expiry(now, lifetime)).transpose()?;
+    let expires = lifetime.map(|lifetime| lifetime.expiry(now)).transpose()?;
     let inputs = inputs
       .iter()
       .filter_map(|input| {
@@ -162,28 +314,81 @@ impl State {
   }
 }
 
-fn expiry(now: DateTime<Utc>, lifetime: Duration) -> CrylResult<DateTime<Utc>> {
-  chrono::Duration::from_std(lifetime)
-    .ok()
-    .and_then(|lifetime| now.checked_add_signed(lifetime))
-    .ok_or_else(|| {
-      CrylError::Validation(format!("The lifetime {lifetime:?} is too long"))
-    })
+/// The path of a file in the state of the state file at `state`, when the
+/// paths are relative to the directory `working_directory`: relative to the
+/// directory of the state file, so the state does not depend on where the
+/// working directory is, and two files with the same relative path in
+/// different working directories are not the same file. A file that is not
+/// next to or below the state file goes up with `..`.
+pub fn key_of(working_directory: &Path, state: &Path, file: &Path) -> String {
+  let file = normalise(&working_directory.join(file));
+  let state = normalise(&working_directory.join(state));
+  let directory = state.parent().unwrap_or(Path::new(""));
+  let directory = directory.components().collect::<Vec<_>>();
+  let file = file.components().collect::<Vec<_>>();
+  let shared = directory
+    .iter()
+    .zip(&file)
+    .take_while(|(left, right)| left == right)
+    .count();
+  let up = directory.iter().skip(shared).map(|_| Component::ParentDir);
+  let down = file.iter().skip(shared).copied();
+  joined(&up.chain(down).collect::<PathBuf>())
+}
+
+/// A path as the state names it, which is how `cryl leak` finds a file: with
+/// the `.` and the `..` that cancel out taken away
+pub fn normalise_key(key: &str) -> String {
+  joined(&normalise(Path::new(key)))
+}
+
+fn normalise(path: &Path) -> PathBuf {
+  let mut parts = Vec::new();
+  for component in path.components() {
+    match component {
+      Component::CurDir => {}
+      Component::ParentDir => match parts.last() {
+        Some(Component::Normal(_)) => {
+          parts.pop();
+        }
+        Some(Component::RootDir | Component::Prefix(_)) => {}
+        _ => parts.push(component),
+      },
+      other => parts.push(other),
+    }
+  }
+  parts.into_iter().collect()
+}
+
+fn joined(path: &Path) -> String {
+  let root = if path.has_root() { "/" } else { "" };
+  let parts = path
+    .components()
+    .filter(|component| !matches!(component, Component::RootDir))
+    .map(|component| component.as_os_str().to_string_lossy())
+    .collect::<Vec<_>>();
+  format!("{root}{}", parts.join("/"))
 }
 
 #[cfg(test)]
 mod tests {
   use super::*;
-  use chrono::TimeZone;
+  use crate::context::DiskContext;
+  use jiff::SignedDuration;
+  use tempfile::TempDir;
 
-  const DAY: Duration = Duration::from_secs(24 * 60 * 60);
-
-  fn start() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap()
+  fn start() -> Timestamp {
+    "2026-01-01T00:00:00Z".parse().unwrap()
   }
 
-  fn later(days: i64) -> DateTime<Utc> {
-    start() + chrono::Duration::days(days)
+  fn after(hours: i64) -> Timestamp {
+    start()
+      .checked_add(SignedDuration::from_hours(hours))
+      .unwrap()
+  }
+
+  fn lifetime(text: &str) -> Lifetime {
+    text.parse().unwrap()
   }
 
   #[test]
@@ -195,7 +400,7 @@ mod tests {
   fn test_a_fresh_file_is_kept() -> anyhow::Result<()> {
     let mut state = State::default();
     state.record("key", &[], None, start())?;
-    assert_eq!(state.renewal("key", later(10_000)), Renewal::Keep);
+    assert_eq!(state.renewal("key", after(240_000)), Renewal::Keep);
     Ok(())
   }
 
@@ -203,14 +408,11 @@ mod tests {
   fn test_an_expired_file_is_made_again_from_what_it_is_made_from()
   -> anyhow::Result<()> {
     let mut state = State::default();
-    state.record("cert", &[], Some(DAY), start())?;
-    assert_eq!(state.renewal("cert", later(0)), Renewal::Keep);
-    assert_eq!(
-      state.renewal("cert", start() + chrono::Duration::hours(23)),
-      Renewal::Keep
-    );
-    assert_eq!(state.renewal("cert", later(1)), Renewal::Reissue);
-    assert_eq!(state.renewal("cert", later(2)), Renewal::Reissue);
+    state.record("cert", &[], Some(lifetime("1d")), start())?;
+    assert_eq!(state.renewal("cert", after(0)), Renewal::Keep);
+    assert_eq!(state.renewal("cert", after(23)), Renewal::Keep);
+    assert_eq!(state.renewal("cert", after(24)), Renewal::Reissue);
+    assert_eq!(state.renewal("cert", after(48)), Renewal::Reissue);
     Ok(())
   }
 
@@ -218,11 +420,11 @@ mod tests {
   fn test_a_leaked_file_is_replaced_until_it_is_made_again()
   -> anyhow::Result<()> {
     let mut state = State::default();
-    state.record("key", &[], Some(DAY), start())?;
+    state.record("key", &[], Some(lifetime("1d")), start())?;
     state.leak("key")?;
     assert_eq!(state.renewal("key", start()), Renewal::Replace);
 
-    state.record("key", &[], Some(DAY), start())?;
+    state.record("key", &[], Some(lifetime("1d")), start())?;
     assert_eq!(state.renewal("key", start()), Renewal::Keep);
     Ok(())
   }
@@ -240,8 +442,8 @@ mod tests {
     let mut state = State::default();
     state.record("key", &[], None, start())?;
     assert_eq!(state.entry("key").map(|entry| entry.version), Some(1));
-    state.record("key", &[], None, later(1))?;
-    state.record("key", &[], None, later(2))?;
+    state.record("key", &[], None, after(24))?;
+    state.record("key", &[], None, after(48))?;
     assert_eq!(state.entry("key").map(|entry| entry.version), Some(3));
     Ok(())
   }
@@ -255,16 +457,16 @@ mod tests {
     assert_eq!(state.renewal("inter", start()), Renewal::Keep);
     assert_eq!(state.renewal("leaf", start()), Renewal::Keep);
 
-    state.record("root", &[], None, later(1))?;
-    assert_eq!(state.renewal("inter", later(1)), Renewal::Reissue);
-    assert_eq!(state.renewal("leaf", later(1)), Renewal::Keep);
+    state.record("root", &[], None, after(24))?;
+    assert_eq!(state.renewal("inter", after(24)), Renewal::Reissue);
+    assert_eq!(state.renewal("leaf", after(24)), Renewal::Keep);
 
-    state.record("inter", &["root"], None, later(1))?;
-    assert_eq!(state.renewal("inter", later(1)), Renewal::Keep);
-    assert_eq!(state.renewal("leaf", later(1)), Renewal::Reissue);
+    state.record("inter", &["root"], None, after(24))?;
+    assert_eq!(state.renewal("inter", after(24)), Renewal::Keep);
+    assert_eq!(state.renewal("leaf", after(24)), Renewal::Reissue);
 
-    state.record("leaf", &["inter"], None, later(1))?;
-    assert_eq!(state.renewal("leaf", later(1)), Renewal::Keep);
+    state.record("leaf", &["inter"], None, after(24))?;
+    assert_eq!(state.renewal("leaf", after(24)), Renewal::Keep);
     Ok(())
   }
 
@@ -278,8 +480,8 @@ mod tests {
     assert_eq!(state.renewal("ca", start()), Renewal::Replace);
     assert_eq!(state.renewal("leaf", start()), Renewal::Keep);
 
-    state.record("ca", &[], None, later(1))?;
-    assert_eq!(state.renewal("leaf", later(1)), Renewal::Reissue);
+    state.record("ca", &[], None, after(24))?;
+    assert_eq!(state.renewal("leaf", after(24)), Renewal::Reissue);
     Ok(())
   }
 
@@ -291,23 +493,65 @@ mod tests {
     let inputs = state.entry("file").map(|entry| entry.inputs.clone());
     assert_eq!(inputs, Some(BTreeMap::from([("key".to_string(), 1)])));
 
-    state.record("imported", &[], None, later(1))?;
-    assert_eq!(state.renewal("file", later(1)), Renewal::Keep);
+    state.record("imported", &[], None, after(24))?;
+    assert_eq!(state.renewal("file", after(24)), Renewal::Keep);
     Ok(())
   }
 
   #[test]
-  fn test_a_lifetime_that_is_too_long_is_refused() {
-    let result =
-      State::default().record("key", &[], Some(Duration::MAX), start());
+  fn test_a_lifetime_is_written_the_way_people_write_it() {
+    for text in ["30d", "1 year 6 months", "2h 30m", "1 week", "90 minutes"] {
+      assert!(text.parse::<Lifetime>().is_ok(), "{text}");
+    }
+    for text in ["", "soon", "-1d", "1M"] {
+      assert!(
+        matches!(text.parse::<Lifetime>(), Err(CrylError::Validation(_))),
+        "{text}"
+      );
+    }
+  }
+
+  #[test]
+  fn test_a_lifetime_counts_calendar_months_in_utc() -> anyhow::Result<()> {
+    let expiry = lifetime("1 month").expiry("2026-01-31T12:00:00Z".parse()?)?;
+    assert_eq!(expiry.to_string(), "2026-02-28T12:00:00Z");
+    let expiry = lifetime("1 day").expiry(start())?;
+    assert_eq!(expiry.to_string(), "2026-01-02T00:00:00Z");
+    Ok(())
+  }
+
+  #[test]
+  fn test_a_lifetime_that_is_too_long_is_refused() -> anyhow::Result<()> {
+    let result = State::default().record(
+      "key",
+      &[],
+      Some(lifetime("19000 years")),
+      start(),
+    );
     assert!(matches!(result, Err(CrylError::Validation(_))));
+    Ok(())
+  }
+
+  #[test]
+  fn test_a_lifetime_is_the_same_in_every_format() -> anyhow::Result<()> {
+    let original = lifetime("1 year 6 months");
+    let json = serde_json::to_string(&original)?;
+    let read: Lifetime = serde_json::from_str(&json)?;
+    assert_eq!(read.to_string(), original.to_string());
+    assert_eq!(read.to_string(), "1y 6mo");
+    Ok(())
   }
 
   #[test]
   fn test_the_state_is_the_same_in_every_format() -> anyhow::Result<()> {
     let mut state = State::default();
-    state.record("private/ca.key", &[], Some(DAY), start())?;
-    state.record("public/ca.crt", &["private/ca.key"], Some(DAY), start())?;
+    state.record("private/ca.key", &[], Some(lifetime("1d")), start())?;
+    state.record(
+      "public/ca.crt",
+      &["private/ca.key"],
+      Some(lifetime("1d")),
+      start(),
+    )?;
     state.record("other", &[], None, start())?;
     state.leak("other")?;
 
@@ -337,5 +581,72 @@ mod tests {
     assert_eq!(entry.map(|entry| entry.version), Some(4));
     assert_eq!(state.renewal("a/b", start()), Renewal::Replace);
     Ok(())
+  }
+
+  #[test]
+  fn test_a_state_file_is_loaded_and_stored() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
+    let file = StateFile::new(temp.path().join("state.yaml"), None);
+    let context = DiskContext::default();
+    assert_eq!(State::load(&context, &file)?, State::default());
+
+    let mut state = State::default();
+    state.record("key", &[], Some(lifetime("1d")), start())?;
+    state.store(&context, &file)?;
+    assert_eq!(State::load(&context, &file)?, state);
+    Ok(())
+  }
+
+  #[test]
+  fn test_a_state_file_has_the_format_it_is_given_or_its_extension()
+  -> anyhow::Result<()> {
+    let by_extension = StateFile::new("state.toml".into(), None);
+    assert_eq!(by_extension.format()?, Format::Toml);
+    let spelled_out = StateFile::new("state".into(), Some(Format::Json));
+    assert_eq!(spelled_out.format()?, Format::Json);
+    assert!(StateFile::new("state".into(), None).format().is_err());
+    Ok(())
+  }
+
+  #[test]
+  fn test_a_state_file_is_a_path_or_a_path_with_a_format() -> anyhow::Result<()>
+  {
+    let path: StateFile = serde_json::from_str(r#""a/state.toml""#)?;
+    assert_eq!(path.path(), Path::new("a/state.toml"));
+    let both: StateFile =
+      serde_json::from_str(r#"{ "path": "state", "format": "yaml" }"#)?;
+    assert_eq!(both.format()?, Format::Yaml);
+    Ok(())
+  }
+
+  #[test]
+  fn test_keys_are_relative_to_the_state_file() {
+    let key = |state: &str, file: &str| {
+      key_of(Path::new("/work"), Path::new(state), Path::new(file))
+    };
+    assert_eq!(key("state.toml", "key"), "key");
+    assert_eq!(key("state.toml", "./a/../b/key"), "b/key");
+    assert_eq!(key("a/state.toml", "a/b/key"), "b/key");
+    assert_eq!(key("a/state.toml", "key"), "../key");
+    assert_eq!(key("a/b/state.toml", "a/c/key"), "../c/key");
+    assert_eq!(key("/s/state.toml", "/s/x/key"), "x/key");
+    assert_eq!(key("/s/state.toml", "/t/key"), "../t/key");
+    assert_eq!(key("state.toml", "/t/key"), "../t/key");
+    assert_eq!(key("/s/state.toml", "key"), "../work/key");
+  }
+
+  #[test]
+  fn test_the_same_name_in_two_working_directories_is_two_files() {
+    let state = Path::new("/store/state.toml");
+    let key =
+      |directory: &str| key_of(Path::new(directory), state, Path::new("key"));
+    assert_eq!(key("/work"), "../work/key");
+    assert_eq!(key("/work/sub"), "../work/sub/key");
+  }
+
+  #[test]
+  fn test_leaking_names_a_file_the_way_the_state_does() {
+    assert_eq!(normalise_key("./a//b/../c"), "a/c");
+    assert_eq!(normalise_key("key"), "key");
   }
 }

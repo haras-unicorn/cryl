@@ -53,6 +53,8 @@ mod tests {
   use super::*;
   use crate::common::TempCurrentDir;
   use crate::context::DiskContext;
+  use crate::state::Renewal;
+  use crate::steps::Secret;
   use crate::steps::text::{self, Text};
   use serial_test::serial;
   use std::path::Path;
@@ -90,9 +92,8 @@ mod tests {
     Text::new(text::Arguments {
       name: PathBuf::from("text"),
       text: "my text".to_string(),
-      renew: false,
     })
-    .run(&DiskContext::default())?;
+    .make(&DiskContext::default(), Renewal::Keep)?;
 
     assert_eq!(std::fs::read_to_string(new_dir.join("text"))?, "my text");
     Ok(())

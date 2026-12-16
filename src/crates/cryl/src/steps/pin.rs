@@ -6,7 +6,7 @@ use crate::common::Access;
 use crate::common::{Characters, CrylError, CrylResult};
 use crate::context::Context;
 use crate::state::Renewal;
-use crate::steps::Step;
+use crate::steps::Secret;
 
 /// Generate a random numeric PIN
 #[derive(
@@ -25,10 +25,6 @@ pub struct Arguments {
   #[serde(default = "default_length")]
   #[arg(long, default_value_t = default_length())]
   pub length: u32,
-  /// Overwrite the PIN if it exists
-  #[serde(default)]
-  #[arg(long)]
-  pub renew: bool,
 }
 
 /// See [`Arguments`]
@@ -37,7 +33,7 @@ pub struct Pin {
   arguments: Arguments,
 }
 
-impl Step for Pin {
+impl Secret for Pin {
   type Schema = Arguments;
   type Command = Arguments;
   type Arguments = Arguments;
@@ -46,23 +42,19 @@ impl Step for Pin {
     Self { arguments }
   }
 
-  fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
-    let Arguments {
-      name,
-      length,
-      renew,
-    } = &self.arguments;
+  fn secret(&self) -> PathBuf {
+    self.arguments.name.clone()
+  }
+
+  fn make<C: Context>(&self, context: &C, renewal: Renewal) -> CrylResult<()> {
+    let Arguments { name, length } = &self.arguments;
     if *length == 0 {
       return Err(CrylError::Validation(
         "A PIN needs at least one digit".to_string(),
       ));
     }
     let pin = context.random(Characters::Digits, *length as usize)?;
-    context.write(name, pin.as_bytes(), Access::Private, Renewal::from(*renew))
-  }
-
-  fn exports(&self) -> bool {
-    false
+    context.write(name, pin.as_bytes(), Access::Private, renewal)
   }
 }
 
@@ -79,13 +71,12 @@ mod tests {
   use std::path::Path;
   use tempfile::TempDir;
 
-  fn pin(name: &Path, length: u32, renew: bool) -> CrylResult<()> {
+  fn pin(name: &Path, length: u32, renewal: Renewal) -> CrylResult<()> {
     Pin::new(Arguments {
       name: name.to_path_buf(),
       length,
-      renew,
     })
-    .run(&DiskContext::default())
+    .make(&DiskContext::default(), renewal)
   }
 
   fn is_digits(content: &str) -> bool {
@@ -105,7 +96,7 @@ mod tests {
 
     for length in [4, 6, 10, 20] {
       let path = temp.path().join("subdir").join(format!("pin_{length}"));
-      pin(&path, length, false)?;
+      pin(&path, length, Renewal::Keep)?;
 
       let content = fs::read_to_string(&path)?;
       assert_eq!(content.len(), length as usize);
@@ -118,7 +109,7 @@ mod tests {
   #[test]
   fn test_pin_zero_length() -> anyhow::Result<()> {
     let temp = TempDir::new()?;
-    assert!(pin(&temp.path().join("test_pin"), 0, false).is_err());
+    assert!(pin(&temp.path().join("test_pin"), 0, Renewal::Keep).is_err());
     Ok(())
   }
 
@@ -128,10 +119,10 @@ mod tests {
     let path = temp.path().join("test_pin");
     fs::write(&path, "existing")?;
 
-    pin(&path, 8, false)?;
+    pin(&path, 8, Renewal::Keep)?;
     assert_eq!(fs::read_to_string(&path)?, "existing");
 
-    pin(&path, 8, true)?;
+    pin(&path, 8, Renewal::Replace)?;
     let content = fs::read_to_string(&path)?;
     assert_eq!(content.len(), 8);
     assert!(is_digits(&content));

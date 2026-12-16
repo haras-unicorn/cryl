@@ -7,7 +7,7 @@ use crate::common::CrylResult;
 use crate::common::warn_unapproved;
 use crate::context::Context;
 use crate::state::Renewal;
-use crate::steps::Step;
+use crate::steps::{Inputs, Secret};
 use crate::tools;
 
 /// Key algorithm of an SSH key. OpenSSH has no key type of the post-quantum
@@ -47,8 +47,10 @@ impl SshAlgorithm {
   }
 }
 
-/// Generate an SSH key pair. Without `renew`, an existing private key is kept
-/// and a missing public key is derived from it, so the two always match.
+/// Generate an SSH key pair. The private key is kept as long as the state
+/// says so, and the public key is derived from it, so the two always match.
+/// The state keeps track of the private key, which is made from the
+/// passphrase file.
 #[derive(
   Debug,
   Clone,
@@ -74,10 +76,6 @@ pub struct Arguments {
   #[serde(default)]
   #[arg(long, value_enum, default_value_t)]
   pub algorithm: SshAlgorithm,
-  /// Overwrite both keys if they exist
-  #[serde(default)]
-  #[arg(long)]
-  pub renew: bool,
 }
 
 /// See [`Arguments`]
@@ -86,10 +84,12 @@ pub struct SshKey {
   arguments: Arguments,
 }
 
-impl Step for SshKey {
+impl Secret for SshKey {
   type Schema = Arguments;
   type Command = Arguments;
   type Arguments = Arguments;
+
+  const KEEPS_KEY: bool = true;
 
   fn new(arguments: Arguments) -> Self {
     if arguments.algorithm == SshAlgorithm::Ed25519 {
@@ -102,14 +102,21 @@ impl Step for SshKey {
     Self { arguments }
   }
 
-  fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
+  fn secret(&self) -> PathBuf {
+    self.arguments.private.clone()
+  }
+
+  fn inputs(&self) -> Inputs {
+    Inputs::Files(self.arguments.password.iter().cloned().collect())
+  }
+
+  fn make<C: Context>(&self, context: &C, renewal: Renewal) -> CrylResult<()> {
     let Arguments {
       comment,
       public,
       private,
       password,
       algorithm,
-      renew,
     } = &self.arguments;
 
     let passphrase = match password {
@@ -154,11 +161,7 @@ impl Step for SshKey {
         .arg(&key)
         .run()
     };
-    context.write_pair(private, public, Renewal::from(*renew), generate, derive)
-  }
-
-  fn exports(&self) -> bool {
-    false
+    context.write_pair(private, public, renewal, generate, derive)
   }
 }
 
@@ -174,9 +177,9 @@ mod tests {
     public: &Path,
     private: &Path,
     password: Option<&Path>,
-    renew: bool,
+    renewal: Renewal,
   ) -> CrylResult<()> {
-    ssh_key_with(public, private, password, SshAlgorithm::default(), renew)
+    ssh_key_with(public, private, password, SshAlgorithm::default(), renewal)
   }
 
   fn ssh_key_with(
@@ -184,7 +187,7 @@ mod tests {
     private: &Path,
     password: Option<&Path>,
     algorithm: SshAlgorithm,
-    renew: bool,
+    renewal: Renewal,
   ) -> CrylResult<()> {
     SshKey::new(Arguments {
       comment: "test@example.com".to_string(),
@@ -192,9 +195,8 @@ mod tests {
       private: private.to_path_buf(),
       password: password.map(Path::to_path_buf),
       algorithm,
-      renew,
     })
-    .run(&DiskContext::default())
+    .make(&DiskContext::default(), renewal)
   }
 
   fn mode(path: &Path) -> anyhow::Result<u32> {
@@ -211,7 +213,7 @@ mod tests {
     let public = temp.path().join("subdir1").join("ssh_key.pub");
     let private = temp.path().join("subdir2").join("ssh_key");
 
-    ssh_key(&public, &private, None, false)?;
+    ssh_key(&public, &private, None, Renewal::Keep)?;
 
     let private_content = std::fs::read_to_string(&private)?;
     assert!(private_content.contains("OPENSSH PRIVATE KEY"));
@@ -232,7 +234,13 @@ mod tests {
     let public = temp.path().join("ssh_key.pub");
     let private = temp.path().join("ssh_key");
 
-    ssh_key_with(&public, &private, None, SshAlgorithm::Ed25519, false)?;
+    ssh_key_with(
+      &public,
+      &private,
+      None,
+      SshAlgorithm::Ed25519,
+      Renewal::Keep,
+    )?;
 
     assert!(std::fs::read_to_string(&public)?.starts_with("ssh-ed25519 "));
     Ok(())
@@ -246,7 +254,7 @@ mod tests {
     let password = temp.path().join("password");
     std::fs::write(&password, "my_secret_password")?;
 
-    ssh_key(&public, &private, Some(&password), false)?;
+    ssh_key(&public, &private, Some(&password), Renewal::Keep)?;
     let public_before = std::fs::read_to_string(&public)?;
 
     let unlocked = DiskContext::default()
@@ -272,7 +280,7 @@ mod tests {
     assert!(locked.is_err());
 
     std::fs::remove_file(&public)?;
-    ssh_key(&public, &private, Some(&password), false)?;
+    ssh_key(&public, &private, Some(&password), Renewal::Keep)?;
     assert_eq!(
       key_part(&std::fs::read_to_string(&public)?),
       key_part(&public_before)
@@ -287,7 +295,7 @@ mod tests {
       &temp.path().join("ssh_key.pub"),
       &temp.path().join("ssh_key"),
       Some(&temp.path().join("missing")),
-      false,
+      Renewal::Keep,
     );
     assert!(result.is_err());
     Ok(())
@@ -298,16 +306,16 @@ mod tests {
     let temp = TempDir::new()?;
     let public = temp.path().join("ssh_key.pub");
     let private = temp.path().join("ssh_key");
-    ssh_key(&public, &private, None, false)?;
+    ssh_key(&public, &private, None, Renewal::Keep)?;
     let private_before = std::fs::read_to_string(&private)?;
     let public_before = std::fs::read_to_string(&public)?;
 
-    ssh_key(&public, &private, None, false)?;
+    ssh_key(&public, &private, None, Renewal::Keep)?;
     assert_eq!(std::fs::read_to_string(&private)?, private_before);
     assert_eq!(std::fs::read_to_string(&public)?, public_before);
 
     std::fs::remove_file(&public)?;
-    ssh_key(&public, &private, None, false)?;
+    ssh_key(&public, &private, None, Renewal::Keep)?;
     assert_eq!(
       key_part(&std::fs::read_to_string(&public)?),
       key_part(&public_before)
@@ -323,7 +331,7 @@ mod tests {
     std::fs::write(&public, "existing_public")?;
     std::fs::write(&private, "existing_private")?;
 
-    ssh_key(&public, &private, None, true)?;
+    ssh_key(&public, &private, None, Renewal::Replace)?;
 
     let private_content = std::fs::read_to_string(&private)?;
     assert!(private_content.contains("OPENSSH PRIVATE KEY"));

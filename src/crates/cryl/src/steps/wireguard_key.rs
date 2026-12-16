@@ -5,11 +5,12 @@ use std::path::PathBuf;
 use crate::common::{CrylResult, warn_unapproved};
 use crate::context::Context;
 use crate::state::Renewal;
-use crate::steps::Step;
+use crate::steps::Secret;
 use crate::tools;
 
-/// Generate a WireGuard key pair. Without `renew`, an existing private key is
-/// kept and a missing public key is derived from it, so the two always match.
+/// Generate a WireGuard key pair. The private key is kept as long as the
+/// state says so, and the public key is derived from it, so the two always
+/// match. The state keeps track of the private key.
 ///
 /// WireGuard only has Curve25519 keys, which the NSA does not approve and a
 /// quantum computer breaks, so this step warns on every run. A preshared key
@@ -28,10 +29,6 @@ pub struct Arguments {
   pub public: PathBuf,
   /// Path of the private key, readable only by the owner
   pub private: PathBuf,
-  /// Overwrite both keys if they exist
-  #[serde(default)]
-  #[arg(long)]
-  pub renew: bool,
 }
 
 /// See [`Arguments`]
@@ -40,10 +37,12 @@ pub struct WireguardKey {
   arguments: Arguments,
 }
 
-impl Step for WireguardKey {
+impl Secret for WireguardKey {
   type Schema = Arguments;
   type Command = Arguments;
   type Arguments = Arguments;
+
+  const KEEPS_KEY: bool = true;
 
   fn new(arguments: Arguments) -> Self {
     warn_unapproved(
@@ -55,12 +54,12 @@ impl Step for WireguardKey {
     Self { arguments }
   }
 
-  fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
-    let Arguments {
-      public,
-      private,
-      renew,
-    } = &self.arguments;
+  fn secret(&self) -> PathBuf {
+    self.arguments.private.clone()
+  }
+
+  fn make<C: Context>(&self, context: &C, renewal: Renewal) -> CrylResult<()> {
+    let Arguments { public, private } = &self.arguments;
 
     let derive = |private: &[u8]| {
       context.tool(tools::WG).arg("pubkey").stdin(private).run()
@@ -70,11 +69,7 @@ impl Step for WireguardKey {
       let public = derive(&private)?;
       Ok((private, public))
     };
-    context.write_pair(private, public, Renewal::from(*renew), generate, derive)
-  }
-
-  fn exports(&self) -> bool {
-    false
+    context.write_pair(private, public, renewal, generate, derive)
   }
 }
 
@@ -89,14 +84,13 @@ mod tests {
   fn wireguard_key(
     public: &Path,
     private: &Path,
-    renew: bool,
+    renewal: Renewal,
   ) -> CrylResult<()> {
     WireguardKey::new(Arguments {
       public: public.to_path_buf(),
       private: private.to_path_buf(),
-      renew,
     })
-    .run(&DiskContext::default())
+    .make(&DiskContext::default(), renewal)
   }
 
   fn mode(path: &Path) -> anyhow::Result<u32> {
@@ -118,7 +112,7 @@ mod tests {
     let public = temp.path().join("subdir1").join("wg.pub");
     let private = temp.path().join("subdir2").join("wg.key");
 
-    wireguard_key(&public, &private, false)?;
+    wireguard_key(&public, &private, Renewal::Keep)?;
 
     assert!(is_key(&std::fs::read_to_string(&private)?));
     assert!(is_key(&std::fs::read_to_string(&public)?));
@@ -132,16 +126,16 @@ mod tests {
     let temp = TempDir::new()?;
     let public = temp.path().join("wg.pub");
     let private = temp.path().join("wg.key");
-    wireguard_key(&public, &private, false)?;
+    wireguard_key(&public, &private, Renewal::Keep)?;
     let private_before = std::fs::read_to_string(&private)?;
     let public_before = std::fs::read_to_string(&public)?;
 
-    wireguard_key(&public, &private, false)?;
+    wireguard_key(&public, &private, Renewal::Keep)?;
     assert_eq!(std::fs::read_to_string(&private)?, private_before);
     assert_eq!(std::fs::read_to_string(&public)?, public_before);
 
     std::fs::remove_file(&public)?;
-    wireguard_key(&public, &private, false)?;
+    wireguard_key(&public, &private, Renewal::Keep)?;
     assert_eq!(std::fs::read_to_string(&public)?, public_before);
     Ok(())
   }
@@ -154,7 +148,7 @@ mod tests {
     std::fs::write(&public, "existing_public")?;
     std::fs::write(&private, "existing_private")?;
 
-    wireguard_key(&public, &private, true)?;
+    wireguard_key(&public, &private, Renewal::Replace)?;
 
     assert!(is_key(&std::fs::read_to_string(&private)?));
     assert!(is_key(&std::fs::read_to_string(&public)?));

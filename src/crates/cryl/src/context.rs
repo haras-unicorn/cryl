@@ -5,11 +5,13 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use jiff::Timestamp;
+
 use crate::common::{
   Access, Characters, CrylError, CrylResult, DirectoryListing, Format,
   list_files, random_string, save_atomic,
 };
-use crate::state::Renewal;
+use crate::state::{Renewal, StateFile};
 
 /// What a step can use while it runs: settings of the run it is part of, and
 /// the operations steps share.
@@ -22,6 +24,16 @@ pub trait Context {
 
   /// Whether the run allows steps that run scripts
   fn allow_script(&self) -> bool;
+
+  /// The state file of steps that do not name their own, if the run has one
+  fn default_state(&self) -> Option<&StateFile>;
+
+  /// The time now. A context can make its own, for example to be
+  /// deterministic in a test.
+  fn now(&self) -> Timestamp;
+
+  /// The working directory, which relative paths are relative to
+  fn current_directory(&self) -> CrylResult<PathBuf>;
 
   /// Read a whole file
   fn read(&self, path: &Path) -> CrylResult<Vec<u8>>;
@@ -127,6 +139,7 @@ pub trait Context {
 pub struct DiskContext {
   allow_script: bool,
   invocation: Invocation,
+  state: Option<StateFile>,
 }
 
 /// How cryl was started, as the user started it. Inside the sandbox this is
@@ -168,7 +181,15 @@ impl DiskContext {
     Self {
       allow_script,
       invocation,
+      state: None,
     }
+  }
+
+  /// Make the context use `state` for the steps that do not name their own
+  /// state file
+  pub fn with_state(mut self, state: Option<StateFile>) -> Self {
+    self.state = state;
+    self
   }
 }
 
@@ -179,6 +200,18 @@ impl Context for DiskContext {
 
   fn allow_script(&self) -> bool {
     self.allow_script
+  }
+
+  fn default_state(&self) -> Option<&StateFile> {
+    self.state.as_ref()
+  }
+
+  fn now(&self) -> Timestamp {
+    Timestamp::now()
+  }
+
+  fn current_directory(&self) -> CrylResult<PathBuf> {
+    Ok(std::env::current_dir()?)
   }
 
   fn read(&self, path: &Path) -> CrylResult<Vec<u8>> {

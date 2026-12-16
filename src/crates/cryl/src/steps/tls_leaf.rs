@@ -8,12 +8,13 @@ use crate::common::{
 };
 use crate::context::Context;
 use crate::state::Renewal;
-use crate::steps::{Step, tls};
+use crate::steps::{Inputs, Secret, tls};
 
 /// Generate a TLS certificate that is not a CA, for servers and clients: a
 /// private key, a request for it, and the certificate a CA signs for it.
-/// Without `renew`, an existing private key is kept and a missing certificate
-/// is made from it, so the two always match.
+/// The private key is kept as long as the state says so, and the certificate
+/// is made from it, so the two always match. The state keeps track of the
+/// private key, which is made from the private key of the CA that signs it.
 #[derive(
   Debug,
   Clone,
@@ -56,10 +57,6 @@ pub struct Arguments {
   #[serde(default = "default_days")]
   #[arg(long, default_value_t = default_days())]
   pub days: u32,
-  /// Overwrite the key and the certificate if they exist
-  #[serde(default)]
-  #[arg(long)]
-  pub renew: bool,
 }
 
 /// See [`Arguments`]
@@ -68,17 +65,27 @@ pub struct TlsLeaf {
   arguments: Arguments,
 }
 
-impl Step for TlsLeaf {
+impl Secret for TlsLeaf {
   type Schema = Arguments;
   type Command = Arguments;
   type Arguments = Arguments;
+
+  const KEEPS_KEY: bool = true;
 
   fn new(arguments: Arguments) -> Self {
     arguments.algorithm.warn_if_unapproved("tls-leaf");
     Self { arguments }
   }
 
-  fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
+  fn secret(&self) -> PathBuf {
+    self.arguments.private.clone()
+  }
+
+  fn inputs(&self) -> Inputs {
+    Inputs::Files(vec![self.arguments.ca_private.clone()])
+  }
+
+  fn make<C: Context>(&self, context: &C, renewal: Renewal) -> CrylResult<()> {
     let Arguments {
       common_name,
       organization,
@@ -93,7 +100,6 @@ impl Step for TlsLeaf {
       sans,
       algorithm,
       days,
-      renew,
     } = &self.arguments;
     let authority = tls::Authority {
       public: ca_public,
@@ -136,17 +142,7 @@ impl Step for TlsLeaf {
       let certificate = certify(&key)?;
       Ok((key, certificate))
     };
-    context.write_pair(
-      private,
-      public,
-      Renewal::from(*renew),
-      generate,
-      certify,
-    )
-  }
-
-  fn exports(&self) -> bool {
-    false
+    context.write_pair(private, public, renewal, generate, certify)
   }
 }
 
@@ -181,9 +177,8 @@ mod tests {
       algorithm,
       pathlen: 1,
       days: 30,
-      renew: false,
     })
-    .run(&context)?;
+    .make(&context, Renewal::Keep)?;
     TlsIntermediary::new(tls_intermediary::Arguments {
       common_name: "Test Intermediary CA".to_string(),
       organization: "Test Org".to_string(),
@@ -198,16 +193,15 @@ mod tests {
       algorithm,
       pathlen: 0,
       days: 30,
-      renew: false,
     })
-    .run(&context)
+    .make(&context, Renewal::Keep)
   }
 
   fn tls_leaf(
     temp: &TempDir,
     name: &str,
     algorithm: TlsAlgorithm,
-    renew: bool,
+    renewal: Renewal,
   ) -> CrylResult<()> {
     TlsLeaf::new(Arguments {
       common_name: "example.com".to_string(),
@@ -227,9 +221,8 @@ mod tests {
       ],
       algorithm,
       days: 30,
-      renew,
     })
-    .run(&DiskContext::default())
+    .make(&DiskContext::default(), renewal)
   }
 
   #[test]
@@ -237,7 +230,7 @@ mod tests {
     for algorithm in TlsAlgorithm::value_variants().iter().copied() {
       let temp = TempDir::new()?;
       chain(&temp, algorithm)?;
-      tls_leaf(&temp, "leaf", algorithm, false)?;
+      tls_leaf(&temp, "leaf", algorithm, Renewal::Keep)?;
 
       let certificate = path(&temp, "leaf/leaf.crt");
       assert!(verifies(
@@ -268,8 +261,8 @@ mod tests {
     let temp = TempDir::new()?;
     chain(&temp, TlsAlgorithm::Ec)?;
 
-    tls_leaf(&temp, "first", TlsAlgorithm::Ec, false)?;
-    tls_leaf(&temp, "second", TlsAlgorithm::Ec, false)?;
+    tls_leaf(&temp, "first", TlsAlgorithm::Ec, Renewal::Keep)?;
+    tls_leaf(&temp, "second", TlsAlgorithm::Ec, Renewal::Keep)?;
 
     assert_ne!(
       serial(&path(&temp, "first/leaf.crt"))?,
@@ -284,19 +277,19 @@ mod tests {
     chain(&temp, TlsAlgorithm::Ec)?;
     let certificate = path(&temp, "leaf/leaf.crt");
     let key = path(&temp, "leaf/leaf.key");
-    tls_leaf(&temp, "leaf", TlsAlgorithm::Ec, false)?;
+    tls_leaf(&temp, "leaf", TlsAlgorithm::Ec, Renewal::Keep)?;
     let key_before = std::fs::read(&key)?;
     let certificate_before = std::fs::read(&certificate)?;
 
-    tls_leaf(&temp, "leaf", TlsAlgorithm::Ec, false)?;
+    tls_leaf(&temp, "leaf", TlsAlgorithm::Ec, Renewal::Keep)?;
     assert_eq!(std::fs::read(&certificate)?, certificate_before);
 
     std::fs::remove_file(&certificate)?;
-    tls_leaf(&temp, "leaf", TlsAlgorithm::Ec, false)?;
+    tls_leaf(&temp, "leaf", TlsAlgorithm::Ec, Renewal::Keep)?;
     assert_eq!(std::fs::read(&key)?, key_before);
     assert!(matches(&certificate, &key)?);
 
-    tls_leaf(&temp, "leaf", TlsAlgorithm::Ec, true)?;
+    tls_leaf(&temp, "leaf", TlsAlgorithm::Ec, Renewal::Replace)?;
     assert_ne!(std::fs::read(&key)?, key_before);
     assert!(matches(&certificate, &key)?);
     Ok(())

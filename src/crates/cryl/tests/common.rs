@@ -44,10 +44,14 @@ impl Workspace {
     Ok(std::fs::read_to_string(self.work(name))?)
   }
 
-  /// Write `{ "steps": steps }` as a JSON specification next to the working
-  /// directory and return its path
+  /// Write the steps as a JSON specification next to the working directory
+  /// and return its path. The state file is next to the working directory
+  /// too, and the specification names it with an absolute path, so it is the
+  /// same file for the steps after a `working-directory` step.
   pub fn spec(&self, steps: serde_json::Value) -> anyhow::Result<PathBuf> {
-    self.spec_text("spec.json", &spec_json(steps).to_string())
+    let mut spec = spec_json(steps);
+    spec["state"] = serde_json::json!(self.outside("state.toml"));
+    self.spec_text("spec.json", &spec.to_string())
   }
 
   /// Write a specification with the given name and text next to the working
@@ -97,9 +101,10 @@ pub fn cryl_path() -> PathBuf {
   PathBuf::from(env!("CARGO_BIN_EXE_cryl"))
 }
 
-/// A specification with the given steps
+/// A specification with the given steps, and the state file next to the
+/// working directory for the steps that make secrets
 pub fn spec_json(steps: serde_json::Value) -> serde_json::Value {
-  serde_json::json!({ "steps": steps })
+  serde_json::json!({ "state": "../state.toml", "steps": steps })
 }
 
 /// Write a file, with its parents

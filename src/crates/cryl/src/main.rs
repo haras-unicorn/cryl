@@ -43,6 +43,11 @@ fn main() -> CrylResult<()> {
     Commands::Stdin { format, settings } => {
       run::run_from_stdin(format, &given(&settings)?)
     }
+    Commands::Leak {
+      state,
+      secret,
+      format,
+    } => run::leak(&state, format, &secret),
     Commands::Step(step) => run::run_commanded(step),
   }
 }

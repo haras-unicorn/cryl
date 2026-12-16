@@ -76,7 +76,7 @@ fn test_manifest_hashes() -> anyhow::Result<()> {
   );
   assert_eq!(written["cryl_version"], env!("CARGO_PKG_VERSION"));
   let timestamp = written["timestamp"].as_str().unwrap_or_default();
-  assert!(chrono::DateTime::parse_from_rfc3339(timestamp).is_ok());
+  assert!(timestamp.parse::<jiff::Timestamp>().is_ok());
   assert!(written["tools"]["openssl"]["path"].is_string());
   Ok(())
 }

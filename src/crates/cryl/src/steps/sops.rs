@@ -12,15 +12,18 @@ use crate::common::{
 };
 use crate::context::Context;
 use crate::state::Renewal;
-use crate::steps::Step;
+use crate::steps::{Inputs, Secret};
 use crate::tools;
 
 /// Collect the listed files of the working directory into a YAML file, and
 /// encrypt it with `sops` for an age recipient. Keys are the listed paths with
 /// `-` between their parts, or the map keys. Nothing is trimmed.
 ///
-/// Without `renew`, an existing plain file is kept, and a missing encrypted
-/// file is made from it, so the two always match.
+/// The plain file is kept as long as the state says so, and a missing
+/// encrypted file is made from it, so the two always match. The state keeps
+/// track of the plain file, which is made from the age recipient and the
+/// listed files, or from every secret in the state when the listing is flat
+/// or deep.
 #[derive(
   Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
@@ -34,9 +37,6 @@ pub struct Arguments {
   pub private: PathBuf,
   /// Files whose content become the secrets
   pub secrets: DirectoryListing,
-  /// Overwrite both files if they exist
-  #[serde(default)]
-  pub renew: bool,
 }
 
 /// Collect listed files of the working directory into a YAML file and encrypt
@@ -53,9 +53,6 @@ pub struct Command {
   pub format: Format,
   /// Listing of the files whose content become the secrets, `-` for stdin
   pub secrets: FileOrStdin,
-  /// Overwrite both files if they exist
-  #[arg(long)]
-  pub renew: bool,
 }
 
 impl TryFrom<Command> for Arguments {
@@ -67,7 +64,6 @@ impl TryFrom<Command> for Arguments {
       public: command.public,
       private: command.private,
       secrets: deserialize(&command.secrets.contents()?, command.format)?,
-      renew: command.renew,
     })
   }
 }
@@ -78,7 +74,7 @@ pub struct Sops {
   arguments: Arguments,
 }
 
-impl Step for Sops {
+impl Secret for Sops {
   type Schema = Arguments;
   type Command = Command;
   type Arguments = Arguments;
@@ -87,13 +83,26 @@ impl Step for Sops {
     Self { arguments }
   }
 
-  fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
+  fn secret(&self) -> PathBuf {
+    self.arguments.private.clone()
+  }
+
+  fn inputs(&self) -> Inputs {
+    match Inputs::of(&self.arguments.secrets) {
+      Inputs::Files(mut files) => {
+        files.push(self.arguments.age.clone());
+        Inputs::Files(files)
+      }
+      Inputs::Everything => Inputs::Everything,
+    }
+  }
+
+  fn make<C: Context>(&self, context: &C, renewal: Renewal) -> CrylResult<()> {
     let Arguments {
       age,
       public,
       private,
       secrets,
-      renew,
     } = &self.arguments;
 
     let encrypt = |plain: &[u8]| -> CrylResult<Vec<u8>> {
@@ -127,17 +136,7 @@ impl Step for Sops {
       let encrypted = encrypt(&plain)?;
       Ok((plain, encrypted))
     };
-    context.write_pair(
-      private,
-      public,
-      Renewal::from(*renew),
-      generate,
-      encrypt,
-    )
-  }
-
-  fn exports(&self) -> bool {
-    false
+    context.write_pair(private, public, renewal, generate, encrypt)
   }
 }
 
@@ -152,22 +151,20 @@ mod tests {
   use std::process::Command as Process;
   use std::str::FromStr;
 
-  fn sops(secrets: DirectoryListing, renew: bool) -> CrylResult<()> {
+  fn sops(secrets: DirectoryListing, renewal: Renewal) -> CrylResult<()> {
     let context = DiskContext::default();
     AgeKey::new(age_key::Arguments {
       public: PathBuf::from("keys/age.pub"),
       private: PathBuf::from("keys/age"),
-      renew: false,
     })
-    .run(&context)?;
+    .make(&context, Renewal::Keep)?;
     Sops::new(Arguments {
       age: PathBuf::from("keys/age.pub"),
       public: PathBuf::from("out/secrets.enc.yaml"),
       private: PathBuf::from("out/secrets.yaml"),
       secrets,
-      renew,
     })
-    .run(&context)
+    .make(&context, renewal)
   }
 
   fn decrypt() -> anyhow::Result<BTreeMap<String, String>> {
@@ -213,7 +210,7 @@ mod tests {
 
     sops(
       map(&[("API_KEY", "vars/api_key"), ("CERT", "./vars/cert")]),
-      false,
+      Renewal::Keep,
     )?;
 
     let expected = BTreeMap::from([
@@ -241,7 +238,7 @@ mod tests {
         PathBuf::from("root"),
         PathBuf::from("./dir_a/deep/file"),
       ]),
-      false,
+      Renewal::Keep,
     )?;
 
     assert_eq!(
@@ -262,14 +259,14 @@ mod tests {
     std::fs::create_dir_all("out")?;
     std::fs::write("out/secrets.yaml", "KEY: kept\n")?;
 
-    sops(map(&[("KEY", "value")]), false)?;
+    sops(map(&[("KEY", "value")]), Renewal::Keep)?;
 
     let expected = BTreeMap::from([("KEY".to_string(), "kept".to_string())]);
     assert_eq!(plain()?, expected);
     assert_eq!(decrypt()?, expected);
 
     let encrypted = std::fs::read_to_string("out/secrets.enc.yaml")?;
-    sops(map(&[("KEY", "value")]), false)?;
+    sops(map(&[("KEY", "value")]), Renewal::Keep)?;
     assert_eq!(std::fs::read_to_string("out/secrets.enc.yaml")?, encrypted);
     Ok(())
   }
@@ -283,7 +280,7 @@ mod tests {
     std::fs::write("out/secrets.yaml", "KEY: kept\n")?;
     std::fs::write("out/secrets.enc.yaml", "stale")?;
 
-    sops(map(&[("KEY", "value")]), true)?;
+    sops(map(&[("KEY", "value")]), Renewal::Replace)?;
 
     let expected = BTreeMap::from([("KEY".to_string(), "new".to_string())]);
     assert_eq!(plain()?, expected);
@@ -303,7 +300,6 @@ mod tests {
       private: PathBuf::from("secrets.yaml"),
       format: Format::Json,
       secrets: FileOrStdin::from_str("listing.json")?,
-      renew: false,
     })?;
 
     assert!(matches!(arguments.secrets, DirectoryListing::Deep));

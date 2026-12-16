@@ -5,11 +5,12 @@ use std::path::PathBuf;
 use crate::common::CrylResult;
 use crate::context::Context;
 use crate::state::Renewal;
-use crate::steps::Step;
+use crate::steps::Secret;
 use crate::tools;
 
-/// Generate an age key pair. Without `renew`, an existing private key is kept
-/// and a missing public key is derived from it, so the two always match.
+/// Generate an age key pair. The private key is kept as long as the state
+/// says so, and the public key is derived from it, so the two always match.
+/// The state keeps track of the private key.
 #[derive(
   Debug,
   Clone,
@@ -24,10 +25,6 @@ pub struct Arguments {
   pub public: PathBuf,
   /// Path of the private key, readable only by the owner
   pub private: PathBuf,
-  /// Overwrite both keys if they exist
-  #[serde(default)]
-  #[arg(long)]
-  pub renew: bool,
 }
 
 /// See [`Arguments`]
@@ -36,21 +33,23 @@ pub struct AgeKey {
   arguments: Arguments,
 }
 
-impl Step for AgeKey {
+impl Secret for AgeKey {
   type Schema = Arguments;
   type Command = Arguments;
   type Arguments = Arguments;
+
+  const KEEPS_KEY: bool = true;
 
   fn new(arguments: Arguments) -> Self {
     Self { arguments }
   }
 
-  fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
-    let Arguments {
-      public,
-      private,
-      renew,
-    } = &self.arguments;
+  fn secret(&self) -> PathBuf {
+    self.arguments.private.clone()
+  }
+
+  fn make<C: Context>(&self, context: &C, renewal: Renewal) -> CrylResult<()> {
+    let Arguments { public, private } = &self.arguments;
 
     let derive = |private: &[u8]| {
       context
@@ -64,11 +63,7 @@ impl Step for AgeKey {
       let public = derive(&private)?;
       Ok((private, public))
     };
-    context.write_pair(private, public, Renewal::from(*renew), generate, derive)
-  }
-
-  fn exports(&self) -> bool {
-    false
+    context.write_pair(private, public, renewal, generate, derive)
   }
 }
 
@@ -80,13 +75,16 @@ mod tests {
   use std::path::Path;
   use tempfile::TempDir;
 
-  fn age_key(public: &Path, private: &Path, renew: bool) -> CrylResult<()> {
+  fn age_key(
+    public: &Path,
+    private: &Path,
+    renewal: Renewal,
+  ) -> CrylResult<()> {
     AgeKey::new(Arguments {
       public: public.to_path_buf(),
       private: private.to_path_buf(),
-      renew,
     })
-    .run(&DiskContext::default())
+    .make(&DiskContext::default(), renewal)
   }
 
   fn mode(path: &Path) -> anyhow::Result<u32> {
@@ -99,7 +97,7 @@ mod tests {
     let public_path = temp.path().join("age_public.key");
     let private_path = temp.path().join("age_private.key");
 
-    age_key(&public_path, &private_path, true)?;
+    age_key(&public_path, &private_path, Renewal::Replace)?;
 
     let private_content = std::fs::read_to_string(&private_path)?;
     assert!(private_content.contains("AGE-SECRET-KEY-"));
@@ -116,11 +114,11 @@ mod tests {
     let temp = TempDir::new()?;
     let public_path = temp.path().join("age_public.key");
     let private_path = temp.path().join("age_private.key");
-    age_key(&public_path, &private_path, false)?;
+    age_key(&public_path, &private_path, Renewal::Keep)?;
     let public_before = std::fs::read_to_string(&public_path)?;
     let private_before = std::fs::read_to_string(&private_path)?;
 
-    age_key(&public_path, &private_path, false)?;
+    age_key(&public_path, &private_path, Renewal::Keep)?;
 
     assert_eq!(std::fs::read_to_string(&public_path)?, public_before);
     assert_eq!(std::fs::read_to_string(&private_path)?, private_before);
@@ -133,11 +131,11 @@ mod tests {
     let temp = TempDir::new()?;
     let public_path = temp.path().join("age_public.key");
     let private_path = temp.path().join("age_private.key");
-    age_key(&public_path, &private_path, false)?;
+    age_key(&public_path, &private_path, Renewal::Keep)?;
     let public_before = std::fs::read_to_string(&public_path)?;
     std::fs::remove_file(&public_path)?;
 
-    age_key(&public_path, &private_path, false)?;
+    age_key(&public_path, &private_path, Renewal::Keep)?;
 
     assert_eq!(std::fs::read_to_string(&public_path)?, public_before);
 
@@ -152,7 +150,7 @@ mod tests {
     std::fs::write(&public_path, "existing_public")?;
     std::fs::write(&private_path, "existing_private")?;
 
-    age_key(&public_path, &private_path, true)?;
+    age_key(&public_path, &private_path, Renewal::Replace)?;
 
     let private_content = std::fs::read_to_string(&private_path)?;
     assert!(private_content.contains("AGE-SECRET-KEY-"));
@@ -168,7 +166,7 @@ mod tests {
     let public_path = temp.path().join("subdir1").join("age_public.key");
     let private_path = temp.path().join("subdir2").join("age_private.key");
 
-    age_key(&public_path, &private_path, true)?;
+    age_key(&public_path, &private_path, Renewal::Replace)?;
 
     let private_content = std::fs::read_to_string(&private_path)?;
     assert!(private_content.contains("AGE-SECRET-KEY-"));
