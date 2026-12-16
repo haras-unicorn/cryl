@@ -5,13 +5,12 @@ use std::path::Path;
 
 use clap_stdin::FileOrStdin;
 
+use crate::common::Context;
+use crate::common::Renewal;
 use crate::common::{Access, Direction};
 use crate::common::{
-  CrylError, CrylResult, DirectoryListing, Format, InMemoryFilesystem,
-  deserialize, list_directory, relative_inside,
+  CrylError, CrylResult, DirectoryListing, Format, Node, deserialize,
 };
-use crate::context::Context;
-use crate::state::Renewal;
 use crate::steps::Step;
 use crate::tools;
 
@@ -141,10 +140,15 @@ impl Openbao {
       }
     }
 
-    let secrets = serde_yaml::Value::Mapping(secrets);
-    for (key, content) in list_directory(&secrets, listing, *allow_fail, "/")? {
-      let relative = relative_inside(Path::new(&key))?;
-      context.write(&relative, &content, Access::Private, Renewal::Replace)?;
+    let secrets: Node =
+      serde_yaml::from_value(serde_yaml::Value::Mapping(secrets))?;
+    for (listed, content) in secrets.list(listing, *allow_fail)? {
+      context.write(
+        &listed.name.to_path()?,
+        &content,
+        Access::Private,
+        Renewal::Replace,
+      )?;
     }
     Ok(())
   }
@@ -157,13 +161,16 @@ impl Openbao {
     } = &self.arguments;
     let path = self.trimmed_path()?;
 
-    let files = context.list(Path::new("."), listing, *allow_fail, "/")?;
+    let files = context.list_in(Path::new("."), listing, *allow_fail)?;
     if files.is_empty() {
       return Ok(());
     }
 
-    let secrets: serde_yaml::Value =
-      InMemoryFilesystem::from_listing(files, "/").into();
+    let mut secrets = Node::directory();
+    for (listed, content) in files {
+      let content = String::from_utf8_lossy(&content).to_string();
+      secrets.insert(&listed.name.to_path()?, content)?;
+    }
     context
       .tool(tools::MEDUSA)
       .arg("import")
@@ -204,10 +211,9 @@ fn yaml_at(output: &[u8], keys: &[&str]) -> CrylResult<serde_yaml::Value> {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::common::DiskContext;
   use crate::common::{TempCurrentDir, openbao_container};
-  use crate::context::DiskContext;
   use serial_test::serial;
-  use std::collections::HashMap;
   use std::path::PathBuf;
   use std::process::Command as Process;
 
@@ -231,7 +237,7 @@ mod tests {
       names
         .iter()
         .map(|name| (name.to_string(), PathBuf::from(name)))
-        .collect::<HashMap<_, _>>(),
+        .collect(),
     )
   }
 
@@ -324,7 +330,7 @@ mod tests {
     let _container = openbao_container("openbao-missing-test").await?;
     let _temp = TempCurrentDir::new()?;
 
-    let listing = DirectoryListing::Map(HashMap::new());
+    let listing = DirectoryListing::Map(Default::default());
     openbao(Direction::Import, "kv/nonexistent", listing.clone(), true)?;
 
     let result = openbao(Direction::Import, "kv/nonexistent", listing, false);

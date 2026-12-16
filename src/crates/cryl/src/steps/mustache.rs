@@ -1,16 +1,17 @@
 //! The `mustache` step: render a Mustache template with listed files
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use clap_stdin::FileOrStdin;
 
+use crate::common::Context;
+use crate::common::Renewal;
 use crate::common::{
-  Access, CrylError, CrylResult, DirectoryListing, Format, deserialize,
+  Access, CrylError, CrylResult, DirectoryListing, Format, Listed, Name,
+  deserialize,
 };
-use crate::context::Context;
-use crate::state::Renewal;
-use crate::steps::{Inputs, Secret};
+use crate::steps::Secret;
 
 /// Render a Mustache template with the listed files of the working directory
 /// as its variables. With a map listing, the variables are the map keys.
@@ -103,17 +104,6 @@ impl Secret for Mustache {
     self.rendering.name.clone()
   }
 
-  fn inputs(&self) -> Inputs {
-    let listed = Inputs::of(&self.rendering.listing);
-    match (&self.rendering.template, listed) {
-      (Template::File(template), Inputs::Files(mut files)) => {
-        files.push(template.clone());
-        Inputs::Files(files)
-      }
-      (_, listed) => listed,
-    }
-  }
-
   fn make<C: Context>(&self, context: &C, renewal: Renewal) -> CrylResult<()> {
     let Rendering {
       name,
@@ -131,15 +121,13 @@ impl Secret for Mustache {
         })?
       }
     };
-    let keep_keys = matches!(listing, DirectoryListing::Map(_));
     let variables = context
-      .list(Path::new("."), listing, false, "_")?
+      .list(listing)?
       .into_iter()
-      .map(|(key, content)| {
-        let key = if keep_keys {
-          key
-        } else {
-          key.replace('.', "_").to_uppercase()
+      .map(|(Listed { name, .. }, content)| {
+        let key = match name {
+          Name::Given(key) => key,
+          Name::Path(_) => name.joined("_").replace('.', "_").to_uppercase(),
         };
         (key, String::from_utf8_lossy(&content).to_string())
       })
@@ -154,8 +142,8 @@ impl Secret for Mustache {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::common::DiskContext;
   use crate::common::TempCurrentDir;
-  use crate::context::DiskContext;
   use serial_test::serial;
   use std::os::unix::fs::PermissionsExt;
   use std::str::FromStr;

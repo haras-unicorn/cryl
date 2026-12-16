@@ -2,11 +2,11 @@
 
 use std::path::PathBuf;
 
+use crate::common::Context;
+use crate::common::Renewal;
 use crate::common::{
   Access, CrylResult, TlsAlgorithm, build_basic_constraints, build_root_config,
 };
-use crate::context::Context;
-use crate::state::Renewal;
 use crate::steps::{Secret, tls};
 
 /// Generate a TLS root CA: a private key and a certificate it signs itself.
@@ -115,7 +115,7 @@ fn default_days() -> u32 {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::context::DiskContext;
+  use crate::common::DiskContext;
   use crate::steps::tls::testing::{certificate_text, matches};
   use clap::ValueEnum;
   use std::os::unix::fs::PermissionsExt;

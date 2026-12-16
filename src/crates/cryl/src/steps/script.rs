@@ -2,9 +2,9 @@
 
 use std::path::PathBuf;
 
+use crate::common::Context;
+use crate::common::Renewal;
 use crate::common::{Access, CrylError, CrylResult};
-use crate::context::Context;
-use crate::state::Renewal;
 use crate::steps::Secret;
 use crate::tools;
 
@@ -67,7 +67,7 @@ impl Secret for Script {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::context::{DiskContext, Invocation};
+  use crate::common::{DiskContext, Invocation};
   use std::os::unix::fs::PermissionsExt;
   use std::path::Path;
   use tempfile::TempDir;

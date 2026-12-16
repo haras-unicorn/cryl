@@ -3,9 +3,9 @@
 use std::path::PathBuf;
 
 use crate::common::Access;
+use crate::common::Context;
+use crate::common::Renewal;
 use crate::common::{Characters, CrylError, CrylResult};
-use crate::context::Context;
-use crate::state::Renewal;
 use crate::steps::Secret;
 
 /// Generate a random alphanumeric id
@@ -65,7 +65,7 @@ fn default_length() -> u32 {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::context::DiskContext;
+  use crate::common::DiskContext;
   use std::fs;
   use std::os::unix::fs::PermissionsExt;
   use std::path::Path;

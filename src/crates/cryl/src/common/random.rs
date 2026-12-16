@@ -1,7 +1,7 @@
 //! Random strings, made from the randomness of OpenSSL
 
 use super::CrylResult;
-use crate::context::Context;
+use crate::common::Context;
 use crate::tools;
 
 /// The characters a random string is made of
@@ -54,7 +54,7 @@ impl Characters {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::context::DiskContext;
+  use crate::common::DiskContext;
 
   #[test]
   fn test_random_alphanumeric() -> anyhow::Result<()> {

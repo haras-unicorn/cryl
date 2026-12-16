@@ -1,7 +1,8 @@
 //! What cryl remembers between runs to know which files to make again: a
-//! version for every file, when it expires, whether it leaked, and the
-//! versions of the files it was made from. The state is a plain file in any
-//! of the formats, so it is imported and exported like every other file.
+//! version for every file, when it expires, whether it leaked, the versions
+//! of the files it was made from and the listings it read them with, and the
+//! secret it is part of. The state is a plain file in any of the formats, so
+//! it is imported and exported like every other file.
 //!
 //! Versions are numbers and never hashes of the secrets, so the state tells
 //! nothing about them. How the state and the secrets stay in sync is up to the
@@ -17,9 +18,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::common::{
-  Access, CrylError, CrylResult, Format, deserialize, serialize,
+  Access, Context, CrylError, CrylResult, DirectoryListing, Format,
+  deserialize, serialize,
 };
-use crate::context::Context;
 
 /// How a file is to be made again
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,7 +65,7 @@ pub struct State {
 }
 
 /// What the state knows of one file
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
   /// Counts the times the file was made, starting with 1
   pub version: u64,
@@ -74,9 +75,26 @@ pub struct Entry {
   /// Whether the file leaked, so that the next run replaces it
   #[serde(default, skip_serializing_if = "std::ops::Not::not")]
   pub leaked: bool,
+  /// The secret the file is part of, like the private key of a public key,
+  /// or the original of a copy. Only a secret itself can leak.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub part_of: Option<String>,
   /// The versions of the files it was made from, when it was made
   #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
   pub inputs: BTreeMap<String, u64>,
+  /// The listings it read files with, so that a file that shows up in one
+  /// later makes it be made again
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub listings: Vec<RecordedListing>,
+}
+
+/// A listing a file was made with
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecordedListing {
+  /// The directory the listing is of, relative to the state file
+  pub root: String,
+  /// The listing
+  pub listing: DirectoryListing,
 }
 
 impl Renewal {
@@ -238,9 +256,13 @@ impl State {
     self.files.get(path)
   }
 
-  /// The paths of all the files in the state
-  pub fn paths(&self) -> impl Iterator<Item = &str> {
-    self.files.keys().map(String::as_str)
+  /// The secret the file at `path` is part of, which is the file itself
+  /// unless the state says otherwise
+  pub fn owner<'a>(&'a self, path: &'a str) -> &'a str {
+    self
+      .entry(path)
+      .and_then(|entry| entry.part_of.as_deref())
+      .unwrap_or(path)
   }
 
   /// How to make the file at `path` at `now`: a file that is not in the state
@@ -266,43 +288,73 @@ impl State {
     }
   }
 
-  /// Remember that the file at `path` was made at `now`, from the files
-  /// `inputs`, and expires after `lifetime`. Its version goes up, it is no
-  /// longer leaked, and the versions of the inputs the state knows are
-  /// written down.
+  /// Remember that the secret at `path` was made at `now`, from the files
+  /// `inputs` that it read with `listings` or by name, and expires after
+  /// `lifetime`. Its version goes up, it is no longer leaked, and the
+  /// versions of the inputs the state knows are written down.
   pub fn record(
     &mut self,
     path: &str,
     inputs: &[&str],
+    listings: &[RecordedListing],
     lifetime: Option<Lifetime>,
     now: Timestamp,
   ) -> CrylResult<()> {
     let expires = lifetime.map(|lifetime| lifetime.expiry(now)).transpose()?;
-    let inputs = inputs
-      .iter()
-      .filter_map(|input| {
-        let version = self.entry(input)?.version;
-        Some((input.to_string(), version))
-      })
-      .collect();
-    let version = self
-      .entry(path)
-      .map_or(1, |entry| entry.version.saturating_add(1));
-    self.files.insert(
-      path.to_string(),
-      Entry {
-        version,
-        expires,
-        leaked: false,
-        inputs,
-      },
-    );
+    let entry = Entry {
+      version: self.next_version(path),
+      expires,
+      inputs: self.versions_of(inputs),
+      listings: listings.to_vec(),
+      ..Entry::default()
+    };
+    self.files.insert(path.to_string(), entry);
     Ok(())
   }
 
-  /// Mark the file at `path` as leaked, so that the next run replaces it
+  /// Remember that the step that makes the secret `secret` wrote the file at
+  /// `path` too, like the public key of a private key. Its version goes up
+  /// with the secret, so the files made from it follow.
+  pub fn record_part(&mut self, path: &str, secret: &str) {
+    let entry = Entry {
+      version: self.next_version(path),
+      part_of: Some(self.owner(secret).to_string()),
+      ..Entry::default()
+    };
+    self.files.insert(path.to_string(), entry);
+  }
+
+  /// Remember that the file at `path` is a copy of the file at `source`, so
+  /// the files made from the copy follow the original. Its version goes up
+  /// only when the original changed since the last copy, and the return says
+  /// whether it did.
+  pub fn record_copy(&mut self, path: &str, source: &str) -> bool {
+    let inputs = self.versions_of(&[source]);
+    let owner = self.owner(source).to_string();
+    let unchanged = self.entry(path).is_some_and(|entry| {
+      entry.inputs == inputs && entry.part_of.as_ref() == Some(&owner)
+    });
+    if unchanged {
+      return false;
+    }
+    let entry = Entry {
+      version: self.next_version(path),
+      part_of: Some(owner),
+      inputs,
+      ..Entry::default()
+    };
+    self.files.insert(path.to_string(), entry);
+    true
+  }
+
+  /// Mark the secret at `path` as leaked, so that the next run replaces it.
+  /// A file that is part of a secret can not leak on its own.
   pub fn leak(&mut self, path: &str) -> CrylResult<()> {
+    let owner = self.owner(path).to_string();
     match self.files.get_mut(path) {
+      Some(_) if owner != path => Err(CrylError::Validation(format!(
+        "{path} is part of {owner}, so mark {owner} as leaked instead"
+      ))),
       Some(entry) => {
         entry.leaked = true;
         Ok(())
@@ -311,6 +363,22 @@ impl State {
         "{path} is not in the state, so it can not be marked as leaked"
       ))),
     }
+  }
+
+  fn next_version(&self, path: &str) -> u64 {
+    self
+      .entry(path)
+      .map_or(1, |entry| entry.version.saturating_add(1))
+  }
+
+  fn versions_of(&self, inputs: &[&str]) -> BTreeMap<String, u64> {
+    inputs
+      .iter()
+      .filter_map(|input| {
+        let version = self.entry(input)?.version;
+        Some((input.to_string(), version))
+      })
+      .collect()
   }
 }
 
@@ -333,7 +401,8 @@ pub fn key_of(working_directory: &Path, state: &Path, file: &Path) -> String {
     .count();
   let up = directory.iter().skip(shared).map(|_| Component::ParentDir);
   let down = file.iter().skip(shared).copied();
-  joined(&up.chain(down).collect::<PathBuf>())
+  let key = joined(&up.chain(down).collect::<PathBuf>());
+  if key.is_empty() { ".".to_string() } else { key }
 }
 
 /// A path as the state names it, which is how `cryl leak` finds a file: with
@@ -373,7 +442,7 @@ fn joined(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::context::DiskContext;
+  use crate::common::DiskContext;
   use jiff::SignedDuration;
   use tempfile::TempDir;
 
@@ -399,7 +468,7 @@ mod tests {
   #[test]
   fn test_a_fresh_file_is_kept() -> anyhow::Result<()> {
     let mut state = State::default();
-    state.record("key", &[], None, start())?;
+    state.record("key", &[], &[], None, start())?;
     assert_eq!(state.renewal("key", after(240_000)), Renewal::Keep);
     Ok(())
   }
@@ -408,7 +477,7 @@ mod tests {
   fn test_an_expired_file_is_made_again_from_what_it_is_made_from()
   -> anyhow::Result<()> {
     let mut state = State::default();
-    state.record("cert", &[], Some(lifetime("1d")), start())?;
+    state.record("cert", &[], &[], Some(lifetime("1d")), start())?;
     assert_eq!(state.renewal("cert", after(0)), Renewal::Keep);
     assert_eq!(state.renewal("cert", after(23)), Renewal::Keep);
     assert_eq!(state.renewal("cert", after(24)), Renewal::Reissue);
@@ -420,11 +489,11 @@ mod tests {
   fn test_a_leaked_file_is_replaced_until_it_is_made_again()
   -> anyhow::Result<()> {
     let mut state = State::default();
-    state.record("key", &[], Some(lifetime("1d")), start())?;
+    state.record("key", &[], &[], Some(lifetime("1d")), start())?;
     state.leak("key")?;
     assert_eq!(state.renewal("key", start()), Renewal::Replace);
 
-    state.record("key", &[], Some(lifetime("1d")), start())?;
+    state.record("key", &[], &[], Some(lifetime("1d")), start())?;
     assert_eq!(state.renewal("key", start()), Renewal::Keep);
     Ok(())
   }
@@ -440,10 +509,10 @@ mod tests {
   #[test]
   fn test_recording_counts_versions() -> anyhow::Result<()> {
     let mut state = State::default();
-    state.record("key", &[], None, start())?;
+    state.record("key", &[], &[], None, start())?;
     assert_eq!(state.entry("key").map(|entry| entry.version), Some(1));
-    state.record("key", &[], None, after(24))?;
-    state.record("key", &[], None, after(48))?;
+    state.record("key", &[], &[], None, after(24))?;
+    state.record("key", &[], &[], None, after(48))?;
     assert_eq!(state.entry("key").map(|entry| entry.version), Some(3));
     Ok(())
   }
@@ -451,21 +520,21 @@ mod tests {
   #[test]
   fn test_files_follow_the_files_they_are_made_from() -> anyhow::Result<()> {
     let mut state = State::default();
-    state.record("root", &[], None, start())?;
-    state.record("inter", &["root"], None, start())?;
-    state.record("leaf", &["inter"], None, start())?;
+    state.record("root", &[], &[], None, start())?;
+    state.record("inter", &["root"], &[], None, start())?;
+    state.record("leaf", &["inter"], &[], None, start())?;
     assert_eq!(state.renewal("inter", start()), Renewal::Keep);
     assert_eq!(state.renewal("leaf", start()), Renewal::Keep);
 
-    state.record("root", &[], None, after(24))?;
+    state.record("root", &[], &[], None, after(24))?;
     assert_eq!(state.renewal("inter", after(24)), Renewal::Reissue);
     assert_eq!(state.renewal("leaf", after(24)), Renewal::Keep);
 
-    state.record("inter", &["root"], None, after(24))?;
+    state.record("inter", &["root"], &[], None, after(24))?;
     assert_eq!(state.renewal("inter", after(24)), Renewal::Keep);
     assert_eq!(state.renewal("leaf", after(24)), Renewal::Reissue);
 
-    state.record("leaf", &["inter"], None, after(24))?;
+    state.record("leaf", &["inter"], &[], None, after(24))?;
     assert_eq!(state.renewal("leaf", after(24)), Renewal::Keep);
     Ok(())
   }
@@ -474,13 +543,13 @@ mod tests {
   fn test_a_leaked_file_makes_the_files_made_from_it_reissued()
   -> anyhow::Result<()> {
     let mut state = State::default();
-    state.record("ca", &[], None, start())?;
-    state.record("leaf", &["ca"], None, start())?;
+    state.record("ca", &[], &[], None, start())?;
+    state.record("leaf", &["ca"], &[], None, start())?;
     state.leak("ca")?;
     assert_eq!(state.renewal("ca", start()), Renewal::Replace);
     assert_eq!(state.renewal("leaf", start()), Renewal::Keep);
 
-    state.record("ca", &[], None, after(24))?;
+    state.record("ca", &[], &[], None, after(24))?;
     assert_eq!(state.renewal("leaf", after(24)), Renewal::Reissue);
     Ok(())
   }
@@ -488,13 +557,64 @@ mod tests {
   #[test]
   fn test_only_inputs_in_the_state_are_written_down() -> anyhow::Result<()> {
     let mut state = State::default();
-    state.record("key", &[], None, start())?;
-    state.record("file", &["key", "imported"], None, start())?;
+    state.record("key", &[], &[], None, start())?;
+    state.record("file", &["key", "imported"], &[], None, start())?;
     let inputs = state.entry("file").map(|entry| entry.inputs.clone());
     assert_eq!(inputs, Some(BTreeMap::from([("key".to_string(), 1)])));
 
-    state.record("imported", &[], None, after(24))?;
+    state.record("imported", &[], &[], None, after(24))?;
     assert_eq!(state.renewal("file", after(24)), Renewal::Keep);
+    Ok(())
+  }
+
+  fn deep_listing() -> RecordedListing {
+    RecordedListing {
+      root: ".".to_string(),
+      listing: DirectoryListing::Deep,
+    }
+  }
+
+  #[test]
+  fn test_parts_go_up_with_their_secret_and_can_not_leak() -> anyhow::Result<()>
+  {
+    let mut state = State::default();
+    state.record("key", &[], &[], None, start())?;
+    state.record_part("key.pub", "key");
+    state.record("user", &["key.pub"], &[], None, start())?;
+    assert_eq!(state.owner("key.pub"), "key");
+    assert_eq!(state.owner("key"), "key");
+
+    let refused = state.leak("key.pub");
+    assert!(
+      matches!(&refused, Err(CrylError::Validation(message)) if message.contains("mark key")),
+      "{refused:?}"
+    );
+
+    state.record("key", &[], &[], None, after(1))?;
+    state.record_part("key.pub", "key");
+    assert_eq!(state.entry("key.pub").map(|entry| entry.version), Some(2));
+    assert_eq!(state.renewal("user", after(1)), Renewal::Reissue);
+    Ok(())
+  }
+
+  #[test]
+  fn test_a_copy_follows_its_original_only_when_it_changed()
+  -> anyhow::Result<()> {
+    let mut state = State::default();
+    state.record("key", &[], &[], None, start())?;
+    assert!(state.record_copy("copy", "key"));
+    assert!(!state.record_copy("copy", "key"));
+    state.record("user", &["copy"], &[], None, start())?;
+    assert_eq!(state.renewal("user", start()), Renewal::Keep);
+
+    state.record("key", &[], &[], None, after(1))?;
+    assert!(state.record_copy("copy", "key"));
+    assert_eq!(state.entry("copy").map(|entry| entry.version), Some(2));
+    assert_eq!(state.renewal("user", after(1)), Renewal::Reissue);
+
+    assert!(state.record_copy("copy of copy", "copy"));
+    assert_eq!(state.owner("copy of copy"), "key");
+    assert!(state.leak("copy of copy").is_err());
     Ok(())
   }
 
@@ -525,6 +645,7 @@ mod tests {
     let result = State::default().record(
       "key",
       &[],
+      &[],
       Some(lifetime("19000 years")),
       start(),
     );
@@ -545,15 +666,18 @@ mod tests {
   #[test]
   fn test_the_state_is_the_same_in_every_format() -> anyhow::Result<()> {
     let mut state = State::default();
-    state.record("private/ca.key", &[], Some(lifetime("1d")), start())?;
+    state.record("private/ca.key", &[], &[], Some(lifetime("1d")), start())?;
     state.record(
       "public/ca.crt",
       &["private/ca.key"],
+      &[],
       Some(lifetime("1d")),
       start(),
     )?;
-    state.record("other", &[], None, start())?;
+    state.record("other", &[], &[deep_listing()], None, start())?;
     state.leak("other")?;
+    state.record_part("other.pub", "other");
+    state.record_copy("copy", "other.pub");
 
     for format in [Format::Json, Format::Yaml, Format::Toml] {
       let text = state.render(format)?;
@@ -591,7 +715,7 @@ mod tests {
     assert_eq!(State::load(&context, &file)?, State::default());
 
     let mut state = State::default();
-    state.record("key", &[], Some(lifetime("1d")), start())?;
+    state.record("key", &[], &[], Some(lifetime("1d")), start())?;
     state.store(&context, &file)?;
     assert_eq!(State::load(&context, &file)?, state);
     Ok(())
@@ -633,6 +757,7 @@ mod tests {
     assert_eq!(key("/s/state.toml", "/t/key"), "../t/key");
     assert_eq!(key("state.toml", "/t/key"), "../t/key");
     assert_eq!(key("/s/state.toml", "key"), "../work/key");
+    assert_eq!(key("state.toml", "."), ".");
   }
 
   #[test]

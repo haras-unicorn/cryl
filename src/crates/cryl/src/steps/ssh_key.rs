@@ -3,11 +3,11 @@
 use std::path::PathBuf;
 
 use crate::common::Access;
+use crate::common::Context;
 use crate::common::CrylResult;
+use crate::common::Renewal;
 use crate::common::warn_unapproved;
-use crate::context::Context;
-use crate::state::Renewal;
-use crate::steps::{Inputs, Secret};
+use crate::steps::Secret;
 use crate::tools;
 
 /// Key algorithm of an SSH key. OpenSSH has no key type of the post-quantum
@@ -106,10 +106,6 @@ impl Secret for SshKey {
     self.arguments.private.clone()
   }
 
-  fn inputs(&self) -> Inputs {
-    Inputs::Files(self.arguments.password.iter().cloned().collect())
-  }
-
   fn make<C: Context>(&self, context: &C, renewal: Renewal) -> CrylResult<()> {
     let Arguments {
       comment,
@@ -168,7 +164,7 @@ impl Secret for SshKey {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::context::DiskContext;
+  use crate::common::DiskContext;
   use std::os::unix::fs::PermissionsExt;
   use std::path::Path;
   use tempfile::TempDir;

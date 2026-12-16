@@ -3,11 +3,11 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use crate::common::Renewal;
 use crate::common::{
   Access, CrylResult, DirectoryListing, Format, relative_inside, serialize,
 };
-use crate::context::{Context, Invocation};
-use crate::state::Renewal;
+use crate::common::{Context, Invocation};
 use crate::steps::Step;
 use crate::tools;
 
@@ -94,9 +94,8 @@ impl Step for Manifest {
         record.record_tool(binary, package.version, &found);
       }
     }
-    let files =
-      context.list(Path::new("."), &DirectoryListing::Deep, false, "/")?;
-    for (key, content) in files {
+    for (listed, content) in context.list(&DirectoryListing::Deep)? {
+      let key = listed.name.joined("/");
       if Some(&key) != itself.as_ref() {
         record.record_output(&key, &content);
       }
@@ -171,7 +170,7 @@ fn own_key(path: &Path) -> Option<String> {
 mod tests {
   use super::*;
   use crate::common::TempCurrentDir;
-  use crate::context::{DiskContext, SpecificationSource};
+  use crate::common::{DiskContext, SpecificationSource};
   use serial_test::serial;
 
   fn manifest(path: &str, format: Option<Format>) -> CrylResult<()> {

@@ -28,10 +28,10 @@ pub mod tracked;
 pub mod wireguard_key;
 pub mod working_directory;
 
-pub use tracked::{Inputs, Secret, Tracked};
+pub use tracked::{Secret, Tracked};
 
+use crate::common::Context;
 use crate::common::{CrylError, CrylResult};
-use crate::context::Context;
 
 /// One kind of step: how its arguments are read, and what it does with them.
 /// A step that makes a secret is a [`Secret`] instead, and runs as a
@@ -168,8 +168,8 @@ fn run_step<S: Step, C: Context>(
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::common::DiskContext;
   use crate::common::TempCurrentDir;
-  use crate::context::DiskContext;
   use serial_test::serial;
   use std::path::Path;
 

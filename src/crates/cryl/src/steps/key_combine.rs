@@ -3,10 +3,10 @@
 
 use std::path::PathBuf;
 
+use crate::common::Context;
+use crate::common::Renewal;
 use crate::common::{Access, CrylError, CrylResult};
-use crate::context::Context;
-use crate::state::Renewal;
-use crate::steps::{Inputs, Secret};
+use crate::steps::Secret;
 use crate::tools;
 
 /// Rebuild a key from the Shamir shares `key-split` made. The key ends with a
@@ -49,10 +49,6 @@ impl Secret for KeyCombine {
     self.arguments.key.clone()
   }
 
-  fn inputs(&self) -> Inputs {
-    Inputs::Files(self.arguments.shares.clone())
-  }
-
   fn make<C: Context>(&self, context: &C, renewal: Renewal) -> CrylResult<()> {
     let Arguments {
       key,
@@ -89,7 +85,7 @@ impl Secret for KeyCombine {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::context::DiskContext;
+  use crate::common::DiskContext;
   use crate::steps::key_split::{self, KeySplit};
   use std::os::unix::fs::PermissionsExt;
   use std::path::Path;

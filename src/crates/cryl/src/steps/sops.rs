@@ -2,17 +2,17 @@
 //! with `sops`
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use clap_stdin::FileOrStdin;
 
+use crate::common::Context;
+use crate::common::Renewal;
 use crate::common::{
-  Access, CrylError, CrylResult, DirectoryListing, Format, deserialize,
+  Access, CrylError, CrylResult, DirectoryListing, Format, Listed, deserialize,
   serialize,
 };
-use crate::context::Context;
-use crate::state::Renewal;
-use crate::steps::{Inputs, Secret};
+use crate::steps::Secret;
 use crate::tools;
 
 /// Collect the listed files of the working directory into a YAML file, and
@@ -22,8 +22,8 @@ use crate::tools;
 /// The plain file is kept as long as the state says so, and a missing
 /// encrypted file is made from it, so the two always match. The state keeps
 /// track of the plain file, which is made from the age recipient and the
-/// listed files, or from every secret in the state when the listing is flat
-/// or deep.
+/// listed files, and with a flat or deep listing also from the files that
+/// show up in the listing later.
 #[derive(
   Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
@@ -87,16 +87,6 @@ impl Secret for Sops {
     self.arguments.private.clone()
   }
 
-  fn inputs(&self) -> Inputs {
-    match Inputs::of(&self.arguments.secrets) {
-      Inputs::Files(mut files) => {
-        files.push(self.arguments.age.clone());
-        Inputs::Files(files)
-      }
-      Inputs::Everything => Inputs::Everything,
-    }
-  }
-
   fn make<C: Context>(&self, context: &C, renewal: Renewal) -> CrylResult<()> {
     let Arguments {
       age,
@@ -126,10 +116,13 @@ impl Secret for Sops {
     };
     let generate = || -> CrylResult<(Vec<u8>, Vec<u8>)> {
       let listed = context
-        .list(Path::new("."), secrets, false, "-")?
+        .list(secrets)?
         .into_iter()
-        .map(|(key, content)| {
-          (key, String::from_utf8_lossy(&content).to_string())
+        .map(|(Listed { name, .. }, content)| {
+          (
+            name.joined("-"),
+            String::from_utf8_lossy(&content).to_string(),
+          )
         })
         .collect::<BTreeMap<_, _>>();
       let plain = serialize(&listed, Format::Yaml)?.into_bytes();
@@ -143,8 +136,8 @@ impl Secret for Sops {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::common::DiskContext;
   use crate::common::TempCurrentDir;
-  use crate::context::DiskContext;
   use crate::steps::age_key::{self, AgeKey};
   use serial_test::serial;
   use std::os::unix::fs::PermissionsExt;

@@ -2,10 +2,10 @@
 
 use std::path::PathBuf;
 
+use crate::common::Context;
+use crate::common::Renewal;
 use crate::common::{Access, CrylError, CrylResult};
-use crate::context::Context;
-use crate::state::Renewal;
-use crate::steps::{Inputs, Secret};
+use crate::steps::Secret;
 use crate::tools;
 
 /// Split a key into Shamir shares, saved as `<prefix>-0`, `<prefix>-1` and so
@@ -53,10 +53,6 @@ impl Secret for KeySplit {
 
   fn secret(&self) -> PathBuf {
     share_path(&self.arguments.prefix, 0)
-  }
-
-  fn inputs(&self) -> Inputs {
-    Inputs::Files(vec![self.arguments.key.clone()])
   }
 
   fn make<C: Context>(&self, context: &C, renewal: Renewal) -> CrylResult<()> {
@@ -135,7 +131,7 @@ fn share_path(prefix: &str, index: u32) -> PathBuf {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::context::DiskContext;
+  use crate::common::DiskContext;
   use std::os::unix::fs::PermissionsExt;
   use std::path::Path;
   use tempfile::TempDir;

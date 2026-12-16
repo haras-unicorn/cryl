@@ -20,6 +20,15 @@ expires = "2027-01-01T00:00:00Z"
 [files.certificate]
 version = 2
 inputs = { key = 3 }
+
+[files."key.pub"]
+version = 3
+part_of = "key"
+
+[files.".env"]
+version = 1
+inputs = { key = 3 }
+listings = [{ root = ".", listing = { type = "deep" } }]
 ```
 
 Each file has these entries:
@@ -29,8 +38,14 @@ Each file has these entries:
 - `expires`: When it is made again. Only files with a `lifetime` have it.
 - `leaked`: Set by `cryl leak`. It is cleared when the file is made again.
 - `inputs`: The versions of the files it was made from, as they were when it was
-  made. This is the dependency graph. It comes from what the steps read, so you
-  do not write it.
+  made. This is the dependency graph. It is what the step read while it made the
+  file, so you do not write it.
+- `listings`: The listings the step read files with, and the directory each one
+  is of, so a `flat` or `deep` listing can be checked for new files later.
+- `part_of`: The secret this file is part of. A step that makes a secret writes
+  other files too, like a public key or a certificate, and those are parts of
+  the secret: their version goes up with it, and they cannot leak on their own.
+  A copy is part of the secret it is a copy of.
 
 Files are named in the state by their path relative to the directory of the
 state file, so it does not matter where a run starts. `../key` is a file above
@@ -68,7 +83,8 @@ On the command line, `cryl step` takes `--state`, `--state-format` and
 `--lifetime`.
 
 The steps that do not make secrets, `copy`, `openbao`, `working-directory` and
-`manifest`, have no state.
+`manifest`, have no state of their own. `copy` writes down its copies in the
+state, see below.
 
 ## When a secret is made again
 
@@ -76,10 +92,11 @@ Before a step makes its main file, `cryl` decides one of three things:
 
 - **Replace** it when the file is not in the state, the file is gone, or it
   leaked. The secret is made from nothing, so a key is a new key.
-- **Reissue** it when it expired, or a file it was made from changed. A key that
-  exists stays, and what is made with it, like a certificate, is signed again.
-  Steps that make a single file have nothing to keep, so for them a reissue is a
-  replacement.
+- **Reissue** it when it expired, a file it was made from changed or is gone, or
+  a file in the state that it was not made from shows up in a listing it was
+  made with. A key that exists stays, and what is made with it, like a
+  certificate, is signed again. Steps that make a single file have nothing to
+  keep, so for them a reissue is a replacement.
 - **Keep** it when none of the above holds.
 
 A file that is not in the state is always made, and then written down in the
@@ -110,15 +127,38 @@ marks `key` as leaked in `state.toml`. The next run replaces it, reissues what
 was made from it, and clears the mark. The name is the path of the file relative
 to the state file. Use `--format` when the extension does not say the format.
 
+Only a secret can leak, and not one of its parts: `cryl leak` refuses a public
+key, a certificate or a copy, and names the secret to mark instead. So a public
+file can never be marked as leaked, and a part never leaks without its secret.
+
+### Copies
+
+`copy` into the working directory writes down a copy of a file in the state as a
+part of that file. So what is made from the copy is made again when the original
+is, and a copy can not make a secret look newer than it is. The version of a
+copy goes up only when its original changed. Copies of files that are not in the
+state, like imports, and copies out of the working directory are not written
+down. `copy` uses the state of the specification, or its own `state`, and
+without either it writes nothing down.
+
+This also means the state file can be copied and exported like any other file,
+because `copy` is not a step that is kept track of in it.
+
 ### Things to know
 
-- What a step reads is what it is made from. A step that lists files with `flat`
-  or `deep`, like `sops`, depends on every file in the state, so it is made
-  again whenever any of them changes.
+- What a step reads through `cryl` is what it is made from, and what it writes
+  besides its secret is part of the secret. Files a step reads and writes in its
+  own scratch directory do not count. The one exception is `script`: its Nushell
+  code reads and writes files on its own, so `cryl` does not see them.
+- A step that lists files with `flat` or `deep`, like `sops`, is made from the
+  files in the state that were in the listing. It is made again when one of them
+  changes or is gone, and when a new one shows up.
 - Files that are not in the state do not take part. A file that was imported
-  with `copy`, and is not made by a step, never makes anything be made again,
-  and changing it does not either. Make it a step (for example with `text`) if
-  something has to follow it.
+  with `copy` or `openbao`, and is not made by a step, never makes anything be
+  made again, and changing it does not either. Make it a step (for example with
+  `text`) if something has to follow it.
+- A secret that is no longer made by any step stays in the state. It does no
+  harm, but it can be removed from the state by hand.
 - The state and the secrets are not kept in sync by `cryl`. When the state is
   lost and the secrets are not, everything is made again, and when the secrets
   are lost and the state is not, only what is gone is. Import and export them

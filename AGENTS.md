@@ -25,20 +25,27 @@ Nix flake built on haraspkgs. `README.md` is the user-facing overview, and
     and makes the specification enum and the `cryl step` subcommands from it.
     The steps that make secrets implement `Secret` instead, and the list wraps
     them in `Tracked` (`src/steps/tracked.rs`), which gives them the `state` and
-    `lifetime` arguments and decides whether to keep, reissue or replace what
-    they make. `src/steps/tls.rs` is not a step but what the TLS steps share.
-  - `src/state.rs` has the state file: versions, expiry, leaks and what each
-    file was made from, plus `Renewal` and `Lifetime` (parsed with `jiff`).
-    `cryl leak` in `src/run.rs` marks a file as leaked in it.
-  - `src/context.rs` has the `Context` trait that steps run in: the settings of
-    the run and the operations steps share (reading, listing and writing files,
-    entering a directory, running and finding tools, random strings).
-    `DiskContext` implements it on disk.
+    `lifetime` arguments, decides whether to keep, reissue or replace what they
+    make, and writes down in the state what they read and wrote. `copy` writes
+    down its copies of tracked files itself. `src/steps/tls.rs` is not a step
+    but what the TLS steps share.
   - `src/tools.rs` is the one list of the external tools cryl runs and the
     packages that provide them. Steps run its binaries, the sandbox links them
     in, and the Nix build patches their versions in for the manifest.
   - `src/common/` has what the rest shares: errors, formats, file helpers and
-    the OpenSSL configurations.
+    the OpenSSL configurations, and also:
+    - `context.rs`, the `Context` trait that steps run in: the settings of the
+      run and the operations steps share (reading, listing and writing files,
+      entering a directory, running and finding tools, random strings).
+      `DiskContext` implements it on disk.
+    - `recorder.rs`, the `Recorder` context that wraps another and writes down
+      what a step reads, writes and lists, for `Tracked`.
+    - `listing.rs`, `DirectoryListing` and the pure functions that resolve it to
+      files, plus `Node`, the tree of files that `openbao` reads and writes.
+    - `state.rs`, the state file: versions, expiry, leaks, what each file was
+      made from and which secret it is part of, plus `Renewal` and `Lifetime`
+      (parsed with `jiff`). `cryl leak` in `src/run.rs` marks a file as leaked
+      in it.
   - `tests/` has the end-to-end tests that run the binary, with their shared
     helpers in `tests/common.rs`.
 - `src/nix/`: all the Nix, each file is a haraspkgs flake module.
@@ -83,9 +90,13 @@ are found on `PATH`. The Nix package wraps the binary so they are there.
   lint policy: no `unwrap`, `expect`, `panic!` or `unsafe`. Errors are
   `CrylError` in `src/common/error.rs`.
 - A step that makes a secret implements `Secret` and not `Step`: it says what it
-  makes (`secret`), what it is made from (`inputs`), whether it can keep its key
-  when made again (`KEEPS_KEY`) and makes it for a `Renewal`. `Tracked` does the
-  rest, so a step never reads the state itself.
+  makes (`secret`), whether it can keep its key when made again (`KEEPS_KEY`)
+  and makes it for a `Renewal`. `Tracked` does the rest, so a step never reads
+  the state itself. What the secret is made from is what the step read through
+  its context, and the other files it wrote are parts of the secret.
+- External tools only get files from a `Context::scratch` directory or on
+  standard input, never a path in the working directory, so the context sees
+  every file a step reads and writes. `script` is the one exception.
 - Time comes from `Context::now`, so tests of renewal are deterministic.
 - Steps go through their `Context` for files and tools, not through `std::fs` or
   `std::process` directly. Tools are called with an argument list, never a shell

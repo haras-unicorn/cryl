@@ -2,9 +2,9 @@
 
 use std::path::PathBuf;
 
+use crate::common::Context;
 use crate::common::CrylResult;
-use crate::context::Context;
-use crate::state::Renewal;
+use crate::common::Renewal;
 use crate::steps::Secret;
 use crate::tools;
 
@@ -70,7 +70,7 @@ impl Secret for AgeKey {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::context::DiskContext;
+  use crate::common::DiskContext;
   use std::os::unix::fs::PermissionsExt;
   use std::path::Path;
   use tempfile::TempDir;

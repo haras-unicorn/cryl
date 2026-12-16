@@ -8,16 +8,18 @@ use std::process::{Command, Stdio};
 use jiff::Timestamp;
 
 use crate::common::{
-  Access, Characters, CrylError, CrylResult, DirectoryListing, Format,
-  list_files, random_string, save_atomic,
+  Access, Characters, CrylError, CrylResult, Depth, DirectoryListing, Format,
+  Listed, Renewal, StateFile, random_string, save_atomic, walk_directory,
 };
-use crate::state::{Renewal, StateFile};
 
 /// What a step can use while it runs: settings of the run it is part of, and
 /// the operations steps share.
 ///
 /// Steps go through this instead of the filesystem, so that one day a context
-/// can keep files in memory and cryl writes nothing to disk.
+/// can keep files in memory and cryl writes nothing to disk, and so that what
+/// a step reads and writes can be kept track of. Tools only ever get files
+/// from [`Context::scratch`] or their standard input, which the step fills
+/// through the context.
 pub trait Context {
   /// How cryl was started
   fn invocation(&self) -> &Invocation;
@@ -38,16 +40,41 @@ pub trait Context {
   /// Read a whole file
   fn read(&self, path: &Path) -> CrylResult<Vec<u8>>;
 
-  /// Read the files `listing` names under `root`, keyed by their path
-  /// relative to `root` with `separator` between the parts, or by their map
-  /// key. With `allow_fail`, files that are missing are left out.
+  /// Whether there is a file at `path`
+  fn is_file(&self, path: &Path) -> bool;
+
+  /// Whether there is a directory at `path`
+  fn is_dir(&self, path: &Path) -> bool;
+
+  /// The files under the directory `root`, as `depth` says, as paths
+  /// relative to it
+  fn walk(&self, root: &Path, depth: Depth) -> CrylResult<Vec<PathBuf>>;
+
+  /// Read the files `listing` names in the working directory, by what the
+  /// step calls them. A listed file that is missing is an error.
   fn list(
+    &self,
+    listing: &DirectoryListing,
+  ) -> CrylResult<Vec<(Listed, Vec<u8>)>>
+  where
+    Self: Sized,
+  {
+    self.list_in(Path::new("."), listing, false)
+  }
+
+  /// Read the files `listing` names under the directory `root`, by what the
+  /// step calls them. With `allow_fail`, files that are missing are left out.
+  fn list_in(
     &self,
     root: &Path,
     listing: &DirectoryListing,
     allow_fail: bool,
-    separator: &str,
-  ) -> CrylResult<HashMap<String, Vec<u8>>>;
+  ) -> CrylResult<Vec<(Listed, Vec<u8>)>>
+  where
+    Self: Sized,
+  {
+    read_listing(self, root, listing, allow_fail)
+  }
 
   /// Write a file atomically, creating its parent directories, unless it
   /// already exists and `renewal` is [`Renewal::Keep`]
@@ -218,14 +245,16 @@ impl Context for DiskContext {
     Ok(std::fs::read(path)?)
   }
 
-  fn list(
-    &self,
-    root: &Path,
-    listing: &DirectoryListing,
-    allow_fail: bool,
-    separator: &str,
-  ) -> CrylResult<HashMap<String, Vec<u8>>> {
-    list_files(root, listing, allow_fail, separator)
+  fn is_file(&self, path: &Path) -> bool {
+    path.is_file()
+  }
+
+  fn is_dir(&self, path: &Path) -> bool {
+    path.is_dir()
+  }
+
+  fn walk(&self, root: &Path, depth: Depth) -> CrylResult<Vec<PathBuf>> {
+    walk_directory(root, depth)
   }
 
   fn write(
@@ -235,12 +264,10 @@ impl Context for DiskContext {
     access: Access,
     renewal: Renewal,
   ) -> CrylResult<()> {
-    save_atomic(
-      path,
-      content,
-      renewal.overwrites(),
-      access == Access::Public,
-    )
+    if !renewal.overwrites() && path.exists() {
+      return Ok(());
+    }
+    save_atomic(path, content, access == Access::Public)
   }
 
   fn existing(
@@ -280,6 +307,31 @@ impl Context for DiskContext {
     let found = which::which(name).ok()?;
     std::fs::canonicalize(found).ok()
   }
+}
+
+/// Read the files `listing` names under `root` through `context`, by what the
+/// step calls them. With `allow_fail`, files that are missing are left out.
+/// This is what [`Context::list_in`] does, for contexts that add to it.
+pub fn read_listing<C: Context>(
+  context: &C,
+  root: &Path,
+  listing: &DirectoryListing,
+  allow_fail: bool,
+) -> CrylResult<Vec<(Listed, Vec<u8>)>> {
+  let walked = match listing.walks() {
+    Some(depth) => context.walk(root, depth)?,
+    None => Vec::new(),
+  };
+  let mut files = Vec::new();
+  for listed in listing.resolve(walked)? {
+    let path = root.join(&listed.path);
+    if context.is_file(&path) {
+      files.push((listed, context.read(&path)?));
+    } else if !allow_fail {
+      return Err(CrylError::DirectoryListing(listed.path));
+    }
+  }
+  Ok(files)
 }
 
 impl Tool {
@@ -470,6 +522,82 @@ mod tests {
     pair(Renewal::Replace, "sixth")?;
     assert_eq!(std::fs::read_to_string(&private)?, "sixth");
     assert_eq!(std::fs::read_to_string(&public)?, "sixth-public");
+    Ok(())
+  }
+
+  fn files(names: &[(&str, &str)]) -> anyhow::Result<TempDir> {
+    let temp = TempDir::new()?;
+    for (name, content) in names {
+      let path = temp.path().join(name);
+      if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+      }
+      std::fs::write(path, content)?;
+    }
+    Ok(temp)
+  }
+
+  fn joined(files: Vec<(Listed, Vec<u8>)>) -> Vec<(String, String)> {
+    files
+      .into_iter()
+      .map(|(listed, content)| {
+        (
+          listed.name.joined("/"),
+          String::from_utf8_lossy(&content).to_string(),
+        )
+      })
+      .collect()
+  }
+
+  #[test]
+  fn test_list_reads_what_the_listing_names() -> anyhow::Result<()> {
+    let temp = files(&[("a", "1"), ("sub/b", "2")])?;
+    let context = DiskContext::default();
+    let list = |listing| context.list_in(temp.path(), &listing, false);
+    let pair = |name: &str, content: &str| (name.into(), content.into());
+
+    assert_eq!(joined(list(DirectoryListing::Flat)?), [pair("a", "1")]);
+    assert_eq!(
+      joined(list(DirectoryListing::Deep)?),
+      [pair("a", "1"), pair("sub/b", "2")]
+    );
+    assert_eq!(
+      joined(list(DirectoryListing::List(vec!["sub/b".into()]))?),
+      [pair("sub/b", "2")]
+    );
+    let map = DirectoryListing::Map([("KEY".into(), "sub/b".into())].into());
+    assert_eq!(joined(list(map)?), [pair("KEY", "2")]);
+    Ok(())
+  }
+
+  #[test]
+  fn test_list_misses_files_unless_allowed() -> anyhow::Result<()> {
+    let temp = files(&[("sub/b", "2")])?;
+    let context = DiskContext::default();
+    let missing = DirectoryListing::List(vec!["ghost".into(), "sub".into()]);
+
+    assert!(matches!(
+      context.list_in(temp.path(), &missing, false),
+      Err(CrylError::DirectoryListing(_))
+    ));
+    assert!(context.list_in(temp.path(), &missing, true)?.is_empty());
+    Ok(())
+  }
+
+  #[test]
+  fn test_list_reads_only_listed_files() -> anyhow::Result<()> {
+    let temp = files(&[("wanted", "a"), ("unreadable/file", "b")])?;
+    let unreadable = temp.path().join("unreadable");
+    std::fs::set_permissions(&unreadable, std::fs::Permissions::from_mode(0))?;
+
+    let listing = DirectoryListing::List(vec!["wanted".into()]);
+    let result = DiskContext::default().list_in(temp.path(), &listing, false);
+
+    std::fs::set_permissions(
+      &unreadable,
+      std::fs::Permissions::from_mode(0o755),
+    )?;
+    assert_eq!(joined(result?), [("wanted".into(), "a".into())]);
     Ok(())
   }
 

@@ -4,9 +4,9 @@
 
 use std::path::Path;
 
+use crate::common::Context;
+use crate::common::Renewal;
 use crate::common::{Access, CrylResult, TlsAlgorithm};
-use crate::context::Context;
-use crate::state::Renewal;
 use crate::tools;
 
 /// A new private key

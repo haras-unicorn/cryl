@@ -1,15 +1,15 @@
 //! The `env` step: write listed files as a `.env` file
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use clap_stdin::FileOrStdin;
 
+use crate::common::Context;
+use crate::common::Renewal;
 use crate::common::{
-  Access, CrylError, CrylResult, DirectoryListing, Format, deserialize,
+  Access, CrylError, CrylResult, DirectoryListing, Format, Listed, deserialize,
 };
-use crate::context::Context;
-use crate::state::Renewal;
-use crate::steps::{Inputs, Secret};
+use crate::steps::Secret;
 
 /// Write the listed files of the working directory as a `.env` file, one
 /// `NAME="content"` line each. Names are the listed paths with `_` between
@@ -69,22 +69,18 @@ impl Secret for Env {
     self.arguments.name.clone()
   }
 
-  fn inputs(&self) -> Inputs {
-    Inputs::of(&self.arguments.variables)
-  }
-
   fn make<C: Context>(&self, context: &C, renewal: Renewal) -> CrylResult<()> {
     let Arguments { name, variables } = &self.arguments;
     let mut lines = context
-      .list(Path::new("."), variables, false, "_")?
+      .list(variables)?
       .into_iter()
-      .map(|(key, content)| {
+      .map(|(Listed { name, .. }, content)| {
         let escaped = String::from_utf8_lossy(&content)
           .replace('\\', "\\\\")
           .replace('\n', "\\n")
           .replace('\r', "\\r")
           .replace('"', "\\\"");
-        format!("{}=\"{escaped}\"", key.to_uppercase())
+        format!("{}=\"{escaped}\"", name.joined("_").to_uppercase())
       })
       .collect::<Vec<_>>();
     lines.sort();
@@ -95,10 +91,9 @@ impl Secret for Env {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::common::DiskContext;
   use crate::common::TempCurrentDir;
-  use crate::context::DiskContext;
   use serial_test::serial;
-  use std::collections::HashMap;
   use std::os::unix::fs::PermissionsExt;
   use std::str::FromStr;
 
@@ -119,7 +114,7 @@ mod tests {
       entries
         .iter()
         .map(|(key, path)| (key.to_string(), PathBuf::from(path)))
-        .collect::<HashMap<_, _>>(),
+        .collect(),
     )
   }
 

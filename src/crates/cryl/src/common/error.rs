@@ -77,10 +77,6 @@ pub enum CrylError {
   /// An environment variable is missing or not valid UTF-8
   #[error("Failed to get environment variable: {0}")]
   EnvVar(#[from] VarError),
-
-  /// A tree of values does not have the shape of a directory
-  #[error("In memory filesystem failure: {0}")]
-  InMemoryFilesystem(String),
 }
 
 impl CrylError {

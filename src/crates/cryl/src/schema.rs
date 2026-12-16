@@ -4,7 +4,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::state::StateFile;
+use crate::common::StateFile;
 use crate::steps::Specified;
 
 /// The steps of a run, in the order they run. The working directory a

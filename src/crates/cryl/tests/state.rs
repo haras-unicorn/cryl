@@ -296,6 +296,160 @@ fn test_a_step_without_a_state_file_is_refused() -> anyhow::Result<()> {
   Ok(())
 }
 
+/// A copy of a secret in the working directory follows the secret, so what is
+/// made from the copy is made again when the secret is
+#[test]
+fn test_a_copy_does_not_launder_a_secret() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let spec = spec(
+    &workspace,
+    json!([
+      key("key"),
+      {
+        "step": "copy",
+        "direction": "import",
+        "path": ".",
+        "listing": { "type": "map", "value": { "copy": "key" } }
+      },
+      {
+        "step": "mustache",
+        "name": "rendered",
+        "template": "{{{copy}}}",
+        "listing": { "type": "map", "value": { "copy": "copy" } }
+      }
+    ]),
+  )?;
+  workspace.run(&spec).assert().success();
+  workspace.run(&spec).assert().success();
+  let first = workspace.read("key")?;
+  assert_eq!(workspace.read("rendered")?, first);
+  assert_eq!(version(&read_state(&workspace)?, "rendered"), Some(1));
+
+  workspace
+    .cryl()
+    .args(["leak", "state.toml", "copy"])
+    .assert()
+    .failure();
+  workspace
+    .cryl()
+    .args(["leak", "state.toml", "key"])
+    .assert()
+    .success();
+  workspace.run(&spec).assert().success();
+
+  let second = workspace.read("key")?;
+  assert_ne!(second, first);
+  assert_eq!(workspace.read("rendered")?, second);
+  assert_eq!(version(&read_state(&workspace)?, "rendered"), Some(2));
+  Ok(())
+}
+
+/// A step that lists files deeply is made again when a secret shows up in
+/// its listing or goes from it, and not when an imported file does
+#[test]
+fn test_a_deep_listing_follows_the_secrets_in_it() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let env = json!({
+    "step": "env",
+    "name": "out/.env",
+    "variables": { "type": "deep" }
+  });
+  let names = || -> anyhow::Result<Vec<String>> {
+    let env = workspace.read("out/.env")?;
+    Ok(
+      env
+        .lines()
+        .filter_map(|line| line.split('=').next())
+        .map(str::to_string)
+        .collect(),
+    )
+  };
+  let run = |keys: &[&str]| -> anyhow::Result<()> {
+    let mut steps = keys.iter().map(|name| key(name)).collect::<Vec<_>>();
+    steps.push(env.clone());
+    let spec = spec(&workspace, json!(steps))?;
+    workspace.run(&spec).assert().success();
+    Ok(())
+  };
+
+  run(&["a"])?;
+  assert_eq!(names()?, ["A", "STATE.TOML"]);
+  workspace.write("imported", "not kept track of")?;
+  run(&["a"])?;
+  assert_eq!(names()?, ["A", "STATE.TOML"]);
+
+  run(&["a", "b"])?;
+  assert!(names()?.contains(&"B".to_string()));
+  run(&["a", "b"])?;
+  assert_eq!(version(&read_state(&workspace)?, "out/.env"), Some(2));
+
+  std::fs::remove_file(workspace.work("b"))?;
+  run(&["a"])?;
+  assert!(!names()?.contains(&"B".to_string()));
+  assert_eq!(version(&read_state(&workspace)?, "out/.env"), Some(3));
+  Ok(())
+}
+
+/// A chain of certificates stays as it is from run to run, even though every
+/// certificate a CA signs writes its serial number file
+#[test]
+fn test_certificates_stay_from_run_to_run() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let leaf = |name: &str| {
+    json!({
+      "step": "tls-leaf",
+      "common_name": name,
+      "organization": "Org",
+      "algorithm": "ec-p384",
+      "config": format!("{name}.conf"),
+      "request_config": format!("{name}.req.conf"),
+      "request": format!("{name}.csr"),
+      "private": format!("{name}.key"),
+      "public": format!("{name}.crt"),
+      "ca_private": "ca.key",
+      "ca_public": "ca.crt",
+      "serial": "ca.srl",
+      "sans": [format!("{name}.example")]
+    })
+  };
+  let spec = spec(
+    &workspace,
+    json!([
+      {
+        "step": "tls-root",
+        "common_name": "Root",
+        "organization": "Org",
+        "algorithm": "ec-p384",
+        "config": "ca.conf",
+        "private": "ca.key",
+        "public": "ca.crt"
+      },
+      leaf("one"),
+      leaf("two")
+    ]),
+  )?;
+
+  workspace.run(&spec).assert().success();
+  let certificates = || -> anyhow::Result<[String; 2]> {
+    Ok([workspace.read("one.crt")?, workspace.read("two.crt")?])
+  };
+  let first = certificates()?;
+  workspace.run(&spec).assert().success();
+  workspace.run(&spec).assert().success();
+
+  assert_eq!(certificates()?, first);
+  let state = read_state(&workspace)?;
+  assert_eq!(version(&state, "one.key"), Some(1));
+  assert_eq!(version(&state, "two.key"), Some(1));
+  assert_eq!(state["files"]["ca.crt"]["part_of"].as_str(), Some("ca.key"));
+  workspace
+    .cryl()
+    .args(["leak", "state.toml", "ca.crt"])
+    .assert()
+    .failure();
+  Ok(())
+}
+
 /// A lifetime is written the way people write it, and only that
 #[test]
 fn test_lifetimes_are_checked() -> anyhow::Result<()> {

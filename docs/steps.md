@@ -80,6 +80,13 @@ with `--binds` or `--ro-binds`.
 - `allow_fail` (`boolean`, `= false`): Succeed without copying when the
   directory or a listed file is missing. Useful on the first run, when nothing
   exists yet.
+- `state` (`StateFile`, optional): The state file copies are written down in.
+  Without it, the `state` of the specification. Without either, copies are not
+  written down.
+
+A copy into the working directory of a file in the state is written down as part
+of that file, so what is made from the copy follows the original. See
+[Renewal](./renewal.md#copies).
 
 ### openbao
 

@@ -3,8 +3,8 @@
 
 use std::path::PathBuf;
 
+use crate::common::Context;
 use crate::common::CrylResult;
-use crate::context::Context;
 use crate::steps::Step;
 
 /// Make a directory, with its parents, and make it the working directory of
@@ -51,9 +51,9 @@ impl Step for WorkingDirectory {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::common::DiskContext;
+  use crate::common::Renewal;
   use crate::common::TempCurrentDir;
-  use crate::context::DiskContext;
-  use crate::state::Renewal;
   use crate::steps::Secret;
   use crate::steps::text::{self, Text};
   use serial_test::serial;

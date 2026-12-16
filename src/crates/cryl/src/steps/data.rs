@@ -6,11 +6,11 @@ use std::path::PathBuf;
 
 use clap_stdin::FileOrStdin;
 
+use crate::common::Context;
+use crate::common::Renewal;
 use crate::common::{
   Access, CrylError, CrylResult, Format, deserialize, serialize,
 };
-use crate::context::Context;
-use crate::state::Renewal;
 use crate::steps::Secret;
 
 /// Write a value as a file in the format the step is named after
@@ -111,7 +111,7 @@ impl<O: Output> Secret for Data<O> {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::context::DiskContext;
+  use crate::common::DiskContext;
   use std::os::unix::fs::PermissionsExt;
   use std::path::Path;
   use std::str::FromStr;

@@ -2,13 +2,13 @@
 
 use std::path::PathBuf;
 
+use crate::common::Context;
+use crate::common::Renewal;
 use crate::common::{
   Access, CrylResult, TlsAlgorithm, build_basic_constraints,
   build_intermediary_final_config, build_intermediary_request_config,
 };
-use crate::context::Context;
-use crate::state::Renewal;
-use crate::steps::{Inputs, Secret, tls};
+use crate::steps::{Secret, tls};
 
 /// Generate a TLS intermediary CA: a private key, a request for it, and the
 /// certificate a CA signs for it. The private key is kept as long as the
@@ -81,10 +81,6 @@ impl Secret for TlsIntermediary {
     self.arguments.private.clone()
   }
 
-  fn inputs(&self) -> Inputs {
-    Inputs::Files(vec![self.arguments.ca_private.clone()])
-  }
-
   fn make<C: Context>(&self, context: &C, renewal: Renewal) -> CrylResult<()> {
     let Arguments {
       common_name,
@@ -155,7 +151,7 @@ fn default_days() -> u32 {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::context::DiskContext;
+  use crate::common::DiskContext;
   use crate::steps::tls::testing::{certificate_text, matches, verifies};
   use crate::steps::tls_root::{self, TlsRoot};
   use clap::ValueEnum;
