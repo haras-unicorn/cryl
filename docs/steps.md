@@ -242,6 +242,7 @@ what can not use the default.
 | --------------- | ----------------- | ----------------------- | ---------------- |
 | `tls-*`         | `ml-dsa-87`       | `ec-p384`, `rsa` (4096) | `ec` (P-256)     |
 | `ssh-key`       | `ecdsa-p384`      |                         | `ed25519`        |
+| `ceph-key`      | `aes256k`         |                         | `aes` (128 bit)  |
 | `wireguard-key` | Curve25519        |                         | always, no other |
 | `age-key`       | ML-KEM-768 hybrid |                         |                  |
 
@@ -286,6 +287,10 @@ are not post-quantum.
 Generates a CephFS key.
 
 - `name` (`path`): The file to write.
+- `key_type` (`"aes256k"` or `"aes"`, `= "aes256k"`): The type of the key.
+  `aes256k` is a 256 bit key, and Linux kernels before 7.0 refuse it, so the
+  kernel client can not mount with it. `aes` is a 128 bit key, which the NSA
+  does not approve and warns.
 
 ## Secret sharing
 
