@@ -1,5 +1,5 @@
-//! The `sops` step: collect listed files into a YAML file and encrypt it
-//! with `sops`
+//! The `sops` step: collect listed files into a YAML file and encrypt it with
+//! `sops`, or decrypt such a file and write what is in it as files
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -9,28 +9,73 @@ use clap_stdin::FileOrStdin;
 use crate::common::Context;
 use crate::common::Renewal;
 use crate::common::{
-  Access, CrylError, CrylResult, DirectoryListing, Format, Listed, deserialize,
-  serialize,
+  Access, CrylError, CrylResult, Direction, DirectoryListing, Format, Listed,
+  StateFile, deserialize, serialize,
 };
-use crate::steps::Secret;
+use crate::steps::tracked::{TrackedCommand, TrackedSchema};
+use crate::steps::{Secret, Step, Tracked};
 use crate::tools;
 
-/// Collect the listed files of the working directory into a YAML file, and
-/// encrypt it with `sops` for an age recipient. Keys are the listed paths with
-/// `-` between their parts, or the map keys. Nothing is trimmed.
+/// Move secrets between files and a SOPS file, in the `direction` it says.
 ///
-/// The plain file is kept as long as the state says so, and a missing
-/// encrypted file is made from it, so the two always match. The state keeps
-/// track of the plain file, which is made from the age recipient and the
-/// listed files, and with a flat or deep listing also from the files that
-/// show up in the listing later.
+/// The keys of the SOPS file are the paths of the files with `-` between their
+/// parts, or the map keys, in both directions. Nothing is trimmed.
 #[derive(
   Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
+#[serde(tag = "direction", rename_all = "kebab-case")]
 #[schemars(rename = "SopsArguments")]
-pub struct Arguments {
-  /// Path of the file with the age recipient, a public age key
-  pub age: PathBuf,
+pub enum Arguments {
+  /// Decrypt a SOPS file, and write the secrets in it as files
+  Import(ImportArguments),
+  /// Collect the listed files into a YAML file, and encrypt it
+  Export(TrackedSchema<ExportArguments>),
+}
+
+/// Decrypt a SOPS file with age keys, and write the secrets in it as files in
+/// the working directory.
+///
+/// The keys are tried one after another, and it is an error only when none of
+/// them decrypts the file. The listing says which secrets to write, as it does
+/// when they are collected: `flat` and `deep` write all of them as files named
+/// by their keys, a `list` writes the secrets of the paths in it to those
+/// paths, and a `map` writes the secrets of its keys to the paths it has.
+#[derive(
+  Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[schemars(rename = "SopsImportArguments")]
+pub struct ImportArguments {
+  /// Paths of the files with the private age keys to decrypt with, usually the
+  /// `private` files of `age-key` steps
+  pub keys: Vec<PathBuf>,
+  /// Path of the encrypted YAML file
+  pub public: PathBuf,
+  /// The secrets to write as files
+  pub secrets: DirectoryListing,
+  /// Succeed without writing when the encrypted file is missing, or when a
+  /// listed secret is not in it. A file that no key decrypts is still an
+  /// error.
+  #[serde(default)]
+  pub allow_fail: bool,
+}
+
+/// Collect the listed files of the working directory into a YAML file, and
+/// encrypt it with `sops` for age recipients.
+///
+/// The plain file is kept as long as the state says so, and a missing
+/// encrypted file is made from it, so the two always match. The state keeps
+/// track of the plain file, which is made from the files with the recipients
+/// and the listed files, and with a flat or deep listing also from the files
+/// that show up in the listing later.
+#[derive(
+  Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[schemars(rename = "SopsExportArguments")]
+pub struct ExportArguments {
+  /// Paths of the files with the public age keys to encrypt for, the
+  /// recipients, usually the `public` files of `age-key` steps. Every line of
+  /// a file that is not empty or a comment is a recipient.
+  pub keys: Vec<PathBuf>,
   /// Path of the encrypted YAML file, readable by everyone
   pub public: PathBuf,
   /// Path of the plain YAML file, readable only by the owner
@@ -39,47 +84,168 @@ pub struct Arguments {
   pub secrets: DirectoryListing,
 }
 
-/// Collect listed files of the working directory into a YAML file and encrypt
-/// it with `sops`. The listing is read from a file or stdin.
+/// Move secrets between files and a SOPS file. The listing is read from a file
+/// or stdin.
 #[derive(Debug, Clone, clap::Args)]
 pub struct Command {
-  /// Path of the file with the age recipient, a public age key
-  pub age: PathBuf,
+  /// Whether to decrypt a SOPS file (`import`) or to encrypt one (`export`)
+  pub direction: Direction,
   /// Path of the encrypted YAML file, readable by everyone
   pub public: PathBuf,
-  /// Path of the plain YAML file, readable only by the owner
-  pub private: PathBuf,
   /// Format of the listing
   pub format: Format,
   /// Listing of the files whose content become the secrets, `-` for stdin
   pub secrets: FileOrStdin,
-}
-
-impl TryFrom<Command> for Arguments {
-  type Error = CrylError;
-
-  fn try_from(command: Command) -> CrylResult<Self> {
-    Ok(Self {
-      age: command.age,
-      public: command.public,
-      private: command.private,
-      secrets: deserialize(&command.secrets.contents()?, command.format)?,
-    })
-  }
+  /// Paths of the files with the age keys, separated by commas: the public
+  /// ones to encrypt for on `export`, the private ones to decrypt with on
+  /// `import`
+  #[arg(long, required = true, value_delimiter = ',')]
+  pub keys: Vec<PathBuf>,
+  /// Path of the plain YAML file, readable only by the owner. Only for
+  /// `export`, which needs it.
+  #[arg(long)]
+  pub private: Option<PathBuf>,
+  /// Succeed without writing when the encrypted file is missing, or when a
+  /// listed secret is not in it. Only for `import`.
+  #[arg(long)]
+  pub allow_fail: bool,
 }
 
 /// See [`Arguments`]
 #[derive(Debug)]
-pub struct Sops {
-  arguments: Arguments,
+pub enum Sops {
+  /// The `import` direction
+  Import(Decrypt),
+  /// The `export` direction
+  Export(Tracked<Encrypt>),
 }
 
-impl Secret for Sops {
+impl Step for Sops {
   type Schema = Arguments;
-  type Command = Command;
+  type Command = TrackedCommand<Command>;
   type Arguments = Arguments;
 
   fn new(arguments: Arguments) -> Self {
+    match arguments {
+      Arguments::Import(arguments) => Self::Import(Decrypt::new(arguments)),
+      Arguments::Export(schema) => Self::Export(Tracked::new(schema.into())),
+    }
+  }
+
+  fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
+    match self {
+      Self::Import(decrypt) => decrypt.run(context),
+      Self::Export(encrypt) => encrypt.run(context),
+    }
+  }
+
+  fn exports(&self) -> bool {
+    false
+  }
+}
+
+/// The `import` direction of [`Sops`]: see [`ImportArguments`]
+#[derive(Debug)]
+pub struct Decrypt {
+  arguments: ImportArguments,
+}
+
+impl Decrypt {
+  /// Make the step from its arguments
+  pub fn new(arguments: ImportArguments) -> Self {
+    Self { arguments }
+  }
+
+  /// Decrypt the file and write the secrets in it
+  pub fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
+    let ImportArguments {
+      public,
+      secrets,
+      allow_fail,
+      ..
+    } = &self.arguments;
+
+    if !context.is_file(public) {
+      if *allow_fail {
+        return Ok(());
+      }
+      return Err(CrylError::Validation(format!(
+        "Encrypted SOPS file not found: {public:?}"
+      )));
+    }
+
+    let decrypted = self.decrypt(context)?;
+    let values: BTreeMap<String, String> =
+      deserialize(&String::from_utf8_lossy(&decrypted), Format::Yaml)?;
+    let walked = values.keys().map(PathBuf::from).collect();
+    let walked = secrets.walks().map(|_| walked).unwrap_or_default();
+    for listed in secrets.resolve(walked)? {
+      let key = listed.name.joined("-");
+      match values.get(&key) {
+        Some(value) => context.write(
+          &listed.path,
+          value.as_bytes(),
+          Access::Private,
+          Renewal::Replace,
+        )?,
+        None if *allow_fail => {}
+        None => {
+          return Err(CrylError::Validation(format!(
+            "The SOPS file has no secret named {key}"
+          )));
+        }
+      }
+    }
+    Ok(())
+  }
+
+  /// The plain YAML of the encrypted file, decrypted by the first key that
+  /// fits. `sops` tries all the age keys it is given itself.
+  fn decrypt<C: Context>(&self, context: &C) -> CrylResult<Vec<u8>> {
+    let ImportArguments { keys, public, .. } = &self.arguments;
+
+    let identities = key_lines(context, keys)?.join("\n");
+    let scratch = context.scratch()?;
+    let input = scratch.path().join("secrets.yaml");
+    let identity_file = scratch.path().join("identities");
+    context.write(
+      &input,
+      &context.read(public)?,
+      Access::Public,
+      Renewal::Replace,
+    )?;
+    context.write(
+      &identity_file,
+      identities.as_bytes(),
+      Access::Private,
+      Renewal::Replace,
+    )?;
+    context
+      .tool(tools::SOPS)
+      .env("SOPS_AGE_KEY_FILE", &identity_file)
+      .arg("decrypt")
+      .arg("--input-type")
+      .arg("yaml")
+      .arg("--output-type")
+      .arg("yaml")
+      .arg(&input)
+      .run()
+  }
+}
+
+/// The `export` direction of [`Sops`]: see [`ExportArguments`]. It makes a
+/// secret, so it runs as a [`Tracked`] one.
+#[derive(Debug)]
+pub struct Encrypt {
+  arguments: ExportArguments,
+}
+
+impl Secret for Encrypt {
+  type Schema = ExportArguments;
+  type Command = Command;
+  type Arguments = ExportArguments;
+
+  fn new(arguments: ExportArguments) -> Self {
     Self { arguments }
   }
 
@@ -88,17 +254,15 @@ impl Secret for Sops {
   }
 
   fn make<C: Context>(&self, context: &C, renewal: Renewal) -> CrylResult<()> {
-    let Arguments {
-      age,
+    let ExportArguments {
+      keys,
       public,
       private,
       secrets,
     } = &self.arguments;
 
     let encrypt = |plain: &[u8]| -> CrylResult<Vec<u8>> {
-      let recipient = String::from_utf8_lossy(&context.read(age)?)
-        .trim()
-        .to_string();
+      let recipients = key_lines(context, keys)?.join(",");
       let scratch = context.scratch()?;
       let input = scratch.path().join("secrets.yaml");
       context.write(&input, plain, Access::Private, Renewal::Replace)?;
@@ -110,7 +274,7 @@ impl Secret for Sops {
         .arg("--output-type")
         .arg("yaml")
         .arg("--age")
-        .arg(recipient)
+        .arg(recipients)
         .arg(&input)
         .run()
     };
@@ -133,6 +297,100 @@ impl Secret for Sops {
   }
 }
 
+impl TryFrom<TrackedCommand<Command>> for Arguments {
+  type Error = CrylError;
+
+  fn try_from(command: TrackedCommand<Command>) -> CrylResult<Self> {
+    let TrackedCommand {
+      step,
+      state,
+      state_format,
+      lifetime,
+    } = command;
+    match step.direction {
+      Direction::Import => {
+        if state.is_some() || lifetime.is_some() {
+          return Err(CrylError::Validation(String::from(
+            "Importing from SOPS makes no secret, so it has no `--state` or \
+             `--lifetime`",
+          )));
+        }
+        Ok(Self::Import(step.try_into()?))
+      }
+      Direction::Export => Ok(Self::Export(TrackedSchema {
+        step: step.try_into()?,
+        state: state.map(|path| StateFile::new(path, state_format)),
+        lifetime,
+      })),
+    }
+  }
+}
+
+impl TryFrom<Command> for ImportArguments {
+  type Error = CrylError;
+
+  fn try_from(command: Command) -> CrylResult<Self> {
+    if command.private.is_some() {
+      return Err(CrylError::Validation(String::from(
+        "Importing from SOPS writes no plain YAML file, so it has no \
+         `--private`",
+      )));
+    }
+    Ok(Self {
+      keys: command.keys,
+      public: command.public,
+      secrets: deserialize(&command.secrets.contents()?, command.format)?,
+      allow_fail: command.allow_fail,
+    })
+  }
+}
+
+impl TryFrom<Command> for ExportArguments {
+  type Error = CrylError;
+
+  fn try_from(command: Command) -> CrylResult<Self> {
+    if command.allow_fail {
+      return Err(CrylError::Validation(String::from(
+        "Exporting to SOPS has nothing to allow to fail, so it has no \
+         `--allow-fail`",
+      )));
+    }
+    let Some(private) = command.private else {
+      return Err(CrylError::Validation(String::from(
+        "Exporting to SOPS needs `--private`, the plain YAML file",
+      )));
+    };
+    Ok(Self {
+      keys: command.keys,
+      public: command.public,
+      private,
+      secrets: deserialize(&command.secrets.contents()?, command.format)?,
+    })
+  }
+}
+
+/// The age keys in the files: every line that is not empty or a comment
+fn key_lines<C: Context>(
+  context: &C,
+  keys: &[PathBuf],
+) -> CrylResult<Vec<String>> {
+  let mut lines = Vec::new();
+  for key in keys {
+    let content = context.read(key)?;
+    lines.extend(
+      String::from_utf8_lossy(&content)
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(String::from),
+    );
+  }
+  if lines.is_empty() {
+    return Err(CrylError::Validation(format!("No age keys in {keys:?}")));
+  }
+  Ok(lines)
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -144,26 +402,56 @@ mod tests {
   use std::process::Command as Process;
   use std::str::FromStr;
 
-  fn sops(secrets: DirectoryListing, renewal: Renewal) -> CrylResult<()> {
-    let context = DiskContext::default();
+  fn age_pair(name: &str) -> anyhow::Result<()> {
     AgeKey::new(age_key::Arguments {
-      public: PathBuf::from("keys/age.pub"),
-      private: PathBuf::from("keys/age"),
+      public: PathBuf::from(format!("keys/{name}.pub")),
+      private: PathBuf::from(format!("keys/{name}")),
     })
-    .make(&context, Renewal::Keep)?;
-    Sops::new(Arguments {
-      age: PathBuf::from("keys/age.pub"),
+    .make(&DiskContext::default(), Renewal::Keep)?;
+    Ok(())
+  }
+
+  fn paths(names: &[&str]) -> Vec<PathBuf> {
+    names.iter().map(PathBuf::from).collect()
+  }
+
+  fn encrypt(
+    keys: &[&str],
+    secrets: DirectoryListing,
+    renewal: Renewal,
+  ) -> CrylResult<()> {
+    Encrypt::new(ExportArguments {
+      keys: paths(keys),
       public: PathBuf::from("out/secrets.enc.yaml"),
       private: PathBuf::from("out/secrets.yaml"),
       secrets,
     })
-    .make(&context, renewal)
+    .make(&DiskContext::default(), renewal)
   }
 
-  fn decrypt() -> anyhow::Result<BTreeMap<String, String>> {
+  fn sops(secrets: DirectoryListing, renewal: Renewal) -> anyhow::Result<()> {
+    age_pair("age")?;
+    Ok(encrypt(&["keys/age.pub"], secrets, renewal)?)
+  }
+
+  fn import(
+    keys: &[&str],
+    secrets: DirectoryListing,
+    allow_fail: bool,
+  ) -> CrylResult<()> {
+    Decrypt::new(ImportArguments {
+      keys: paths(keys),
+      public: PathBuf::from("out/secrets.enc.yaml"),
+      secrets,
+      allow_fail,
+    })
+    .run(&DiskContext::default())
+  }
+
+  fn decrypted(key: &str) -> anyhow::Result<BTreeMap<String, String>> {
     let output = Process::new("sops")
       .args(["decrypt", "out/secrets.enc.yaml"])
-      .env("SOPS_AGE_KEY_FILE", "keys/age")
+      .env("SOPS_AGE_KEY_FILE", key)
       .output()?;
     if !output.status.success() {
       anyhow::bail!(
@@ -211,7 +499,7 @@ mod tests {
       ("CERT".to_string(), "line1\nline2\n".to_string()),
     ]);
     assert_eq!(plain()?, expected);
-    assert_eq!(decrypt()?, expected);
+    assert_eq!(decrypted("keys/age")?, expected);
     assert_eq!(mode("out/secrets.yaml")?, 0o600);
     assert_eq!(mode("out/secrets.enc.yaml")?, 0o644);
     Ok(())
@@ -246,6 +534,59 @@ mod tests {
 
   #[test]
   #[serial(working_directory)]
+  fn test_sops_encrypts_for_every_key() -> anyhow::Result<()> {
+    let _temp = TempCurrentDir::new()?;
+    std::fs::write("value", "shared")?;
+    age_pair("first")?;
+    age_pair("second")?;
+
+    encrypt(
+      &["keys/first.pub", "keys/second.pub"],
+      map(&[("KEY", "value")]),
+      Renewal::Keep,
+    )?;
+
+    let expected = BTreeMap::from([("KEY".to_string(), "shared".to_string())]);
+    assert_eq!(decrypted("keys/first")?, expected);
+    assert_eq!(decrypted("keys/second")?, expected);
+    Ok(())
+  }
+
+  #[test]
+  #[serial(working_directory)]
+  fn test_sops_key_file_may_list_keys_and_comments() -> anyhow::Result<()> {
+    let _temp = TempCurrentDir::new()?;
+    std::fs::write("value", "shared")?;
+    age_pair("first")?;
+    age_pair("second")?;
+    let first = std::fs::read_to_string("keys/first.pub")?;
+    let second = std::fs::read_to_string("keys/second.pub")?;
+    std::fs::write("keys/all", format!("# all\n{first}\n\n  {second}  \n"))?;
+
+    encrypt(&["keys/all"], map(&[("KEY", "value")]), Renewal::Keep)?;
+
+    assert!(decrypted("keys/first").is_ok());
+    assert!(decrypted("keys/second").is_ok());
+    Ok(())
+  }
+
+  #[test]
+  #[serial(working_directory)]
+  fn test_sops_without_keys_is_an_error() -> anyhow::Result<()> {
+    let _temp = TempCurrentDir::new()?;
+    std::fs::write("value", "shared")?;
+    std::fs::create_dir_all("keys")?;
+    std::fs::write("keys/empty", "# nobody\n")?;
+
+    let result =
+      encrypt(&["keys/empty"], map(&[("KEY", "value")]), Renewal::Keep);
+
+    assert!(matches!(result, Err(CrylError::Validation(_))));
+    Ok(())
+  }
+
+  #[test]
+  #[serial(working_directory)]
   fn test_sops_no_renew_keeps_and_encrypts() -> anyhow::Result<()> {
     let _temp = TempCurrentDir::new()?;
     std::fs::write("value", "new")?;
@@ -256,7 +597,7 @@ mod tests {
 
     let expected = BTreeMap::from([("KEY".to_string(), "kept".to_string())]);
     assert_eq!(plain()?, expected);
-    assert_eq!(decrypt()?, expected);
+    assert_eq!(decrypted("keys/age")?, expected);
 
     let encrypted = std::fs::read_to_string("out/secrets.enc.yaml")?;
     sops(map(&[("KEY", "value")]), Renewal::Keep)?;
@@ -277,7 +618,181 @@ mod tests {
 
     let expected = BTreeMap::from([("KEY".to_string(), "new".to_string())]);
     assert_eq!(plain()?, expected);
-    assert_eq!(decrypt()?, expected);
+    assert_eq!(decrypted("keys/age")?, expected);
+    Ok(())
+  }
+
+  #[test]
+  #[serial(working_directory)]
+  fn test_sops_import_gives_back_what_export_took() -> anyhow::Result<()> {
+    let _temp = TempCurrentDir::new()?;
+    std::fs::create_dir_all("vars")?;
+    std::fs::write("vars/api_key", "  secret123  ")?;
+    std::fs::write("vars/cert", "line1\nline2\n")?;
+    let listing = map(&[("API_KEY", "vars/api_key"), ("CERT", "vars/cert")]);
+    sops(listing.clone(), Renewal::Keep)?;
+    std::fs::remove_dir_all("vars")?;
+
+    import(&["keys/age"], listing, false)?;
+
+    assert_eq!(std::fs::read_to_string("vars/api_key")?, "  secret123  ");
+    assert_eq!(std::fs::read_to_string("vars/cert")?, "line1\nline2\n");
+    assert_eq!(mode("vars/api_key")?, 0o600);
+    Ok(())
+  }
+
+  #[test]
+  #[serial(working_directory)]
+  fn test_sops_import_list_restores_the_paths() -> anyhow::Result<()> {
+    let _temp = TempCurrentDir::new()?;
+    std::fs::create_dir_all("dir_a/deep")?;
+    std::fs::write("root", "root_content")?;
+    std::fs::write("dir_a/deep/file", "deep_content")?;
+    let listing = DirectoryListing::List(paths(&["root", "dir_a/deep/file"]));
+    sops(listing.clone(), Renewal::Keep)?;
+    std::fs::remove_dir_all("dir_a")?;
+    std::fs::remove_file("root")?;
+
+    import(&["keys/age"], listing, false)?;
+
+    assert_eq!(std::fs::read_to_string("root")?, "root_content");
+    assert_eq!(std::fs::read_to_string("dir_a/deep/file")?, "deep_content");
+    Ok(())
+  }
+
+  #[test]
+  #[serial(working_directory)]
+  fn test_sops_import_deep_writes_every_secret_by_its_key() -> anyhow::Result<()>
+  {
+    let _temp = TempCurrentDir::new()?;
+    std::fs::create_dir_all("dir_a")?;
+    std::fs::write("root", "root_content")?;
+    std::fs::write("dir_a/file", "file_content")?;
+    sops(
+      DirectoryListing::List(paths(&["root", "dir_a/file"])),
+      Renewal::Keep,
+    )?;
+    std::fs::remove_dir_all("dir_a")?;
+    std::fs::remove_file("root")?;
+
+    import(&["keys/age"], DirectoryListing::Deep, false)?;
+
+    assert_eq!(std::fs::read_to_string("root")?, "root_content");
+    assert_eq!(std::fs::read_to_string("dir_a-file")?, "file_content");
+    assert!(!std::path::Path::new("dir_a").exists());
+    Ok(())
+  }
+
+  #[test]
+  #[serial(working_directory)]
+  fn test_sops_import_tries_the_keys_until_one_fits() -> anyhow::Result<()> {
+    let _temp = TempCurrentDir::new()?;
+    std::fs::write("value", "secret")?;
+    sops(map(&[("KEY", "value")]), Renewal::Keep)?;
+    age_pair("other")?;
+
+    import(&["keys/other", "keys/age"], map(&[("KEY", "got")]), false)?;
+
+    assert_eq!(std::fs::read_to_string("got")?, "secret");
+    Ok(())
+  }
+
+  #[test]
+  #[serial(working_directory)]
+  fn test_sops_import_any_recipient_can_decrypt() -> anyhow::Result<()> {
+    let _temp = TempCurrentDir::new()?;
+    std::fs::write("value", "secret")?;
+    age_pair("first")?;
+    age_pair("second")?;
+    encrypt(
+      &["keys/first.pub", "keys/second.pub"],
+      map(&[("KEY", "value")]),
+      Renewal::Keep,
+    )?;
+
+    import(&["keys/second"], map(&[("KEY", "from_second")]), false)?;
+
+    assert_eq!(std::fs::read_to_string("from_second")?, "secret");
+    Ok(())
+  }
+
+  #[test]
+  #[serial(working_directory)]
+  fn test_sops_import_without_a_fitting_key_is_an_error() -> anyhow::Result<()>
+  {
+    let _temp = TempCurrentDir::new()?;
+    std::fs::write("value", "secret")?;
+    sops(map(&[("KEY", "value")]), Renewal::Keep)?;
+    age_pair("other")?;
+
+    for allow_fail in [false, true] {
+      let result = import(&["keys/other"], map(&[("KEY", "got")]), allow_fail);
+      assert!(matches!(result, Err(CrylError::ToolExecution { .. })));
+    }
+    assert!(!std::path::Path::new("got").exists());
+    Ok(())
+  }
+
+  #[test]
+  #[serial(working_directory)]
+  fn test_sops_import_missing_file() -> anyhow::Result<()> {
+    let _temp = TempCurrentDir::new()?;
+    age_pair("age")?;
+
+    import(&["keys/age"], DirectoryListing::Deep, true)?;
+
+    assert!(matches!(
+      import(&["keys/age"], DirectoryListing::Deep, false),
+      Err(CrylError::Validation(_))
+    ));
+    Ok(())
+  }
+
+  #[test]
+  #[serial(working_directory)]
+  fn test_sops_import_missing_secret() -> anyhow::Result<()> {
+    let _temp = TempCurrentDir::new()?;
+    std::fs::write("value", "secret")?;
+    sops(map(&[("KEY", "value")]), Renewal::Keep)?;
+    let listing = map(&[("KEY", "got"), ("ABSENT", "absent")]);
+
+    assert!(import(&["keys/age"], listing.clone(), false).is_err());
+
+    import(&["keys/age"], listing, true)?;
+    assert_eq!(std::fs::read_to_string("got")?, "secret");
+    assert!(!std::path::Path::new("absent").exists());
+    Ok(())
+  }
+
+  #[test]
+  #[serial(working_directory)]
+  fn test_sops_step_runs_in_the_direction_it_says() -> anyhow::Result<()> {
+    let _temp = TempCurrentDir::new()?;
+    std::fs::write("value", "secret")?;
+    age_pair("age")?;
+    let step = |json: &str| -> anyhow::Result<Sops> {
+      Ok(Sops::new(serde_json::from_str(json)?))
+    };
+
+    let export = step(
+      r#"{ "direction": "export", "keys": ["keys/age.pub"],
+           "public": "out/secrets.enc.yaml", "private": "out/secrets.yaml",
+           "secrets": { "type": "map", "value": { "KEY": "value" } },
+           "state": "state.toml" }"#,
+    )?;
+    assert!(matches!(export, Sops::Export(_)));
+    export.run(&DiskContext::default())?;
+    std::fs::remove_file("value")?;
+
+    let import = step(
+      r#"{ "direction": "import", "keys": ["keys/age"],
+           "public": "out/secrets.enc.yaml",
+           "secrets": { "type": "map", "value": { "KEY": "value" } } }"#,
+    )?;
+    assert!(matches!(import, Sops::Import(_)));
+    import.run(&DiskContext::default())?;
+
+    assert_eq!(std::fs::read_to_string("value")?, "secret");
     Ok(())
   }
 
@@ -286,16 +801,75 @@ mod tests {
   fn test_sops_command() -> anyhow::Result<()> {
     let _temp = TempCurrentDir::new()?;
     std::fs::write("listing.json", r#"{ "type": "deep" }"#)?;
+    let command = |direction, private: Option<&str>, allow_fail| {
+      Ok::<_, anyhow::Error>(TrackedCommand {
+        step: Command {
+          direction,
+          public: PathBuf::from("secrets.enc.yaml"),
+          format: Format::Json,
+          secrets: FileOrStdin::from_str("listing.json")?,
+          keys: paths(&["age.pub"]),
+          private: private.map(PathBuf::from),
+          allow_fail,
+        },
+        state: None,
+        state_format: None,
+        lifetime: None,
+      })
+    };
 
-    let arguments = Arguments::try_from(Command {
-      age: PathBuf::from("age.pub"),
-      public: PathBuf::from("secrets.enc.yaml"),
-      private: PathBuf::from("secrets.yaml"),
-      format: Format::Json,
-      secrets: FileOrStdin::from_str("listing.json")?,
-    })?;
+    let export = Arguments::try_from(command(
+      Direction::Export,
+      Some("secrets.yaml"),
+      false,
+    )?)?;
+    let Arguments::Export(export) = export else {
+      anyhow::bail!("expected the export direction");
+    };
+    assert!(matches!(export.step.secrets, DirectoryListing::Deep));
+    assert_eq!(export.step.private, PathBuf::from("secrets.yaml"));
 
-    assert!(matches!(arguments.secrets, DirectoryListing::Deep));
+    let import = Arguments::try_from(command(Direction::Import, None, true)?)?;
+    let Arguments::Import(import) = import else {
+      anyhow::bail!("expected the import direction");
+    };
+    assert!(import.allow_fail);
+    Ok(())
+  }
+
+  #[test]
+  #[serial(working_directory)]
+  fn test_sops_command_refuses_what_its_direction_has_no_use_for()
+  -> anyhow::Result<()> {
+    let _temp = TempCurrentDir::new()?;
+    std::fs::write("listing.json", r#"{ "type": "deep" }"#)?;
+    let command = |direction, private: Option<&str>, allow_fail| {
+      Ok::<_, anyhow::Error>(TrackedCommand {
+        step: Command {
+          direction,
+          public: PathBuf::from("secrets.enc.yaml"),
+          format: Format::Json,
+          secrets: FileOrStdin::from_str("listing.json")?,
+          keys: paths(&["age.pub"]),
+          private: private.map(PathBuf::from),
+          allow_fail,
+        },
+        state: None,
+        state_format: None,
+        lifetime: None,
+      })
+    };
+    let refused = |command| {
+      matches!(Arguments::try_from(command), Err(CrylError::Validation(_)))
+    };
+
+    assert!(refused(command(Direction::Export, None, false)?));
+    assert!(refused(command(Direction::Export, Some("plain"), true)?));
+    assert!(refused(command(Direction::Import, Some("plain"), false)?));
+
+    let mut tracked = command(Direction::Import, None, false)?;
+    tracked.lifetime = Some("1d".parse()?);
+    assert!(refused(tracked));
     Ok(())
   }
 }

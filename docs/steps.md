@@ -259,7 +259,7 @@ Each of these writes the private key to `private` and the public key to
 ### age-key
 
 Generates an [age] key pair with `age-keygen`. The public key is the recipient
-that the `sops` step encrypts for, and the private key decrypts.
+that the `sops` step encrypts for, and the private key is what it decrypts with.
 
 - `private` (`path`), `public` (`path`)
 
@@ -323,18 +323,52 @@ SSH keys keep working.
 
 ### sops
 
-Collects the listed files into a YAML file, and encrypts it with [SOPS] for an
-age recipient. The keys are the paths with `-` between their parts, or the map
-keys. Nothing is trimmed. It is made again whenever a file it collects changes,
-and it is always made again as a whole, with a new plain file.
+Moves secrets between files and a YAML file encrypted with [SOPS], in the
+`direction` it says. In both directions the keys of the YAML file are the paths
+with `-` between their parts, or the map keys, and nothing is trimmed.
 
-- `age` (`path`): The file with the age recipient, a public age key. Usually it
-  is the `public` file of an `age-key` step.
-- `secrets` (`DirectoryListing`): The files whose content become the secrets.
-- `private` (`path`): The plain YAML file.
+Arguments of both directions:
+
+- `direction` (`"export"` or `"import"`): `export` encrypts, and `import`
+  decrypts.
+- `keys` (list of `path`): The files with the age keys. On `export` they are the
+  public keys to encrypt for, the recipients, and on `import` they are the
+  private keys to decrypt with. Usually they are the `public` and the `private`
+  files of `age-key` steps. Every line of a file that is not empty or a comment
+  is a key.
 - `public` (`path`): The encrypted YAML file.
+- `secrets` (`DirectoryListing`): The files that become the secrets on `export`,
+  and the files the secrets are written to on `import`.
+
+#### export
+
+Collects the listed files into a YAML file, and encrypts it for all the
+recipients, so any one of their private keys decrypts it. It is made again
+whenever a file it collects changes, and it is always made again as a whole,
+with a new plain file.
+
+- `private` (`path`): The plain YAML file.
 
 The `private` file contains the secrets in plain text, so handle it with care.
+
+#### import
+
+The inverse of `export`: decrypts the file and writes the secrets in it as files
+in the working directory, and nowhere else. All the keys are tried, and it is an
+error only when none of them decrypts the file. The listing picks the secrets as
+it does for `export`:
+
+- `flat` and `deep` write all the secrets, each to a file named by its key.
+- `list` writes the secret of each path, with `-` between its parts, to that
+  path.
+- `map` writes the secret of each key to the path it maps to.
+
+This step makes no secret, so it has no `state` or `lifetime`.
+
+- `allow_fail` (`boolean`, `= false`): Succeed without writing when the
+  encrypted file is missing, or when a listed secret is not in it. Useful on the
+  first run, when nothing exists yet. A file that none of the keys decrypts is
+  an error all the same.
 
 ## TLS
 

@@ -239,7 +239,8 @@
           }
           {
             step = "sops";
-            age = crylConfig.sops.age.public;
+            direction = "export";
+            keys = [ crylConfig.sops.age.public ];
             private = crylConfig.sops.private;
             public = crylConfig.sops.public;
             secrets = sopsListing crylConfig.sops.secrets;

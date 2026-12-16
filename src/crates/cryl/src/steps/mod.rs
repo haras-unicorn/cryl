@@ -145,7 +145,7 @@ steps! {
   "ceph-key" => CephKey(Tracked<ceph_key::CephKey>),
   "key-split" => KeySplit(Tracked<key_split::KeySplit>),
   "key-combine" => KeyCombine(Tracked<key_combine::KeyCombine>),
-  "sops" => Sops(Tracked<sops::Sops>),
+  "sops" => Sops(sops::Sops),
   "tls-root" => TlsRoot(Tracked<tls_root::TlsRoot>),
   "tls-intermediary" => TlsIntermediary(Tracked<tls_intermediary::TlsIntermediary>),
   "tls-leaf" => TlsLeaf(Tracked<tls_leaf::TlsLeaf>),

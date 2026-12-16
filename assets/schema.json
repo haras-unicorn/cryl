@@ -249,6 +249,70 @@
         "listing"
       ]
     },
+    "SopsArguments": {
+      "description": "Move secrets between files and a SOPS file, in the `direction` it says.\n\nThe keys of the SOPS file are the paths of the files with `-` between their\nparts, or the map keys, in both directions. Nothing is trimmed.",
+      "oneOf": [
+        {
+          "description": "Decrypt a SOPS file, and write the secrets in it as files",
+          "type": "object",
+          "properties": {
+            "direction": {
+              "type": "string",
+              "const": "import"
+            }
+          },
+          "$ref": "#/$defs/SopsImportArguments",
+          "required": [
+            "direction"
+          ]
+        },
+        {
+          "description": "Collect the listed files into a YAML file, and encrypt it",
+          "type": "object",
+          "properties": {
+            "direction": {
+              "type": "string",
+              "const": "export"
+            }
+          },
+          "$ref": "#/$defs/TrackedSopsExportArguments",
+          "required": [
+            "direction"
+          ]
+        }
+      ]
+    },
+    "SopsImportArguments": {
+      "description": "Decrypt a SOPS file with age keys, and write the secrets in it as files in\nthe working directory.\n\nThe keys are tried one after another, and it is an error only when none of\nthem decrypts the file. The listing says which secrets to write, as it does\nwhen they are collected: `flat` and `deep` write all of them as files named\nby their keys, a `list` writes the secrets of the paths in it to those\npaths, and a `map` writes the secrets of its keys to the paths it has.",
+      "type": "object",
+      "properties": {
+        "allow_fail": {
+          "description": "Succeed without writing when the encrypted file is missing, or when a\nlisted secret is not in it. A file that no key decrypts is still an\nerror.",
+          "type": "boolean",
+          "default": false
+        },
+        "keys": {
+          "description": "Paths of the files with the private age keys to decrypt with, usually the\n`private` files of `age-key` steps",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "public": {
+          "description": "Path of the encrypted YAML file",
+          "type": "string"
+        },
+        "secrets": {
+          "description": "The secrets to write as files",
+          "$ref": "#/$defs/DirectoryListing"
+        }
+      },
+      "required": [
+        "keys",
+        "public",
+        "secrets"
+      ]
+    },
     "Specified": {
       "description": "A step as a specification lists it, named in its `step` field",
       "oneOf": [
@@ -569,7 +633,7 @@
               "const": "sops"
             }
           },
-          "$ref": "#/$defs/TrackedSopsArguments",
+          "$ref": "#/$defs/SopsArguments",
           "required": [
             "step"
           ]
@@ -1253,13 +1317,16 @@
         "text"
       ]
     },
-    "TrackedSopsArguments": {
-      "description": "Collect the listed files of the working directory into a YAML file, and\nencrypt it with `sops` for an age recipient. Keys are the listed paths with\n`-` between their parts, or the map keys. Nothing is trimmed.\n\nThe plain file is kept as long as the state says so, and a missing\nencrypted file is made from it, so the two always match. The state keeps\ntrack of the plain file, which is made from the age recipient and the\nlisted files, and with a flat or deep listing also from the files that\nshow up in the listing later.",
+    "TrackedSopsExportArguments": {
+      "description": "Collect the listed files of the working directory into a YAML file, and\nencrypt it with `sops` for age recipients.\n\nThe plain file is kept as long as the state says so, and a missing\nencrypted file is made from it, so the two always match. The state keeps\ntrack of the plain file, which is made from the files with the recipients\nand the listed files, and with a flat or deep listing also from the files\nthat show up in the listing later.",
       "type": "object",
       "properties": {
-        "age": {
-          "description": "Path of the file with the age recipient, a public age key",
-          "type": "string"
+        "keys": {
+          "description": "Paths of the files with the public age keys to encrypt for, the\nrecipients, usually the `public` files of `age-key` steps. Every line of\na file that is not empty or a comment is a recipient.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         },
         "lifetime": {
           "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`. Without it, the secret does not expire.",
@@ -1297,7 +1364,7 @@
         }
       },
       "required": [
-        "age",
+        "keys",
         "public",
         "private",
         "secrets"

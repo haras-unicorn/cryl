@@ -341,6 +341,18 @@ impl Tool {
     self
   }
 
+  /// Set an environment variable of the tool, which it gets on top of the
+  /// environment of cryl. Never put a secret itself in it, but the path of a
+  /// file in a [`Context::scratch`] directory that holds it.
+  pub fn env<K: AsRef<std::ffi::OsStr>, V: AsRef<std::ffi::OsStr>>(
+    mut self,
+    name: K,
+    value: V,
+  ) -> Self {
+    self.command.env(name, value);
+    self
+  }
+
   /// Feed `input` to the tool's standard input
   pub fn stdin<B: Into<Vec<u8>>>(mut self, input: B) -> Self {
     self.stdin = Some(input.into());
@@ -408,6 +420,17 @@ mod tests {
   fn test_tool_returns_stdout() -> anyhow::Result<()> {
     let output = DiskContext::default().tool("printf").arg("hello").run()?;
     assert_eq!(output, b"hello");
+    Ok(())
+  }
+
+  #[test]
+  fn test_tool_gets_its_environment() -> anyhow::Result<()> {
+    let output = DiskContext::default()
+      .tool("printenv")
+      .arg("CRYL_TEST_VARIABLE")
+      .env("CRYL_TEST_VARIABLE", "value")
+      .run()?;
+    assert_eq!(output, b"value\n");
     Ok(())
   }
 

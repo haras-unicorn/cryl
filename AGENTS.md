@@ -27,8 +27,10 @@ Nix flake built on haraspkgs. `README.md` is the user-facing overview, and
     them in `Tracked` (`src/steps/tracked.rs`), which gives them the `state` and
     `lifetime` arguments, decides whether to keep, reissue or replace what they
     make, and writes down in the state what they read and wrote. `copy` writes
-    down its copies of tracked files itself. `src/steps/tls.rs` is not a step
-    but what the TLS steps share.
+    down its copies of tracked files itself. `sops` has two directions: `export`
+    makes a secret and runs as `Tracked`, and `import` makes none, so `sops` is
+    a `Step` that picks one of the two from its `direction`. `src/steps/tls.rs`
+    is not a step but what the TLS steps share.
   - `src/tools.rs` is the one list of the external tools cryl runs and the
     packages that provide them. Steps run its binaries, the sandbox links them
     in, and the Nix build patches their versions in for the manifest.

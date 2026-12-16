@@ -217,6 +217,22 @@ in
       ];
     };
 
+    test-sops-step-exports-to-the-age-key = {
+      expr =
+        let
+          step = lib.findFirst (
+            step: step.step == "sops"
+          ) null downstream.cryl.specifications.mapped.steps;
+        in
+        {
+          inherit (step) direction keys;
+        };
+      expected = {
+        direction = "export";
+        keys = [ "age-public" ];
+      };
+    };
+
     test-sops-off-has-no-sops-steps = {
       expr = stepNames "plain";
       expected = [ "text" ];
