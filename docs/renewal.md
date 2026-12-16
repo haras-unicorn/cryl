@@ -157,6 +157,13 @@ because `copy` is not a step that is kept track of in it.
   with `copy` or `openbao`, and is not made by a step, never makes anything be
   made again, and changing it does not either. Make it a step (for example with
   `text`) if something has to follow it.
+- A way around the tracking is a round trip outside of it. `cryl` only follows a
+  file while it stays in the working directory and goes through `cryl`. If a
+  secret is exported out of it, or to OpenBao, and imported back, the import is
+  a new untracked file, and its age is lost. The same goes for what a `script`
+  step does with files on its own. This is on purpose, because `cryl` can not
+  see what happens outside of its run. Do not do it with a secret that has to
+  stay tied to its origin.
 - A secret that is no longer made by any step stays in the state. It does no
   harm, but it can be removed from the state by hand.
 - The state and the secrets are not kept in sync by `cryl`. When the state is
