@@ -6,6 +6,7 @@ use crate::common::Access;
 use crate::common::CrylResult;
 use crate::common::warn_unapproved;
 use crate::context::Context;
+use crate::state::Renewal;
 use crate::steps::Step;
 use crate::tools;
 
@@ -143,7 +144,7 @@ impl Step for SshKey {
     let derive = |kept: &[u8]| -> CrylResult<Vec<u8>> {
       let scratch = context.scratch()?;
       let key = scratch.path().join("key");
-      context.write(&key, kept, Access::Private, true)?;
+      context.write(&key, kept, Access::Private, Renewal::Replace)?;
       context
         .tool(tools::SSH_KEYGEN)
         .arg("-y")
@@ -153,7 +154,7 @@ impl Step for SshKey {
         .arg(&key)
         .run()
     };
-    context.write_pair(private, public, *renew, generate, derive)
+    context.write_pair(private, public, Renewal::from(*renew), generate, derive)
   }
 
   fn exports(&self) -> bool {

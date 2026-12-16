@@ -9,6 +9,7 @@ use crate::common::{
   Access, Characters, CrylError, CrylResult, DirectoryListing, Format,
   list_files, random_string, save_atomic,
 };
+use crate::state::Renewal;
 
 /// What a step can use while it runs: settings of the run it is part of, and
 /// the operations steps share.
@@ -37,19 +38,27 @@ pub trait Context {
   ) -> CrylResult<HashMap<String, Vec<u8>>>;
 
   /// Write a file atomically, creating its parent directories, unless it
-  /// already exists and `renew` is off
+  /// already exists and `renewal` is [`Renewal::Keep`]
   fn write(
     &self,
     path: &Path,
     content: &[u8],
     access: Access,
-    renew: bool,
+    renewal: Renewal,
   ) -> CrylResult<()>;
 
   /// The content of the file at `path` when a step must keep it: it exists and
-  /// `renew` is off. A step that derives one file from another, like a public
-  /// key from a private one, derives from this instead of generating anew.
-  fn existing(&self, path: &Path, renew: bool) -> CrylResult<Option<Vec<u8>>>;
+  /// `renewal` is not [`Renewal::Replace`]. A step that derives one file from
+  /// another, like a public key from a private one, derives from this instead
+  /// of generating anew.
+  ///
+  /// A step with nothing to derive from, like a random key, has no key to
+  /// keep: it must treat [`Renewal::Reissue`] as [`Renewal::Replace`].
+  fn existing(
+    &self,
+    path: &Path,
+    renewal: Renewal,
+  ) -> CrylResult<Option<Vec<u8>>>;
 
   /// A temporary directory for tools that only write their output to files.
   /// It is removed when the returned value is dropped.
@@ -78,15 +87,17 @@ pub trait Context {
   /// Write a private file and the public file derived from it so that they
   /// always belong together.
   ///
-  /// Without `renew`, an existing private file is kept, and the public file is
-  /// derived from it only when it is missing, so a salted hash or a signed
-  /// certificate does not change on every run. Otherwise `generate` makes a new
-  /// pair and both files are overwritten.
+  /// With [`Renewal::Keep`], an existing private file is kept, and the public
+  /// file is derived from it only when it is missing, so a salted hash or a
+  /// signed certificate does not change on every run. With
+  /// [`Renewal::Reissue`], the private file is kept and the public file is
+  /// derived from it again. Otherwise `generate` makes a new pair and both
+  /// files are overwritten.
   fn write_pair<G, D>(
     &self,
     private: &Path,
     public: &Path,
-    renew: bool,
+    renewal: Renewal,
     generate: G,
     derive: D,
   ) -> CrylResult<()>
@@ -95,16 +106,18 @@ pub trait Context {
     G: FnOnce() -> CrylResult<(Vec<u8>, Vec<u8>)>,
     D: FnOnce(&[u8]) -> CrylResult<Vec<u8>>,
   {
-    if let Some(kept) = self.existing(private, renew)? {
-      if self.existing(public, false)?.is_none() {
-        self.write(public, &derive(&kept)?, Access::Public, false)?;
+    if let Some(kept) = self.existing(private, renewal)? {
+      let public_missing = self.existing(public, Renewal::Keep)?.is_none();
+      if renewal == Renewal::Reissue || public_missing {
+        let derived = derive(&kept)?;
+        self.write(public, &derived, Access::Public, Renewal::Replace)?;
       }
       return Ok(());
     }
 
     let (private_content, public_content) = generate()?;
-    self.write(private, &private_content, Access::Private, true)?;
-    self.write(public, &public_content, Access::Public, true)
+    self.write(private, &private_content, Access::Private, Renewal::Replace)?;
+    self.write(public, &public_content, Access::Public, Renewal::Replace)
   }
 }
 
@@ -187,13 +200,22 @@ impl Context for DiskContext {
     path: &Path,
     content: &[u8],
     access: Access,
-    renew: bool,
+    renewal: Renewal,
   ) -> CrylResult<()> {
-    save_atomic(path, content, renew, access == Access::Public)
+    save_atomic(
+      path,
+      content,
+      renewal.overwrites(),
+      access == Access::Public,
+    )
   }
 
-  fn existing(&self, path: &Path, renew: bool) -> CrylResult<Option<Vec<u8>>> {
-    if renew {
+  fn existing(
+    &self,
+    path: &Path,
+    renewal: Renewal,
+  ) -> CrylResult<Option<Vec<u8>>> {
+    if renewal.replaces() {
       return Ok(None);
     }
     match std::fs::read(path) {
@@ -348,8 +370,8 @@ mod tests {
     let public = temp.path().join("public");
 
     let context = DiskContext::default();
-    context.write(&private, b"a", Access::Private, false)?;
-    context.write(&public, b"b", Access::Public, false)?;
+    context.write(&private, b"a", Access::Private, Renewal::Keep)?;
+    context.write(&public, b"b", Access::Public, Renewal::Keep)?;
 
     let mode = |path: &Path| -> anyhow::Result<u32> {
       Ok(std::fs::metadata(path)?.permissions().mode() & 0o777)
@@ -360,15 +382,17 @@ mod tests {
   }
 
   #[test]
-  fn test_existing_only_without_renew() -> anyhow::Result<()> {
+  fn test_existing_unless_replaced() -> anyhow::Result<()> {
     let temp = TempDir::new()?;
     let path = temp.path().join("file");
     let context = DiskContext::default();
+    let old = Some(b"old".to_vec());
 
-    assert_eq!(context.existing(&path, false)?, None);
+    assert_eq!(context.existing(&path, Renewal::Keep)?, None);
     std::fs::write(&path, "old")?;
-    assert_eq!(context.existing(&path, false)?, Some(b"old".to_vec()));
-    assert_eq!(context.existing(&path, true)?, None);
+    assert_eq!(context.existing(&path, Renewal::Keep)?, old);
+    assert_eq!(context.existing(&path, Renewal::Reissue)?, old);
+    assert_eq!(context.existing(&path, Renewal::Replace)?, None);
     Ok(())
   }
 
@@ -378,47 +402,59 @@ mod tests {
     let private = temp.path().join("private");
     let public = temp.path().join("public");
     let context = DiskContext::default();
-    let pair = |renew: bool, new: &'static str| {
+    let pair = |renewal: Renewal, new: &'static str| {
       context.write_pair(
         &private,
         &public,
-        renew,
+        renewal,
         || Ok((new.as_bytes().to_vec(), format!("{new}-public").into())),
         |kept| Ok([kept, b"-derived"].concat()),
       )
     };
 
-    pair(false, "first")?;
+    pair(Renewal::Keep, "first")?;
     assert_eq!(std::fs::read_to_string(&private)?, "first");
     assert_eq!(std::fs::read_to_string(&public)?, "first-public");
 
-    pair(false, "second")?;
+    pair(Renewal::Keep, "second")?;
     assert_eq!(std::fs::read_to_string(&private)?, "first");
     assert_eq!(std::fs::read_to_string(&public)?, "first-public");
 
     std::fs::remove_file(&public)?;
-    pair(false, "third")?;
+    pair(Renewal::Keep, "third")?;
     assert_eq!(std::fs::read_to_string(&private)?, "first");
     assert_eq!(std::fs::read_to_string(&public)?, "first-derived");
 
-    pair(true, "fourth")?;
-    assert_eq!(std::fs::read_to_string(&private)?, "fourth");
-    assert_eq!(std::fs::read_to_string(&public)?, "fourth-public");
+    pair(Renewal::Reissue, "fourth")?;
+    assert_eq!(std::fs::read_to_string(&private)?, "first");
+    assert_eq!(std::fs::read_to_string(&public)?, "first-derived");
+
+    std::fs::write(&public, "stale")?;
+    pair(Renewal::Reissue, "fifth")?;
+    assert_eq!(std::fs::read_to_string(&private)?, "first");
+    assert_eq!(std::fs::read_to_string(&public)?, "first-derived");
+
+    pair(Renewal::Replace, "sixth")?;
+    assert_eq!(std::fs::read_to_string(&private)?, "sixth");
+    assert_eq!(std::fs::read_to_string(&public)?, "sixth-public");
     Ok(())
   }
 
   #[test]
-  fn test_write_keeps_existing_without_renew() -> anyhow::Result<()> {
+  fn test_write_keeps_existing_when_kept() -> anyhow::Result<()> {
     let temp = TempDir::new()?;
     let path = temp.path().join("file");
     std::fs::write(&path, "old")?;
 
     let context = DiskContext::default();
-    context.write(&path, b"new", Access::Private, false)?;
+    context.write(&path, b"new", Access::Private, Renewal::Keep)?;
     assert_eq!(std::fs::read_to_string(&path)?, "old");
 
-    context.write(&path, b"new", Access::Private, true)?;
-    assert_eq!(std::fs::read_to_string(&path)?, "new");
+    context.write(&path, b"newer", Access::Private, Renewal::Reissue)?;
+    assert_eq!(std::fs::read_to_string(&path)?, "newer");
+
+    context.write(&path, b"newest", Access::Private, Renewal::Replace)?;
+    assert_eq!(std::fs::read_to_string(&path)?, "newest");
     Ok(())
   }
 }

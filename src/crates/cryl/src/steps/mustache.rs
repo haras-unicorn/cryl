@@ -9,6 +9,7 @@ use crate::common::{
   Access, CrylError, CrylResult, DirectoryListing, Format, deserialize,
 };
 use crate::context::Context;
+use crate::state::Renewal;
 use crate::steps::Step;
 
 /// Render a Mustache template with the listed files of the working directory
@@ -141,7 +142,12 @@ impl Step for Mustache {
 
     let rendered =
       mustache::compile_str(&template)?.render_to_string(&variables)?;
-    context.write(name, rendered.as_bytes(), Access::Private, *renew)
+    context.write(
+      name,
+      rendered.as_bytes(),
+      Access::Private,
+      Renewal::from(*renew),
+    )
   }
 
   fn exports(&self) -> bool {

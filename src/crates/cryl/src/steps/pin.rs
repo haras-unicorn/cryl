@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use crate::common::Access;
 use crate::common::{Characters, CrylError, CrylResult};
 use crate::context::Context;
+use crate::state::Renewal;
 use crate::steps::Step;
 
 /// Generate a random numeric PIN
@@ -57,7 +58,7 @@ impl Step for Pin {
       ));
     }
     let pin = context.random(Characters::Digits, *length as usize)?;
-    context.write(name, pin.as_bytes(), Access::Private, *renew)
+    context.write(name, pin.as_bytes(), Access::Private, Renewal::from(*renew))
   }
 
   fn exports(&self) -> bool {

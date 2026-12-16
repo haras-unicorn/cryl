@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use crate::common::{Access, CrylError, CrylResult};
 use crate::context::Context;
+use crate::state::Renewal;
 use crate::steps::Step;
 use crate::tools;
 
@@ -62,7 +63,7 @@ impl Step for KeyCombine {
          number of shares given ({given})"
       )));
     }
-    if context.existing(key, *renew)?.is_some() {
+    if context.existing(key, Renewal::from(*renew))?.is_some() {
       return Ok(());
     }
 
@@ -78,7 +79,7 @@ impl Step for KeyCombine {
       .arg("-q")
       .stdin(input)
       .run()?;
-    context.write(key, &rebuilt, Access::Private, true)
+    context.write(key, &rebuilt, Access::Private, Renewal::Replace)
   }
 
   fn exports(&self) -> bool {

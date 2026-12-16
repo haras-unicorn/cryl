@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use crate::common::Access;
 use crate::common::CrylResult;
 use crate::context::Context;
+use crate::state::Renewal;
 use crate::steps::Step;
 use crate::tools;
 
@@ -44,14 +45,14 @@ impl Step for CephKey {
 
   fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
     let Arguments { name, renew } = &self.arguments;
-    if context.existing(name, *renew)?.is_some() {
+    if context.existing(name, Renewal::from(*renew))?.is_some() {
       return Ok(());
     }
     let key = context
       .tool(tools::CEPH_AUTHTOOL)
       .arg("--gen-print-key")
       .run()?;
-    context.write(name, &key, Access::Private, true)
+    context.write(name, &key, Access::Private, Renewal::Replace)
   }
 
   fn exports(&self) -> bool {

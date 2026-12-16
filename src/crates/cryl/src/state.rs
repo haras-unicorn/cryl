@@ -28,6 +28,26 @@ pub enum Renewal {
   Replace,
 }
 
+impl Renewal {
+  /// Whether a file that exists is written over
+  pub fn overwrites(self) -> bool {
+    self != Self::Keep
+  }
+
+  /// Whether a key that exists is thrown away
+  pub fn replaces(self) -> bool {
+    self == Self::Replace
+  }
+}
+
+/// The `renew` flag of a step, until the state takes its place: a file is
+/// either kept or replaced
+impl From<bool> for Renewal {
+  fn from(renew: bool) -> Self {
+    if renew { Self::Replace } else { Self::Keep }
+  }
+}
+
 /// The files cryl keeps track of, by their path as the specification names
 /// it
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -105,9 +125,7 @@ impl State {
     lifetime: Option<Duration>,
     now: DateTime<Utc>,
   ) -> CrylResult<()> {
-    let expires = lifetime
-      .map(|lifetime| expiry(now, lifetime))
-      .transpose()?;
+    let expires = lifetime.map(|lifetime| expiry(now, lifetime)).transpose()?;
     let inputs = inputs
       .iter()
       .filter_map(|input| {
@@ -197,8 +215,8 @@ mod tests {
   }
 
   #[test]
-  fn test_a_leaked_file_is_replaced_until_it_is_made_again() -> anyhow::Result<()>
-  {
+  fn test_a_leaked_file_is_replaced_until_it_is_made_again()
+  -> anyhow::Result<()> {
     let mut state = State::default();
     state.record("key", &[], Some(DAY), start())?;
     state.leak("key")?;
@@ -280,7 +298,8 @@ mod tests {
 
   #[test]
   fn test_a_lifetime_that_is_too_long_is_refused() {
-    let result = State::default().record("key", &[], Some(Duration::MAX), start());
+    let result =
+      State::default().record("key", &[], Some(Duration::MAX), start());
     assert!(matches!(result, Err(CrylError::Validation(_))));
   }
 

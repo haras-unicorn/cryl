@@ -8,6 +8,7 @@ use crate::common::{
   Access, CrylError, CrylResult, DirectoryListing, Format, deserialize,
 };
 use crate::context::Context;
+use crate::state::Renewal;
 use crate::steps::Step;
 
 /// Write the listed files of the working directory as a `.env` file, one
@@ -90,7 +91,12 @@ impl Step for Env {
       })
       .collect::<Vec<_>>();
     lines.sort();
-    context.write(name, lines.join("\n").as_bytes(), Access::Private, *renew)
+    context.write(
+      name,
+      lines.join("\n").as_bytes(),
+      Access::Private,
+      Renewal::from(*renew),
+    )
   }
 
   fn exports(&self) -> bool {

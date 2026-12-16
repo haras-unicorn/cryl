@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use crate::common::Access;
 use crate::common::CrylResult;
 use crate::context::Context;
+use crate::state::Renewal;
 use crate::steps::Step;
 
 /// Write a text file with the given content
@@ -48,7 +49,7 @@ impl Step for Text {
       &self.arguments.name,
       self.arguments.text.as_bytes(),
       Access::Private,
-      self.arguments.renew,
+      Renewal::from(self.arguments.renew),
     )
   }
 

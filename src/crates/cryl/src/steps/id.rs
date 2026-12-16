@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use crate::common::Access;
 use crate::common::{Characters, CrylError, CrylResult};
 use crate::context::Context;
+use crate::state::Renewal;
 use crate::steps::Step;
 
 /// Generate a random alphanumeric id
@@ -57,7 +58,7 @@ impl Step for Id {
       ));
     }
     let id = context.random(Characters::Alphanumeric, *length as usize)?;
-    context.write(name, id.as_bytes(), Access::Private, *renew)
+    context.write(name, id.as_bytes(), Access::Private, Renewal::from(*renew))
   }
 
   fn exports(&self) -> bool {

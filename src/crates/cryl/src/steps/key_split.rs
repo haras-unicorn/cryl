@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use crate::common::{Access, CrylError, CrylResult};
 use crate::context::Context;
+use crate::state::Renewal;
 use crate::steps::Step;
 use crate::tools;
 
@@ -73,7 +74,7 @@ impl Step for KeySplit {
       .collect::<Vec<_>>();
     let mut kept = 0usize;
     for path in &paths {
-      if context.existing(path, *renew)?.is_some() {
+      if context.existing(path, Renewal::from(*renew))?.is_some() {
         kept = kept.saturating_add(1);
       }
     }
@@ -111,7 +112,12 @@ impl Step for KeySplit {
     }
 
     for (path, share) in paths.iter().zip(split) {
-      context.write(path, share.as_bytes(), Access::Private, true)?;
+      context.write(
+        path,
+        share.as_bytes(),
+        Access::Private,
+        Renewal::Replace,
+      )?;
     }
     Ok(())
   }

@@ -11,6 +11,7 @@ use crate::common::{
   deserialize, list_directory, relative_inside,
 };
 use crate::context::Context;
+use crate::state::Renewal;
 use crate::steps::Step;
 use crate::tools;
 
@@ -143,7 +144,7 @@ impl Openbao {
     let secrets = serde_yaml::Value::Mapping(secrets);
     for (key, content) in list_directory(&secrets, listing, *allow_fail, "/")? {
       let relative = relative_inside(Path::new(&key))?;
-      context.write(&relative, &content, Access::Private, true)?;
+      context.write(&relative, &content, Access::Private, Renewal::Replace)?;
     }
     Ok(())
   }

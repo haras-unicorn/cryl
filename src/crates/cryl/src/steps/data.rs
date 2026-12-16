@@ -10,6 +10,7 @@ use crate::common::{
   Access, CrylError, CrylResult, Format, deserialize, serialize,
 };
 use crate::context::Context;
+use crate::state::Renewal;
 use crate::steps::Step;
 
 /// Write a value as a file in the format the step is named after
@@ -106,7 +107,12 @@ impl<O: Output> Step for Data<O> {
   fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
     let Arguments { name, value, renew } = &self.arguments;
     let content = serialize(value, O::FORMAT)?;
-    context.write(name, content.as_bytes(), Access::Public, *renew)
+    context.write(
+      name,
+      content.as_bytes(),
+      Access::Public,
+      Renewal::from(*renew),
+    )
   }
 
   fn exports(&self) -> bool {

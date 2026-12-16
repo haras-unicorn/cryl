@@ -11,6 +11,7 @@ use crate::common::{
   serialize,
 };
 use crate::context::Context;
+use crate::state::Renewal;
 use crate::steps::Step;
 use crate::tools;
 
@@ -101,7 +102,7 @@ impl Step for Sops {
         .to_string();
       let scratch = context.scratch()?;
       let input = scratch.path().join("secrets.yaml");
-      context.write(&input, plain, Access::Private, true)?;
+      context.write(&input, plain, Access::Private, Renewal::Replace)?;
       context
         .tool(tools::SOPS)
         .arg("encrypt")
@@ -126,7 +127,13 @@ impl Step for Sops {
       let encrypted = encrypt(&plain)?;
       Ok((plain, encrypted))
     };
-    context.write_pair(private, public, *renew, generate, encrypt)
+    context.write_pair(
+      private,
+      public,
+      Renewal::from(*renew),
+      generate,
+      encrypt,
+    )
   }
 
   fn exports(&self) -> bool {

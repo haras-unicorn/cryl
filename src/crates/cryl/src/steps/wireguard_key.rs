@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use crate::common::{CrylResult, warn_unapproved};
 use crate::context::Context;
+use crate::state::Renewal;
 use crate::steps::Step;
 use crate::tools;
 
@@ -69,7 +70,7 @@ impl Step for WireguardKey {
       let public = derive(&private)?;
       Ok((private, public))
     };
-    context.write_pair(private, public, *renew, generate, derive)
+    context.write_pair(private, public, Renewal::from(*renew), generate, derive)
   }
 
   fn exports(&self) -> bool {

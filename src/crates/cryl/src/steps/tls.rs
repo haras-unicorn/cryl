@@ -6,6 +6,7 @@ use std::path::Path;
 
 use crate::common::{Access, CrylResult, TlsAlgorithm};
 use crate::context::Context;
+use crate::state::Renewal;
 use crate::tools;
 
 /// A new private key
@@ -34,8 +35,13 @@ pub fn self_signed<C: Context>(
   let scratch = context.scratch()?;
   let key_path = scratch.path().join("key.pem");
   let config_path = scratch.path().join("config.cnf");
-  context.write(&key_path, key, Access::Private, true)?;
-  context.write(&config_path, config.as_bytes(), Access::Private, true)?;
+  context.write(&key_path, key, Access::Private, Renewal::Replace)?;
+  context.write(
+    &config_path,
+    config.as_bytes(),
+    Access::Private,
+    Renewal::Replace,
+  )?;
   context
     .tool(tools::OPENSSL)
     .arg("req")
@@ -58,8 +64,13 @@ pub fn request<C: Context>(
   let scratch = context.scratch()?;
   let key_path = scratch.path().join("key.pem");
   let config_path = scratch.path().join("config.cnf");
-  context.write(&key_path, key, Access::Private, true)?;
-  context.write(&config_path, config.as_bytes(), Access::Private, true)?;
+  context.write(&key_path, key, Access::Private, Renewal::Replace)?;
+  context.write(
+    &config_path,
+    config.as_bytes(),
+    Access::Private,
+    Renewal::Replace,
+  )?;
   context
     .tool(tools::OPENSSL)
     .arg("req")
@@ -99,12 +110,22 @@ pub fn sign<C: Context>(
   let ca_public = scratch.path().join("ca.pem");
   let ca_private = scratch.path().join("ca-key.pem");
   let serial = scratch.path().join("serial");
-  context.write(&request_path, request, Access::Private, true)?;
-  context.write(&config_path, config.as_bytes(), Access::Private, true)?;
+  context.write(&request_path, request, Access::Private, Renewal::Replace)?;
+  context.write(
+    &config_path,
+    config.as_bytes(),
+    Access::Private,
+    Renewal::Replace,
+  )?;
   let ca_certificate = context.read(authority.public)?;
-  context.write(&ca_public, &ca_certificate, Access::Private, true)?;
+  context.write(
+    &ca_public,
+    &ca_certificate,
+    Access::Private,
+    Renewal::Replace,
+  )?;
   let ca_key = context.read(authority.private)?;
-  context.write(&ca_private, &ca_key, Access::Private, true)?;
+  context.write(&ca_private, &ca_key, Access::Private, Renewal::Replace)?;
 
   let mut tool = context
     .tool(tools::OPENSSL)
@@ -125,14 +146,16 @@ pub fn sign<C: Context>(
     .arg("-days")
     .arg(days.to_string())
     .arg("-sha512");
-  match context.existing(authority.serial, false)? {
-    Some(next) => context.write(&serial, &next, Access::Private, true)?,
+  match context.existing(authority.serial, Renewal::Keep)? {
+    Some(next) => {
+      context.write(&serial, &next, Access::Private, Renewal::Replace)?
+    }
     None => tool = tool.arg("-CAcreateserial"),
   }
   let certificate = tool.run()?;
 
   let next = context.read(&serial)?;
-  context.write(authority.serial, &next, Access::Public, true)?;
+  context.write(authority.serial, &next, Access::Public, Renewal::Replace)?;
   Ok(certificate)
 }
 

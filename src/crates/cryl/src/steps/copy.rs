@@ -9,6 +9,7 @@ use crate::common::{
   CrylError, CrylResult, DirectoryListing, Format, deserialize, relative_inside,
 };
 use crate::context::Context;
+use crate::state::Renewal;
 use crate::steps::Step;
 
 /// Copy listed files between the working directory and another directory,
@@ -109,7 +110,7 @@ impl Step for Copy {
         &destination.join(relative),
         &content,
         Access::Private,
-        true,
+        Renewal::Replace,
       )?;
     }
 

@@ -7,6 +7,7 @@ use crate::common::{
   build_leaf_request_config,
 };
 use crate::context::Context;
+use crate::state::Renewal;
 use crate::steps::{Step, tls};
 
 /// Generate a TLS certificate that is not a CA, for servers and clients: a
@@ -114,10 +115,20 @@ impl Step for TlsLeaf {
         request_config,
         request_config_content.as_bytes(),
         Access::Public,
-        true,
+        Renewal::Replace,
       )?;
-      context.write(config, config_content.as_bytes(), Access::Public, true)?;
-      context.write(request, &request_content, Access::Public, true)?;
+      context.write(
+        config,
+        config_content.as_bytes(),
+        Access::Public,
+        Renewal::Replace,
+      )?;
+      context.write(
+        request,
+        &request_content,
+        Access::Public,
+        Renewal::Replace,
+      )?;
       tls::sign(context, &request_content, authority, &config_content, *days)
     };
     let generate = || -> CrylResult<(Vec<u8>, Vec<u8>)> {
@@ -125,7 +136,13 @@ impl Step for TlsLeaf {
       let certificate = certify(&key)?;
       Ok((key, certificate))
     };
-    context.write_pair(private, public, *renew, generate, certify)
+    context.write_pair(
+      private,
+      public,
+      Renewal::from(*renew),
+      generate,
+      certify,
+    )
   }
 
   fn exports(&self) -> bool {

@@ -7,6 +7,7 @@ use crate::common::{
   Access, CrylResult, DirectoryListing, Format, relative_inside, serialize,
 };
 use crate::context::{Context, Invocation};
+use crate::state::Renewal;
 use crate::steps::Step;
 use crate::tools;
 
@@ -102,7 +103,7 @@ impl Step for Manifest {
     }
 
     let content = serialize(&record, format)?;
-    context.write(path, content.as_bytes(), Access::Public, true)
+    context.write(path, content.as_bytes(), Access::Public, Renewal::Replace)
   }
 
   fn exports(&self) -> bool {

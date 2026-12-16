@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use crate::common::{Access, CrylError, CrylResult};
 use crate::context::Context;
+use crate::state::Renewal;
 use crate::steps::Step;
 use crate::tools;
 
@@ -53,10 +54,10 @@ impl Step for Script {
           .to_string(),
       ));
     }
-    if context.existing(name, *renew)?.is_some() {
+    if context.existing(name, Renewal::from(*renew))?.is_some() {
       return Ok(());
     }
-    context.write(name, text.as_bytes(), Access::Private, true)?;
+    context.write(name, text.as_bytes(), Access::Private, Renewal::Replace)?;
     context.tool(tools::NU).arg(name).run()?;
     Ok(())
   }

@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use crate::common::{Characters, CrylError, CrylResult};
 use crate::context::Context;
+use crate::state::Renewal;
 use crate::steps::Step;
 use crate::tools;
 
@@ -78,7 +79,7 @@ impl Step for PasswordCrypt3 {
       let hashed = hash(password.as_bytes())?;
       Ok((password.into_bytes(), hashed))
     };
-    context.write_pair(private, public, *renew, generate, hash)
+    context.write_pair(private, public, Renewal::from(*renew), generate, hash)
   }
 
   fn exports(&self) -> bool {
