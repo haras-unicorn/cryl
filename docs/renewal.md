@@ -152,12 +152,24 @@ state.
 This also means the state file can be copied and exported like any other file,
 because `copy` is not a step that is kept track of in it. It can also be kept in
 a SOPS file and imported with `sops`, because a step reads the state from the
-disk when it runs. Exporting it with a `sops` step works too: the step writes
-itself down after it has read the state, so when the state is one of the files
-it collects, it collects them again and encrypts again once it has written
-itself down, and also when other steps changed the state and it was kept. What
-it exports is the state as it is when the step ends, so run it after the steps
-that make the secrets.
+disk when it runs.
+
+### The state file as a source
+
+The state file does not keep track of itself, because its version would change
+every time a step is written down, and everything made from it would be made
+again on every run. A step that is made from the state file, by reading it or by
+listing it (a `deep` listing of the working directory does), gets another rule:
+once it is written down, it is made again from the state as it is now, so its
+output has an entry for the step itself. This also happens when the step was
+kept, because the state can have changed since. Such a step is made from its
+listing on every run, so unlike the others it also sees files that are not in
+the state. A `sops` export that collects the state encrypts again only when the
+content changed, so its encrypted file stays as it is when nothing did.
+
+The state is only complete at the end of a run. A step that has it as a source
+sees what the steps before it wrote down, so put it after the steps that make
+the secrets. `cryl` does not check this.
 
 ### Things to know
 

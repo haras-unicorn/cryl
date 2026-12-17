@@ -8,11 +8,11 @@ use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
 
+use crate::common::Step;
 use crate::common::{
   Context, CrylError, CrylResult, Format, Lifetime, Recorded, RecordedListing,
   Recorder, Renewal, State, StateFile, key_of,
 };
-use crate::steps::Step;
 
 /// A step that makes a secret: a file the state keeps track of. It is made
 /// when it is not in the state, when it expired or leaked, and when a file
@@ -49,6 +49,24 @@ pub trait Secret: Sized {
   /// Make the secret in the current working directory, as `renewal` says. A
   /// step without a key never gets [`Renewal::Reissue`].
   fn make<C: Context>(&self, context: &C, renewal: Renewal) -> CrylResult<()>;
+
+  /// Write again what the step made from the state file, now that the state
+  /// has the step in it.
+  ///
+  /// A step writes itself down in the state after it made its secret, so a
+  /// step that makes a secret from the state file, or from a listing the state
+  /// file is in, made it from a state without itself. [`Tracked`] calls this
+  /// once the state is written, for every step that depends on the state file,
+  /// also when it was kept, because the state is not tracked in itself and so
+  /// its changes are not seen otherwise. Writing does not change the state, so
+  /// this is the last it takes.
+  ///
+  /// By default the secret is made again, which is right for a step that
+  /// makes the same from the same files. A step that would make something
+  /// else every time, like an encrypted file, checks first.
+  fn settle<C: Context>(&self, context: &C) -> CrylResult<()> {
+    self.make(context, Renewal::Replace)
+  }
 }
 
 /// A [`Secret`] with the state file it is kept track of in and how long it
@@ -220,6 +238,32 @@ impl<S: Secret> Tracked<S> {
     self.secret.make(&recorder, renewal)?;
     let recorded = recorder.finish();
 
+    self
+      .write_down(context, file, &place, &mut state, renewal, &recorded, now)?;
+    if Self::depends_on_state(context, &place, &state, &key, &recorded)? {
+      let own = std::iter::once(secret)
+        .chain(recorded.writes.iter().cloned())
+        .chain(state.parts_of(&key).map(|part| place.path(part)))
+        .collect::<Vec<_>>();
+      self.secret.settle(&Recorder::new(context).excluding(own))?;
+    }
+    Ok(())
+  }
+
+  /// Write down in the state what the secret was made from and what it
+  /// wrote, or only the new parts of a kept one
+  #[expect(clippy::too_many_arguments, reason = "One step of `run_at`")]
+  fn write_down<C: Context>(
+    &self,
+    context: &C,
+    file: &StateFile,
+    place: &Place,
+    state: &mut State,
+    renewal: Renewal,
+    recorded: &Recorded,
+    now: Timestamp,
+  ) -> CrylResult<()> {
+    let key = place.key(&self.secret.secret());
     let parts = recorded
       .writes
       .iter()
@@ -240,7 +284,7 @@ impl<S: Secret> Tracked<S> {
       return state.store(context, file);
     }
 
-    let inputs = Self::inputs(&place, &state, &key, &parts, &recorded);
+    let inputs = Self::inputs(place, state, &key, &parts, recorded);
     let inputs = inputs.iter().map(String::as_str).collect::<Vec<_>>();
     let listings = recorded
       .listings
@@ -322,13 +366,7 @@ impl<S: Secret> Tracked<S> {
       return Ok(true);
     }
     for recorded in &entry.listings {
-      let root = place.path(&recorded.root);
-      let walked = match recorded.listing.walks() {
-        Some(depth) if context.is_dir(&root) => context.walk(&root, depth)?,
-        _ => Vec::new(),
-      };
-      for listed in recorded.listing.resolve(walked)? {
-        let path = root.join(&listed.path);
+      for path in Self::listed_paths(context, place, recorded)? {
         let listed = place.key(&path);
         let new = state.entry(&listed).is_some()
           && state.owner(&listed) != key
@@ -340,6 +378,53 @@ impl<S: Secret> Tracked<S> {
       }
     }
     Ok(false)
+  }
+
+  /// Whether the secret depends on the state file: the step read it, or the
+  /// state file is in a listing the secret is made with, which also tells
+  /// for a secret that was kept and so read nothing
+  fn depends_on_state<C: Context>(
+    context: &C,
+    place: &Place,
+    state: &State,
+    key: &str,
+    recorded: &Recorded,
+  ) -> CrylResult<bool> {
+    let own = place.key(&place.state);
+    if recorded.reads.iter().any(|path| place.key(path) == own) {
+      return Ok(true);
+    }
+    let Some(entry) = state.entry(key) else {
+      return Ok(false);
+    };
+    for listing in &entry.listings {
+      let listed = Self::listed_paths(context, place, listing)?;
+      if listed.iter().any(|path| place.key(path) == own) {
+        return Ok(true);
+      }
+    }
+    Ok(false)
+  }
+
+  /// The paths a recorded listing lists now
+  fn listed_paths<C: Context>(
+    context: &C,
+    place: &Place,
+    recorded: &RecordedListing,
+  ) -> CrylResult<Vec<PathBuf>> {
+    let root = place.path(&recorded.root);
+    let walked = match recorded.listing.walks() {
+      Some(depth) if context.is_dir(&root) => context.walk(&root, depth)?,
+      _ => Vec::new(),
+    };
+    Ok(
+      recorded
+        .listing
+        .resolve(walked)?
+        .into_iter()
+        .map(|listed| root.join(listed.path))
+        .collect(),
+    )
   }
 
   /// The files the secret was made from: the ones the step read that the
@@ -549,6 +634,22 @@ mod tests {
 
     assert_eq!(renewals(&step), [Replace, Keep]);
     assert_eq!(setup.version_of("key")?, Some(1));
+    Ok(())
+  }
+
+  #[test]
+  fn test_a_secret_made_from_the_state_is_settled_once_written_down()
+  -> anyhow::Result<()> {
+    let setup = Setup::new()?;
+    setup
+      .plain::<false>("key")?
+      .run_at(&setup.context, at(0)?)?;
+    let step = setup.reading::<false>("copy-of-state", &["state.toml"])?;
+
+    step.run_at(&setup.context, at(0)?)?;
+    step.run_at(&setup.context, at(1)?)?;
+
+    assert_eq!(renewals(&step), [Replace, Replace, Keep, Replace]);
     Ok(())
   }
 

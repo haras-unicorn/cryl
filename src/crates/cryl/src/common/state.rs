@@ -256,6 +256,18 @@ impl State {
     self.files.get(path)
   }
 
+  /// The files that are part of the secret at `path`, without the secret
+  pub fn parts_of<'a>(
+    &'a self,
+    path: &'a str,
+  ) -> impl Iterator<Item = &'a str> {
+    self
+      .files
+      .iter()
+      .filter(move |(_, entry)| entry.part_of.as_deref() == Some(path))
+      .map(|(part, _)| part.as_str())
+  }
+
   /// The secret the file at `path` is part of, which is the file itself
   /// unless the state says otherwise
   pub fn owner<'a>(&'a self, path: &'a str) -> &'a str {

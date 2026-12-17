@@ -2,17 +2,17 @@
 //! `sops`, or decrypt such a file and write what is in it as files
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use clap_stdin::FileOrStdin;
 
 use crate::common::Context;
 use crate::common::Renewal;
+use crate::common::TrackedArguments;
 use crate::common::{
   Access, Copied, CrylError, CrylResult, Direction, DirectoryListing, Format,
-  Lifetime, Listed, StateFile, deserialize, keep_track, key_of, serialize,
+  Lifetime, Listed, StateFile, deserialize, keep_track, serialize,
 };
-use crate::steps::tracked::TrackedArguments;
 use crate::steps::{Secret, Step, Tracked};
 use crate::tools;
 
@@ -153,16 +153,12 @@ impl Step for Sops {
     let arguments = &self.arguments;
     match arguments.direction {
       Direction::Import => Decrypt::new(arguments.import()?).run(context),
-      Direction::Export => {
-        let export = arguments.export()?;
-        Tracked::<Encrypt>::new(TrackedArguments {
-          step: export.clone(),
-          state: arguments.state.clone(),
-          lifetime: arguments.lifetime,
-        })
-        .run(context)?;
-        Encrypt::new(export).refresh_state(context, arguments.state.as_ref())
-      }
+      Direction::Export => Tracked::<Encrypt>::new(TrackedArguments {
+        step: arguments.export()?,
+        state: arguments.state.clone(),
+        lifetime: arguments.lifetime,
+      })
+      .run(context),
     }
   }
 
@@ -335,58 +331,25 @@ impl Secret for Encrypt {
     };
     context.write_pair(private, public, renewal, generate, encrypt)
   }
-}
 
-impl Encrypt {
-  /// Write the plain and the encrypted file again when the state file is one
-  /// of the files they are made from, and the plain file has an older state
-  /// than the one on the disk.
-  ///
-  /// A tracked step writes itself down in the state after it ran, so the
-  /// state it collected is always one step behind. This runs after that, so
-  /// the state is final, and it does not change the state, so it is not
-  /// behind again. It is also what refreshes the state in the files when
-  /// other steps changed it and this one was kept.
-  fn refresh_state<C: Context>(
-    &self,
-    context: &C,
-    state: Option<&StateFile>,
-  ) -> CrylResult<()> {
-    let Some(file) = state.or(context.default_state()) else {
-      return Ok(());
-    };
+  /// Encrypting makes something else every time, so the files are written
+  /// again only when the plain file is not what the listed files make now
+  fn settle<C: Context>(&self, context: &C) -> CrylResult<()> {
     let ExportArguments {
-      public,
-      private,
-      secrets,
-      ..
+      public, private, ..
     } = &self.arguments;
 
-    let working_directory = context.current_directory()?;
-    let key = |path: &Path| key_of(&working_directory, file.path(), path);
-    let own = key(file.path());
-    let before: BTreeMap<String, String> = deserialize(
-      &String::from_utf8_lossy(&context.read(private)?),
-      Format::Yaml,
-    )?;
-    let behind = context
-      .list(secrets)?
-      .into_iter()
-      .filter(|(Listed { path, .. }, _)| key(path) == own)
-      .any(|(Listed { name, .. }, content)| {
-        before.get(&name.joined("-")).map(String::as_str)
-          != Some(&*String::from_utf8_lossy(&content))
-      });
-    if !behind {
+    let plain = self.collect(context)?;
+    if context.read(private)? == plain {
       return Ok(());
     }
-
-    let plain = self.collect(context)?;
     let encrypted = self.encrypt(context, &plain)?;
     context.write(private, &plain, Access::Private, Renewal::Replace)?;
     context.write(public, &encrypted, Access::Public, Renewal::Replace)
   }
+}
 
+impl Encrypt {
   /// The plain YAML file of the listed files
   fn collect<C: Context>(&self, context: &C) -> CrylResult<Vec<u8>> {
     let listed = context

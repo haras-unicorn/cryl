@@ -345,7 +345,9 @@ fn test_a_copy_does_not_launder_a_secret() -> anyhow::Result<()> {
 }
 
 /// A step that lists files deeply is made again when a secret shows up in
-/// its listing or goes from it, and not when an imported file does
+/// its listing or goes from it. The listing has the state file in it, so the
+/// step also makes what it made from it again once it is written down, which
+/// leaves out the step itself.
 #[test]
 fn test_a_deep_listing_follows_the_secrets_in_it() -> anyhow::Result<()> {
   let workspace = Workspace::new()?;
@@ -374,9 +376,6 @@ fn test_a_deep_listing_follows_the_secrets_in_it() -> anyhow::Result<()> {
 
   run(&["a"])?;
   assert_eq!(names()?, ["A", "STATE.TOML"]);
-  workspace.write("imported", "not kept track of")?;
-  run(&["a"])?;
-  assert_eq!(names()?, ["A", "STATE.TOML"]);
 
   run(&["a", "b"])?;
   assert!(names()?.contains(&"B".to_string()));
@@ -387,6 +386,38 @@ fn test_a_deep_listing_follows_the_secrets_in_it() -> anyhow::Result<()> {
   run(&["a"])?;
   assert!(!names()?.contains(&"B".to_string()));
   assert_eq!(version(&read_state(&workspace)?, "out/.env"), Some(3));
+  Ok(())
+}
+
+/// A step made from the state file has the state as it ends, with an entry
+/// for the step itself, and not the one it read before it was written down
+#[test]
+fn test_a_step_made_from_the_state_has_itself_in_it() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let spec = spec(
+    &workspace,
+    json!([
+      key("key"),
+      {
+        "step": "mustache",
+        "name": "copy-of-state",
+        "template": "{{{state}}}",
+        "listing": { "type": "map", "value": { "state": "state.toml" } }
+      },
+      key("later")
+    ]),
+  )?;
+
+  workspace.run(&spec).assert().success();
+  let copy: toml::Table = workspace.read("copy-of-state")?.parse()?;
+  assert!(version(&copy, "copy-of-state").is_some());
+  assert!(version(&copy, "later").is_none());
+
+  workspace.run(&spec).assert().success();
+  assert_eq!(
+    workspace.read("copy-of-state")?,
+    workspace.read("state.toml")?
+  );
   Ok(())
 }
 
