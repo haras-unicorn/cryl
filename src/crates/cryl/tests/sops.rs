@@ -135,7 +135,8 @@ fn test_sops_import_with_the_wrong_key_fails() -> anyhow::Result<()> {
 }
 
 /// A state file kept in a SOPS file is the state of the next run: what the
-/// first run made is kept, and not made again
+/// first run made is kept, and not made again. The state in the file is the one
+/// the first run ended with, so it also has the `sops` step itself.
 #[test]
 fn test_the_state_can_be_kept_in_sops() -> anyhow::Result<()> {
   let first = Workspace::new()?;
@@ -189,6 +190,9 @@ fn test_the_state_can_be_kept_in_sops() -> anyhow::Result<()> {
   second.run(&spec).assert().success();
 
   assert_eq!(second.read("key")?, first.read("key")?);
+  let state: toml::Table = second.read("state.toml")?.parse()?;
+  assert!(state["files"]["secrets.yaml"].is_table());
+  assert!(state["files"]["key"].is_table());
   Ok(())
 }
 

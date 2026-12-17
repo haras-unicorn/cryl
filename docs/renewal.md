@@ -152,8 +152,12 @@ state.
 This also means the state file can be copied and exported like any other file,
 because `copy` is not a step that is kept track of in it. It can also be kept in
 a SOPS file and imported with `sops`, because a step reads the state from the
-disk when it runs. Exporting it with a `sops` step is another matter, because
-the step writes itself down after it has read the state.
+disk when it runs. Exporting it with a `sops` step works too: the step writes
+itself down after it has read the state, so when the state is one of the files
+it collects, it collects them again and encrypts again once it has written
+itself down, and also when other steps changed the state and it was kept. What
+it exports is the state as it is when the step ends, so run it after the steps
+that make the secrets.
 
 ### Things to know
 

@@ -2,7 +2,7 @@
 //! `sops`, or decrypt such a file and write what is in it as files
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use clap_stdin::FileOrStdin;
 
@@ -10,7 +10,7 @@ use crate::common::Context;
 use crate::common::Renewal;
 use crate::common::{
   Access, Copied, CrylError, CrylResult, Direction, DirectoryListing, Format,
-  Lifetime, Listed, StateFile, deserialize, keep_track, serialize,
+  Lifetime, Listed, StateFile, deserialize, keep_track, key_of, serialize,
 };
 use crate::steps::tracked::TrackedArguments;
 use crate::steps::{Secret, Step, Tracked};
@@ -153,12 +153,16 @@ impl Step for Sops {
     let arguments = &self.arguments;
     match arguments.direction {
       Direction::Import => Decrypt::new(arguments.import()?).run(context),
-      Direction::Export => Tracked::<Encrypt>::new(TrackedArguments {
-        step: arguments.export()?,
-        state: arguments.state.clone(),
-        lifetime: arguments.lifetime,
-      })
-      .run(context),
+      Direction::Export => {
+        let export = arguments.export()?;
+        Tracked::<Encrypt>::new(TrackedArguments {
+          step: export.clone(),
+          state: arguments.state.clone(),
+          lifetime: arguments.lifetime,
+        })
+        .run(context)?;
+        Encrypt::new(export).refresh_state(context, arguments.state.as_ref())
+      }
     }
   }
 
@@ -320,45 +324,105 @@ impl Secret for Encrypt {
 
   fn make<C: Context>(&self, context: &C, renewal: Renewal) -> CrylResult<()> {
     let ExportArguments {
-      keys,
-      public,
-      private,
-      secrets,
+      public, private, ..
     } = &self.arguments;
 
-    let encrypt = |plain: &[u8]| -> CrylResult<Vec<u8>> {
-      let recipients = key_lines(context, keys)?.join(",");
-      let scratch = context.scratch()?;
-      let input = scratch.path().join("secrets.yaml");
-      context.write(&input, plain, Access::Private, Renewal::Replace)?;
-      context
-        .tool(tools::SOPS)
-        .arg("encrypt")
-        .arg("--input-type")
-        .arg("yaml")
-        .arg("--output-type")
-        .arg("yaml")
-        .arg("--age")
-        .arg(recipients)
-        .arg(&input)
-        .run()
-    };
+    let encrypt = |plain: &[u8]| self.encrypt(context, plain);
     let generate = || -> CrylResult<(Vec<u8>, Vec<u8>)> {
-      let listed = context
-        .list(secrets)?
-        .into_iter()
-        .map(|(Listed { name, .. }, content)| {
-          (
-            name.joined("-"),
-            String::from_utf8_lossy(&content).to_string(),
-          )
-        })
-        .collect::<BTreeMap<_, _>>();
-      let plain = serialize(&listed, Format::Yaml)?.into_bytes();
-      let encrypted = encrypt(&plain)?;
+      let plain = self.collect(context)?;
+      let encrypted = self.encrypt(context, &plain)?;
       Ok((plain, encrypted))
     };
     context.write_pair(private, public, renewal, generate, encrypt)
+  }
+}
+
+impl Encrypt {
+  /// Write the plain and the encrypted file again when the state file is one
+  /// of the files they are made from, and the plain file has an older state
+  /// than the one on the disk.
+  ///
+  /// A tracked step writes itself down in the state after it ran, so the
+  /// state it collected is always one step behind. This runs after that, so
+  /// the state is final, and it does not change the state, so it is not
+  /// behind again. It is also what refreshes the state in the files when
+  /// other steps changed it and this one was kept.
+  fn refresh_state<C: Context>(
+    &self,
+    context: &C,
+    state: Option<&StateFile>,
+  ) -> CrylResult<()> {
+    let Some(file) = state.or(context.default_state()) else {
+      return Ok(());
+    };
+    let ExportArguments {
+      public,
+      private,
+      secrets,
+      ..
+    } = &self.arguments;
+
+    let working_directory = context.current_directory()?;
+    let key = |path: &Path| key_of(&working_directory, file.path(), path);
+    let own = key(file.path());
+    let before: BTreeMap<String, String> = deserialize(
+      &String::from_utf8_lossy(&context.read(private)?),
+      Format::Yaml,
+    )?;
+    let behind = context
+      .list(secrets)?
+      .into_iter()
+      .filter(|(Listed { path, .. }, _)| key(path) == own)
+      .any(|(Listed { name, .. }, content)| {
+        before.get(&name.joined("-")).map(String::as_str)
+          != Some(&*String::from_utf8_lossy(&content))
+      });
+    if !behind {
+      return Ok(());
+    }
+
+    let plain = self.collect(context)?;
+    let encrypted = self.encrypt(context, &plain)?;
+    context.write(private, &plain, Access::Private, Renewal::Replace)?;
+    context.write(public, &encrypted, Access::Public, Renewal::Replace)
+  }
+
+  /// The plain YAML file of the listed files
+  fn collect<C: Context>(&self, context: &C) -> CrylResult<Vec<u8>> {
+    let listed = context
+      .list(&self.arguments.secrets)?
+      .into_iter()
+      .map(|(Listed { name, .. }, content)| {
+        (
+          name.joined("-"),
+          String::from_utf8_lossy(&content).to_string(),
+        )
+      })
+      .collect::<BTreeMap<_, _>>();
+    Ok(serialize(&listed, Format::Yaml)?.into_bytes())
+  }
+
+  /// The plain YAML file encrypted for all the keys
+  fn encrypt<C: Context>(
+    &self,
+    context: &C,
+    plain: &[u8],
+  ) -> CrylResult<Vec<u8>> {
+    let recipients = key_lines(context, &self.arguments.keys)?.join(",");
+    let scratch = context.scratch()?;
+    let input = scratch.path().join("secrets.yaml");
+    context.write(&input, plain, Access::Private, Renewal::Replace)?;
+    context
+      .tool(tools::SOPS)
+      .arg("encrypt")
+      .arg("--input-type")
+      .arg("yaml")
+      .arg("--output-type")
+      .arg("yaml")
+      .arg("--age")
+      .arg(recipients)
+      .arg(&input)
+      .run()
   }
 }
 
@@ -866,6 +930,84 @@ mod tests {
     import_with(&["keys/age"], map(&[("KEY", "got")]), false, Some(file))?;
 
     assert!(!std::path::Path::new("state.toml").exists());
+    Ok(())
+  }
+
+  /// An export of `value` and the state file, with the state file in place
+  fn export_with_state() -> anyhow::Result<Sops> {
+    std::fs::write("value", "secret")?;
+    age_pair("age")?;
+    let file = StateFile::new(PathBuf::from("state.toml"), None);
+    if !std::path::Path::new("state.toml").exists() {
+      State::default().store(&DiskContext::default(), &file)?;
+    }
+    Ok(Sops::new(Arguments {
+      direction: Direction::Export,
+      keys: paths(&["keys/age.pub"]),
+      public: PathBuf::from("out/secrets.enc.yaml"),
+      secrets: map(&[("KEY", "value"), ("STATE", "state.toml")]),
+      private: Some(PathBuf::from("out/secrets.yaml")),
+      allow_fail: false,
+      state: Some(file),
+      lifetime: None,
+    }))
+  }
+
+  #[test]
+  #[serial(working_directory)]
+  fn test_sops_exports_the_state_it_ends_with() -> anyhow::Result<()> {
+    let _temp = TempCurrentDir::new()?;
+    let step = export_with_state()?;
+
+    step.run(&DiskContext::default())?;
+
+    let exported = &decrypted("keys/age")?["STATE"];
+    assert_eq!(*exported, std::fs::read_to_string("state.toml")?);
+    let state = State::parse(exported, Format::Toml)?;
+    assert!(state.entry("out/secrets.yaml").is_some());
+    assert_eq!(state.owner("out/secrets.enc.yaml"), "out/secrets.yaml");
+    Ok(())
+  }
+
+  #[test]
+  #[serial(working_directory)]
+  fn test_sops_export_with_the_state_is_kept_when_nothing_changed()
+  -> anyhow::Result<()> {
+    let _temp = TempCurrentDir::new()?;
+    let step = export_with_state()?;
+    step.run(&DiskContext::default())?;
+    let encrypted = std::fs::read("out/secrets.enc.yaml")?;
+    let state = std::fs::read("state.toml")?;
+
+    step.run(&DiskContext::default())?;
+
+    assert_eq!(std::fs::read("out/secrets.enc.yaml")?, encrypted);
+    assert_eq!(std::fs::read("state.toml")?, state);
+    Ok(())
+  }
+
+  #[test]
+  #[serial(working_directory)]
+  fn test_sops_export_follows_the_state_other_steps_changed()
+  -> anyhow::Result<()> {
+    let _temp = TempCurrentDir::new()?;
+    let step = export_with_state()?;
+    step.run(&DiskContext::default())?;
+    let context = DiskContext::default();
+    let file = StateFile::new(PathBuf::from("state.toml"), None);
+    let mut state = State::load(&context, &file)?;
+    state.record("other", &[], &[], None, jiff::Timestamp::now())?;
+    state.store(&context, &file)?;
+
+    step.run(&context)?;
+
+    let exported = &decrypted("keys/age")?["STATE"];
+    assert!(
+      State::parse(exported, Format::Toml)?
+        .entry("other")
+        .is_some()
+    );
+    assert_eq!(*exported, std::fs::read_to_string("state.toml")?);
     Ok(())
   }
 
