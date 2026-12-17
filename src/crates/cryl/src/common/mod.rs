@@ -1,6 +1,7 @@
 mod access;
 mod approval;
 pub mod context;
+mod copies;
 mod direction;
 mod error;
 mod format;
@@ -14,6 +15,7 @@ mod tls;
 pub use access::*;
 pub use approval::*;
 pub use context::*;
+pub use copies::*;
 pub use direction::*;
 pub use error::*;
 pub use format::*;

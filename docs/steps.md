@@ -339,15 +339,22 @@ Arguments of both directions:
 - `public` (`path`): The encrypted YAML file.
 - `secrets` (`DirectoryListing`): The files that become the secrets on `export`,
   and the files the secrets are written to on `import`.
+- `state` (`StateFile`, optional): The state file the step is kept track of in.
+  Without it, the `state` of the specification.
+
+As in `copy`, some arguments are for one direction only, and it is an error to
+give them to the other one.
 
 #### export
 
 Collects the listed files into a YAML file, and encrypts it for all the
 recipients, so any one of their private keys decrypts it. It is made again
 whenever a file it collects changes, and it is always made again as a whole,
-with a new plain file.
+with a new plain file. It makes a secret, so it needs a `state`.
 
 - `private` (`path`): The plain YAML file.
+- `lifetime` (`string`, optional): How long the plain file lasts before it is
+  made again.
 
 The `private` file contains the secrets in plain text, so handle it with care.
 
@@ -363,7 +370,10 @@ it does for `export`:
   path.
 - `map` writes the secret of each key to the path it maps to.
 
-This step makes no secret, so it has no `state` or `lifetime`.
+This direction makes no secret. Like `copy`, it writes down in the `state` the
+files it writes as parts of the encrypted file, when the state keeps track of
+that file, so what is made from them follows it. See
+[Renewal](./renewal.md#copies). Without a `state`, it writes nothing down.
 
 - `allow_fail` (`boolean`, `= false`): Succeed without writing when the
   encrypted file is missing, or when a listed secret is not in it. Useful on the

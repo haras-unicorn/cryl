@@ -42,6 +42,9 @@ Nix flake built on haraspkgs. `README.md` is the user-facing overview, and
       `DiskContext` implements it on disk.
     - `recorder.rs`, the `Recorder` context that wraps another and writes down
       what a step reads, writes and lists, for `Tracked`.
+    - `copies.rs`, `keep_track`, which the steps that write files into the
+      working directory from somewhere else call (`copy`, and `sops` on import),
+      to write down copies of files the state keeps track of.
     - `listing.rs`, `DirectoryListing` and the pure functions that resolve it to
       files, plus `Node`, the tree of files that `openbao` reads and writes.
     - `state.rs`, the state file: versions, expiry, leaks, what each file was

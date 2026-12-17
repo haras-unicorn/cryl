@@ -9,10 +9,10 @@ use clap_stdin::FileOrStdin;
 use crate::common::Context;
 use crate::common::Renewal;
 use crate::common::{
-  Access, CrylError, CrylResult, Direction, DirectoryListing, Format, Listed,
-  StateFile, deserialize, serialize,
+  Access, Copied, CrylError, CrylResult, Direction, DirectoryListing, Format,
+  Lifetime, Listed, StateFile, deserialize, keep_track, serialize,
 };
-use crate::steps::tracked::{TrackedCommand, TrackedSchema};
+use crate::steps::tracked::TrackedArguments;
 use crate::steps::{Secret, Step, Tracked};
 use crate::tools;
 
@@ -20,68 +20,59 @@ use crate::tools;
 ///
 /// The keys of the SOPS file are the paths of the files with `-` between their
 /// parts, or the map keys, in both directions. Nothing is trimmed.
+///
+/// On `export`, the listed files are collected into a YAML file, which is
+/// encrypted for the age keys in `keys`. The plain file is kept as long as the
+/// state says so, and a missing encrypted file is made from it, so the two
+/// always match. The state keeps track of the plain file, which is made from
+/// the files with the keys and the listed files, and with a flat or deep
+/// listing also from the files that show up in the listing later. It needs
+/// `private`, and has a `lifetime`.
+///
+/// On `import`, the SOPS file is decrypted with the age keys in `keys`, and
+/// the secrets the listing picks are written as files. The keys are tried one
+/// after another, and it is an error only when none of them decrypts the file.
+/// `flat` and `deep` write all the secrets as files named by their keys, a
+/// `list` writes the secrets of the paths in it to those paths, and a `map`
+/// writes the secrets of its keys to the paths it has. A secret written to a
+/// file is kept track of as a part of the SOPS file, when the state keeps track
+/// of that, so what is made from it follows the file. It has `allow_fail`.
 #[derive(
   Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
-#[serde(tag = "direction", rename_all = "kebab-case")]
 #[schemars(rename = "SopsArguments")]
-pub enum Arguments {
-  /// Decrypt a SOPS file, and write the secrets in it as files
-  Import(ImportArguments),
-  /// Collect the listed files into a YAML file, and encrypt it
-  Export(TrackedSchema<ExportArguments>),
-}
-
-/// Decrypt a SOPS file with age keys, and write the secrets in it as files in
-/// the working directory.
-///
-/// The keys are tried one after another, and it is an error only when none of
-/// them decrypts the file. The listing says which secrets to write, as it does
-/// when they are collected: `flat` and `deep` write all of them as files named
-/// by their keys, a `list` writes the secrets of the paths in it to those
-/// paths, and a `map` writes the secrets of its keys to the paths it has.
-#[derive(
-  Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
-)]
-#[schemars(rename = "SopsImportArguments")]
-pub struct ImportArguments {
-  /// Paths of the files with the private age keys to decrypt with, usually the
-  /// `private` files of `age-key` steps
-  pub keys: Vec<PathBuf>,
-  /// Path of the encrypted YAML file
-  pub public: PathBuf,
-  /// The secrets to write as files
-  pub secrets: DirectoryListing,
-  /// Succeed without writing when the encrypted file is missing, or when a
-  /// listed secret is not in it. A file that no key decrypts is still an
-  /// error.
-  #[serde(default)]
-  pub allow_fail: bool,
-}
-
-/// Collect the listed files of the working directory into a YAML file, and
-/// encrypt it with `sops` for age recipients.
-///
-/// The plain file is kept as long as the state says so, and a missing
-/// encrypted file is made from it, so the two always match. The state keeps
-/// track of the plain file, which is made from the files with the recipients
-/// and the listed files, and with a flat or deep listing also from the files
-/// that show up in the listing later.
-#[derive(
-  Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
-)]
-#[schemars(rename = "SopsExportArguments")]
-pub struct ExportArguments {
-  /// Paths of the files with the public age keys to encrypt for, the
-  /// recipients, usually the `public` files of `age-key` steps. Every line of
-  /// a file that is not empty or a comment is a recipient.
+pub struct Arguments {
+  /// Whether to decrypt a SOPS file (`import`) or to encrypt one (`export`)
+  pub direction: Direction,
+  /// Paths of the files with the age keys: the public ones to encrypt for on
+  /// `export`, which are the recipients, and the private ones to decrypt with
+  /// on `import`. Usually they are the files of `age-key` steps. Every line
+  /// of a file that is not empty or a comment is a key.
   pub keys: Vec<PathBuf>,
   /// Path of the encrypted YAML file, readable by everyone
   pub public: PathBuf,
-  /// Path of the plain YAML file, readable only by the owner
-  pub private: PathBuf,
-  /// Files whose content become the secrets
+  /// The files whose content become the secrets on `export`, and the files
+  /// the secrets are written to on `import`
   pub secrets: DirectoryListing,
+  /// Path of the plain YAML file, readable only by the owner. Only for
+  /// `export`, which needs it.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub private: Option<PathBuf>,
+  /// Succeed without writing when the encrypted file is missing, or when a
+  /// listed secret is not in it. A file that no key decrypts is still an
+  /// error. Only for `import`.
+  #[serde(default)]
+  pub allow_fail: bool,
+  /// The state file the plain file is kept track of in on `export`, and the
+  /// files written on `import`. It is the `state` of the specification if it
+  /// has one. `export` needs one of the two, and `import` writes nothing down
+  /// without either.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub state: Option<StateFile>,
+  /// How long the plain file lasts before it is made again, like `30d` or
+  /// `1 year 6 months`. Only for `export`.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub lifetime: Option<Lifetime>,
 }
 
 /// Move secrets between files and a SOPS file. The listing is read from a file
@@ -109,33 +100,65 @@ pub struct Command {
   /// listed secret is not in it. Only for `import`.
   #[arg(long)]
   pub allow_fail: bool,
+  /// Path of the state file the plain file is kept track of in on `export`,
+  /// and the files written on `import`
+  #[arg(long)]
+  pub state: Option<PathBuf>,
+  /// Format of the state file. Without it, the extension decides.
+  #[arg(long, requires = "state")]
+  pub state_format: Option<Format>,
+  /// How long the plain file lasts before it is made again, like `30d` or
+  /// `1 year 6 months`. Only for `export`.
+  #[arg(long)]
+  pub lifetime: Option<Lifetime>,
+}
+
+impl TryFrom<Command> for Arguments {
+  type Error = CrylError;
+
+  fn try_from(command: Command) -> CrylResult<Self> {
+    let arguments = Self {
+      direction: command.direction,
+      keys: command.keys,
+      public: command.public,
+      secrets: deserialize(&command.secrets.contents()?, command.format)?,
+      private: command.private,
+      allow_fail: command.allow_fail,
+      state: command
+        .state
+        .map(|path| StateFile::new(path, command.state_format)),
+      lifetime: command.lifetime,
+    };
+    arguments.validate()?;
+    Ok(arguments)
+  }
 }
 
 /// See [`Arguments`]
 #[derive(Debug)]
-pub enum Sops {
-  /// The `import` direction
-  Import(Decrypt),
-  /// The `export` direction
-  Export(Tracked<Encrypt>),
+pub struct Sops {
+  arguments: Arguments,
 }
 
 impl Step for Sops {
   type Schema = Arguments;
-  type Command = TrackedCommand<Command>;
+  type Command = Command;
   type Arguments = Arguments;
 
   fn new(arguments: Arguments) -> Self {
-    match arguments {
-      Arguments::Import(arguments) => Self::Import(Decrypt::new(arguments)),
-      Arguments::Export(schema) => Self::Export(Tracked::new(schema.into())),
-    }
+    Self { arguments }
   }
 
   fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
-    match self {
-      Self::Import(decrypt) => decrypt.run(context),
-      Self::Export(encrypt) => encrypt.run(context),
+    let arguments = &self.arguments;
+    match arguments.direction {
+      Direction::Import => Decrypt::new(arguments.import()?).run(context),
+      Direction::Export => Tracked::<Encrypt>::new(TrackedArguments {
+        step: arguments.export()?,
+        state: arguments.state.clone(),
+        lifetime: arguments.lifetime,
+      })
+      .run(context),
     }
   }
 
@@ -144,7 +167,23 @@ impl Step for Sops {
   }
 }
 
-/// The `import` direction of [`Sops`]: see [`ImportArguments`]
+/// What the `import` direction of [`Sops`] runs with
+#[derive(Debug, Clone)]
+pub struct ImportArguments {
+  /// Paths of the files with the private age keys
+  pub keys: Vec<PathBuf>,
+  /// Path of the encrypted YAML file
+  pub public: PathBuf,
+  /// The secrets to write as files
+  pub secrets: DirectoryListing,
+  /// Whether a missing file or secret is not an error
+  pub allow_fail: bool,
+  /// The state file the written files are kept track of in
+  pub state: Option<StateFile>,
+}
+
+/// The `import` direction of [`Sops`]. It makes no secret, so it is not
+/// tracked, but the files it writes are copies of the SOPS file.
 #[derive(Debug)]
 pub struct Decrypt {
   arguments: ImportArguments,
@@ -156,12 +195,13 @@ impl Decrypt {
     Self { arguments }
   }
 
-  /// Decrypt the file and write the secrets in it
+  /// Decrypt the file, write the secrets in it, and keep track of them
   pub fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
     let ImportArguments {
       public,
       secrets,
       allow_fail,
+      state,
       ..
     } = &self.arguments;
 
@@ -179,15 +219,24 @@ impl Decrypt {
       deserialize(&String::from_utf8_lossy(&decrypted), Format::Yaml)?;
     let walked = values.keys().map(PathBuf::from).collect();
     let walked = secrets.walks().map(|_| walked).unwrap_or_default();
+
+    let working_directory = context.current_directory()?;
+    let mut copies = Vec::new();
     for listed in secrets.resolve(walked)? {
       let key = listed.name.joined("-");
       match values.get(&key) {
-        Some(value) => context.write(
-          &listed.path,
-          value.as_bytes(),
-          Access::Private,
-          Renewal::Replace,
-        )?,
+        Some(value) => {
+          context.write(
+            &listed.path,
+            value.as_bytes(),
+            Access::Private,
+            Renewal::Replace,
+          )?;
+          copies.push(Copied {
+            from: working_directory.join(public),
+            to: working_directory.join(&listed.path),
+          });
+        }
         None if *allow_fail => {}
         None => {
           return Err(CrylError::Validation(format!(
@@ -196,7 +245,7 @@ impl Decrypt {
         }
       }
     }
-    Ok(())
+    keep_track(context, state.as_ref(), &working_directory, &copies)
   }
 
   /// The plain YAML of the encrypted file, decrypted by the first key that
@@ -233,8 +282,24 @@ impl Decrypt {
   }
 }
 
-/// The `export` direction of [`Sops`]: see [`ExportArguments`]. It makes a
-/// secret, so it runs as a [`Tracked`] one.
+/// What the `export` direction of [`Sops`] runs with
+#[derive(
+  Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[schemars(rename = "SopsExportArguments")]
+pub struct ExportArguments {
+  /// Paths of the files with the public age keys, the recipients
+  pub keys: Vec<PathBuf>,
+  /// Path of the encrypted YAML file, readable by everyone
+  pub public: PathBuf,
+  /// Path of the plain YAML file, readable only by the owner
+  pub private: PathBuf,
+  /// Files whose content become the secrets
+  pub secrets: DirectoryListing,
+}
+
+/// The `export` direction of [`Sops`]. It makes a secret, so it runs as a
+/// [`Tracked`] one.
 #[derive(Debug)]
 pub struct Encrypt {
   arguments: ExportArguments,
@@ -297,74 +362,61 @@ impl Secret for Encrypt {
   }
 }
 
-impl TryFrom<TrackedCommand<Command>> for Arguments {
-  type Error = CrylError;
-
-  fn try_from(command: TrackedCommand<Command>) -> CrylResult<Self> {
-    let TrackedCommand {
-      step,
-      state,
-      state_format,
-      lifetime,
-    } = command;
-    match step.direction {
-      Direction::Import => {
-        if state.is_some() || lifetime.is_some() {
-          return Err(CrylError::Validation(String::from(
-            "Importing from SOPS makes no secret, so it has no `--state` or \
-             `--lifetime`",
-          )));
-        }
-        Ok(Self::Import(step.try_into()?))
-      }
-      Direction::Export => Ok(Self::Export(TrackedSchema {
-        step: step.try_into()?,
-        state: state.map(|path| StateFile::new(path, state_format)),
-        lifetime,
-      })),
-    }
-  }
-}
-
-impl TryFrom<Command> for ImportArguments {
-  type Error = CrylError;
-
-  fn try_from(command: Command) -> CrylResult<Self> {
-    if command.private.is_some() {
-      return Err(CrylError::Validation(String::from(
-        "Importing from SOPS writes no plain YAML file, so it has no \
-         `--private`",
-      )));
-    }
-    Ok(Self {
-      keys: command.keys,
-      public: command.public,
-      secrets: deserialize(&command.secrets.contents()?, command.format)?,
-      allow_fail: command.allow_fail,
-    })
-  }
-}
-
 impl TryFrom<Command> for ExportArguments {
   type Error = CrylError;
 
   fn try_from(command: Command) -> CrylResult<Self> {
-    if command.allow_fail {
+    Arguments::try_from(command)?.export()
+  }
+}
+
+impl Arguments {
+  /// Whether the arguments fit the direction: no argument of the other
+  /// direction, and the ones the direction needs
+  fn validate(&self) -> CrylResult<()> {
+    match self.direction {
+      Direction::Import => self.import().map(|_| ()),
+      Direction::Export => self.export().map(|_| ()),
+    }
+  }
+
+  fn import(&self) -> CrylResult<ImportArguments> {
+    if self.private.is_some() {
       return Err(CrylError::Validation(String::from(
-        "Exporting to SOPS has nothing to allow to fail, so it has no \
-         `--allow-fail`",
+        "Importing from SOPS writes no plain YAML file, so it has no `private`",
       )));
     }
-    let Some(private) = command.private else {
+    if self.lifetime.is_some() {
       return Err(CrylError::Validation(String::from(
-        "Exporting to SOPS needs `--private`, the plain YAML file",
+        "Importing from SOPS makes no secret, so it has no `lifetime`",
+      )));
+    }
+    Ok(ImportArguments {
+      keys: self.keys.clone(),
+      public: self.public.clone(),
+      secrets: self.secrets.clone(),
+      allow_fail: self.allow_fail,
+      state: self.state.clone(),
+    })
+  }
+
+  fn export(&self) -> CrylResult<ExportArguments> {
+    if self.allow_fail {
+      return Err(CrylError::Validation(String::from(
+        "Exporting to SOPS has nothing to allow to fail, so it has no \
+         `allow_fail`",
+      )));
+    }
+    let Some(private) = &self.private else {
+      return Err(CrylError::Validation(String::from(
+        "Exporting to SOPS needs `private`, the plain YAML file",
       )));
     };
-    Ok(Self {
-      keys: command.keys,
-      public: command.public,
-      private,
-      secrets: deserialize(&command.secrets.contents()?, command.format)?,
+    Ok(ExportArguments {
+      keys: self.keys.clone(),
+      public: self.public.clone(),
+      private: private.clone(),
+      secrets: self.secrets.clone(),
     })
   }
 }
@@ -395,6 +447,7 @@ fn key_lines<C: Context>(
 mod tests {
   use super::*;
   use crate::common::DiskContext;
+  use crate::common::State;
   use crate::common::TempCurrentDir;
   use crate::steps::age_key::{self, AgeKey};
   use serial_test::serial;
@@ -434,18 +487,28 @@ mod tests {
     Ok(encrypt(&["keys/age.pub"], secrets, renewal)?)
   }
 
-  fn import(
+  fn import_with(
     keys: &[&str],
     secrets: DirectoryListing,
     allow_fail: bool,
+    state: Option<StateFile>,
   ) -> CrylResult<()> {
     Decrypt::new(ImportArguments {
       keys: paths(keys),
       public: PathBuf::from("out/secrets.enc.yaml"),
       secrets,
       allow_fail,
+      state,
     })
     .run(&DiskContext::default())
+  }
+
+  fn import(
+    keys: &[&str],
+    secrets: DirectoryListing,
+    allow_fail: bool,
+  ) -> CrylResult<()> {
+    import_with(keys, secrets, allow_fail, None)
   }
 
   fn decrypted(key: &str) -> anyhow::Result<BTreeMap<String, String>> {
@@ -766,31 +829,72 @@ mod tests {
 
   #[test]
   #[serial(working_directory)]
+  fn test_sops_import_keeps_track_of_what_it_writes() -> anyhow::Result<()> {
+    let _temp = TempCurrentDir::new()?;
+    std::fs::write("value", "secret")?;
+    sops(map(&[("KEY", "value")]), Renewal::Keep)?;
+    let file = StateFile::new(PathBuf::from("state.toml"), None);
+    let context = DiskContext::default();
+    let mut state = State::default();
+    state.record("out/secrets.yaml", &[], &[], None, jiff::Timestamp::now())?;
+    state.record_part("out/secrets.enc.yaml", "out/secrets.yaml");
+    state.store(&context, &file)?;
+
+    import_with(
+      &["keys/age"],
+      map(&[("KEY", "got"), ("OTHER", "sub/other")]),
+      true,
+      Some(file.clone()),
+    )?;
+
+    let state = State::load(&context, &file)?;
+    assert_eq!(state.owner("got"), "out/secrets.yaml");
+    assert_eq!(state.owner("sub/other"), "sub/other");
+    assert_eq!(state.entry("sub/other"), None);
+    Ok(())
+  }
+
+  #[test]
+  #[serial(working_directory)]
+  fn test_sops_import_leaves_alone_a_file_the_state_does_not_know()
+  -> anyhow::Result<()> {
+    let _temp = TempCurrentDir::new()?;
+    std::fs::write("value", "secret")?;
+    sops(map(&[("KEY", "value")]), Renewal::Keep)?;
+    let file = StateFile::new(PathBuf::from("state.toml"), None);
+
+    import_with(&["keys/age"], map(&[("KEY", "got")]), false, Some(file))?;
+
+    assert!(!std::path::Path::new("state.toml").exists());
+    Ok(())
+  }
+
+  fn step(json: &str) -> anyhow::Result<Sops> {
+    Ok(Sops::new(serde_json::from_str(json)?))
+  }
+
+  #[test]
+  #[serial(working_directory)]
   fn test_sops_step_runs_in_the_direction_it_says() -> anyhow::Result<()> {
     let _temp = TempCurrentDir::new()?;
     std::fs::write("value", "secret")?;
     age_pair("age")?;
-    let step = |json: &str| -> anyhow::Result<Sops> {
-      Ok(Sops::new(serde_json::from_str(json)?))
-    };
 
-    let export = step(
+    step(
       r#"{ "direction": "export", "keys": ["keys/age.pub"],
            "public": "out/secrets.enc.yaml", "private": "out/secrets.yaml",
            "secrets": { "type": "map", "value": { "KEY": "value" } },
            "state": "state.toml" }"#,
-    )?;
-    assert!(matches!(export, Sops::Export(_)));
-    export.run(&DiskContext::default())?;
+    )?
+    .run(&DiskContext::default())?;
     std::fs::remove_file("value")?;
 
-    let import = step(
+    step(
       r#"{ "direction": "import", "keys": ["keys/age"],
            "public": "out/secrets.enc.yaml",
            "secrets": { "type": "map", "value": { "KEY": "value" } } }"#,
-    )?;
-    assert!(matches!(import, Sops::Import(_)));
-    import.run(&DiskContext::default())?;
+    )?
+    .run(&DiskContext::default())?;
 
     assert_eq!(std::fs::read_to_string("value")?, "secret");
     Ok(())
@@ -798,41 +902,75 @@ mod tests {
 
   #[test]
   #[serial(working_directory)]
+  fn test_sops_step_refuses_what_its_direction_has_no_use_for()
+  -> anyhow::Result<()> {
+    let _temp = TempCurrentDir::new()?;
+    let refused = |json: &str| -> anyhow::Result<bool> {
+      Ok(matches!(
+        step(json)?.run(&DiskContext::default()),
+        Err(CrylError::Validation(_))
+      ))
+    };
+    let secrets = r#""secrets": { "type": "deep" }"#;
+
+    assert!(refused(&format!(
+      r#"{{ "direction": "export", "keys": ["k"], "public": "p", {secrets} }}"#
+    ))?);
+    assert!(refused(&format!(
+      r#"{{ "direction": "export", "keys": ["k"], "public": "p",
+           "private": "x", "allow_fail": true, {secrets} }}"#
+    ))?);
+    assert!(refused(&format!(
+      r#"{{ "direction": "import", "keys": ["k"], "public": "p",
+           "private": "x", {secrets} }}"#
+    ))?);
+    assert!(refused(&format!(
+      r#"{{ "direction": "import", "keys": ["k"], "public": "p",
+           "lifetime": "1d", {secrets} }}"#
+    ))?);
+    Ok(())
+  }
+
+  fn command(
+    direction: Direction,
+    private: Option<&str>,
+    allow_fail: bool,
+  ) -> anyhow::Result<Command> {
+    Ok(Command {
+      direction,
+      public: PathBuf::from("secrets.enc.yaml"),
+      format: Format::Json,
+      secrets: FileOrStdin::from_str("listing.json")?,
+      keys: paths(&["age.pub"]),
+      private: private.map(PathBuf::from),
+      allow_fail,
+      state: Some(PathBuf::from("state.toml")),
+      state_format: None,
+      lifetime: None,
+    })
+  }
+
+  #[test]
+  #[serial(working_directory)]
   fn test_sops_command() -> anyhow::Result<()> {
     let _temp = TempCurrentDir::new()?;
     std::fs::write("listing.json", r#"{ "type": "deep" }"#)?;
-    let command = |direction, private: Option<&str>, allow_fail| {
-      Ok::<_, anyhow::Error>(TrackedCommand {
-        step: Command {
-          direction,
-          public: PathBuf::from("secrets.enc.yaml"),
-          format: Format::Json,
-          secrets: FileOrStdin::from_str("listing.json")?,
-          keys: paths(&["age.pub"]),
-          private: private.map(PathBuf::from),
-          allow_fail,
-        },
-        state: None,
-        state_format: None,
-        lifetime: None,
-      })
-    };
 
     let export = Arguments::try_from(command(
       Direction::Export,
       Some("secrets.yaml"),
       false,
     )?)?;
-    let Arguments::Export(export) = export else {
-      anyhow::bail!("expected the export direction");
-    };
-    assert!(matches!(export.step.secrets, DirectoryListing::Deep));
-    assert_eq!(export.step.private, PathBuf::from("secrets.yaml"));
+    assert_eq!(export.direction, Direction::Export);
+    assert!(matches!(export.secrets, DirectoryListing::Deep));
+    assert_eq!(export.private, Some(PathBuf::from("secrets.yaml")));
+    assert_eq!(
+      export.state,
+      Some(StateFile::new(PathBuf::from("state.toml"), None))
+    );
 
     let import = Arguments::try_from(command(Direction::Import, None, true)?)?;
-    let Arguments::Import(import) = import else {
-      anyhow::bail!("expected the import direction");
-    };
+    assert_eq!(import.direction, Direction::Import);
     assert!(import.allow_fail);
     Ok(())
   }
@@ -843,22 +981,6 @@ mod tests {
   -> anyhow::Result<()> {
     let _temp = TempCurrentDir::new()?;
     std::fs::write("listing.json", r#"{ "type": "deep" }"#)?;
-    let command = |direction, private: Option<&str>, allow_fail| {
-      Ok::<_, anyhow::Error>(TrackedCommand {
-        step: Command {
-          direction,
-          public: PathBuf::from("secrets.enc.yaml"),
-          format: Format::Json,
-          secrets: FileOrStdin::from_str("listing.json")?,
-          keys: paths(&["age.pub"]),
-          private: private.map(PathBuf::from),
-          allow_fail,
-        },
-        state: None,
-        state_format: None,
-        lifetime: None,
-      })
-    };
     let refused = |command| {
       matches!(Arguments::try_from(command), Err(CrylError::Validation(_)))
     };
@@ -867,9 +989,9 @@ mod tests {
     assert!(refused(command(Direction::Export, Some("plain"), true)?));
     assert!(refused(command(Direction::Import, Some("plain"), false)?));
 
-    let mut tracked = command(Direction::Import, None, false)?;
-    tracked.lifetime = Some("1d".parse()?);
-    assert!(refused(tracked));
+    let mut with_lifetime = command(Direction::Import, None, false)?;
+    with_lifetime.lifetime = Some("1d".parse()?);
+    assert!(refused(with_lifetime));
     Ok(())
   }
 }

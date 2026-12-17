@@ -134,6 +134,64 @@ fn test_sops_import_with_the_wrong_key_fails() -> anyhow::Result<()> {
   Ok(())
 }
 
+/// A state file kept in a SOPS file is the state of the next run: what the
+/// first run made is kept, and not made again
+#[test]
+fn test_the_state_can_be_kept_in_sops() -> anyhow::Result<()> {
+  let first = Workspace::new()?;
+  let spec = first.spec_text(
+    "spec.json",
+    &json!({
+      "state": "state.toml",
+      "steps": [
+        { "step": "age-key", "public": "age.pub", "private": "age" },
+        { "step": "key", "name": "key" },
+        {
+          "step": "sops",
+          "direction": "export",
+          "keys": ["age.pub"],
+          "public": "secrets.enc.yaml",
+          "private": "secrets.yaml",
+          "secrets": {
+            "type": "map",
+            "value": { "KEY": "key", "STATE": "state.toml" }
+          }
+        }
+      ]
+    })
+    .to_string(),
+  )?;
+  first.run(&spec).assert().success();
+
+  let second = Workspace::new()?;
+  second.write("age", &first.read("age")?)?;
+  second.write("secrets.enc.yaml", &first.read("secrets.enc.yaml")?)?;
+  let spec = second.spec_text(
+    "spec.json",
+    &json!({
+      "state": "state.toml",
+      "steps": [
+        {
+          "step": "sops",
+          "direction": "import",
+          "keys": ["age"],
+          "public": "secrets.enc.yaml",
+          "secrets": {
+            "type": "map",
+            "value": { "KEY": "key", "STATE": "state.toml" }
+          }
+        },
+        { "step": "key", "name": "key" }
+      ]
+    })
+    .to_string(),
+  )?;
+  second.run(&spec).assert().success();
+
+  assert_eq!(second.read("key")?, first.read("key")?);
+  Ok(())
+}
+
 /// `cryl step sops` takes the direction, and the keys as an option
 #[test]
 fn test_sops_step_command() -> anyhow::Result<()> {

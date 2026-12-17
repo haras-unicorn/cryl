@@ -1,12 +1,12 @@
 //! The `copy` step: copy listed files into or out of the working directory
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use clap_stdin::FileOrStdin;
 
 use crate::common::{
-  Access, Context, CrylError, CrylResult, Direction, DirectoryListing, Format,
-  Renewal, State, StateFile, deserialize, key_of, relative_inside,
+  Access, Context, Copied, CrylError, CrylResult, Direction, DirectoryListing,
+  Format, Renewal, StateFile, deserialize, keep_track,
 };
 use crate::steps::Step;
 
@@ -132,7 +132,12 @@ impl Step for Copy {
       });
     }
 
-    self.keep_track(context, &working_directory, &copies)
+    keep_track(
+      context,
+      self.arguments.state.as_ref(),
+      &working_directory,
+      &copies,
+    )
   }
 
   fn exports(&self) -> bool {
@@ -140,57 +145,15 @@ impl Step for Copy {
   }
 }
 
-/// A file a copy wrote, and the file it copied
-struct Copied {
-  from: PathBuf,
-  to: PathBuf,
-}
-
-impl Copy {
-  /// Write down the copies of files the state keeps track of that went into
-  /// the working directory, after the copy, so that a copy of the state file
-  /// itself is the state that is written to
-  fn keep_track<C: Context>(
-    &self,
-    context: &C,
-    working_directory: &Path,
-    copies: &[Copied],
-  ) -> CrylResult<()> {
-    let file = self.arguments.state.as_ref().or(context.default_state());
-    let Some(file) = file else {
-      return Ok(());
-    };
-    let mut state = State::load(context, file)?;
-    let key = |path: &Path| key_of(working_directory, file.path(), path);
-    let mut changed = false;
-    let inside = |path: &Path| {
-      path
-        .strip_prefix(working_directory)
-        .is_ok_and(|relative| relative_inside(relative).is_ok())
-    };
-    for copied in copies {
-      if !inside(&copied.to) {
-        continue;
-      }
-      let from = key(&copied.from);
-      if state.entry(&from).is_some() {
-        changed |= state.record_copy(&key(&copied.to), &from);
-      }
-    }
-    if changed {
-      state.store(context, file)?;
-    }
-    Ok(())
-  }
-}
-
 #[cfg(test)]
 mod tests {
   use super::*;
   use crate::common::DiskContext;
+  use crate::common::State;
   use crate::common::TempCurrentDir;
   use serial_test::serial;
 
+  use std::path::Path;
   use std::str::FromStr;
 
   fn map(entries: &[(&str, &str)]) -> DirectoryListing {

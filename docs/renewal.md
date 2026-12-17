@@ -84,7 +84,7 @@ On the command line, `cryl step` takes `--state`, `--state-format` and
 
 The steps that do not make secrets, `copy`, `openbao`, `working-directory` and
 `manifest`, have no state of their own. `copy` writes down its copies in the
-state, see below.
+state, and so does `sops` when it imports, see below.
 
 ## When a secret is made again
 
@@ -141,8 +141,19 @@ state, like imports, and copies out of the working directory are not written
 down. `copy` uses the state of the specification, or its own `state`, and
 without either it writes nothing down.
 
+`sops` does the same when it imports: the files it writes are copies of the
+encrypted file, so if the state keeps track of that file (it does when a `sops`
+step exported it), they are written down as parts of its secret. It is coarse on
+purpose, because the state does not know which secret came from which file. If
+that secret is made again, what is made from the imported files is too.
+`openbao` writes nothing down, because a path in OpenBao is not a file in the
+state.
+
 This also means the state file can be copied and exported like any other file,
-because `copy` is not a step that is kept track of in it.
+because `copy` is not a step that is kept track of in it. It can also be kept in
+a SOPS file and imported with `sops`, because a step reads the state from the
+disk when it runs. Exporting it with a `sops` step is another matter, because
+the step writes itself down after it has read the state.
 
 ### Things to know
 
