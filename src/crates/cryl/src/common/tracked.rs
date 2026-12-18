@@ -39,6 +39,13 @@ pub trait Secret: Sized {
   /// reissuing is replacing.
   const KEEPS_KEY: bool = false;
 
+  /// Whether the step is made from files the state does not keep track of
+  /// too, like every file of the working directory, so that it can never tell
+  /// from the state that it is up to date. It is treated as one that depends on
+  /// the state file, and made again at the end of every run, see
+  /// [`Secret::settle`].
+  const COMPOSITE: bool = false;
+
   /// Make the step from its arguments
   fn new(arguments: Self::Arguments) -> Self;
 
@@ -305,7 +312,8 @@ impl<S: Secret> Tracked<S> {
         listing: listing.clone(),
       })
       .collect::<Vec<_>>();
-    let from_state = Self::reads_state(context, place, recorded, &listings)?
+    let from_state = S::COMPOSITE
+      || Self::reads_state(context, place, recorded, &listings)?
       || inputs.iter().any(|input| state.depends_on_state(input));
     if from_state {
       inputs.insert(STATE_INPUT.to_string());

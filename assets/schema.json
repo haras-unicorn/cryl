@@ -196,31 +196,6 @@
         "2h 30m"
       ]
     },
-    "ManifestArguments": {
-      "description": "Write a manifest of the working directory: the cryl and tool versions,\nhashes of how cryl was started, and a hash of every file in the working\ndirectory except the manifest itself. Run it after\n`working-directory` to make a manifest of a subdirectory.",
-      "type": "object",
-      "properties": {
-        "format": {
-          "description": "Format of the manifest. Without it, the extension of `path` decides.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Format"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "path": {
-          "description": "Path of the manifest",
-          "type": "string"
-        }
-      },
-      "required": [
-        "path"
-      ]
-    },
     "OpenbaoArguments": {
       "description": "Copy listed files between the working directory and an OpenBao KV path,\noverwriting what is on the side they go to.\n\nSubdirectories become KV paths under `path`, and files become keys of the\nsecret at their directory. Files are read and written with `medusa`, and\non import the secret at `path` itself is read with `bao kv get`, because\n`medusa` only reads secrets below it; the listing is read from both\ntogether. Both find OpenBao through `VAULT_ADDR` and `VAULT_TOKEN`.",
       "type": "object",
@@ -368,7 +343,7 @@
               "const": "manifest"
             }
           },
-          "$ref": "#/$defs/ManifestArguments",
+          "$ref": "#/$defs/TrackedManifestArguments",
           "required": [
             "step"
           ]
@@ -1095,6 +1070,53 @@
         "prefix",
         "threshold",
         "shares"
+      ]
+    },
+    "TrackedManifestArguments": {
+      "description": "Write a manifest of the working directory: the cryl and tool versions,\nhashes of how cryl was started, and a hash of every file in the working\ndirectory except the manifest itself. Run it after\n`working-directory` to make a manifest of a subdirectory.\n\nThe manifest is made from every file there, so it is made again at the end\nof every run, from the files as they end. It has no time in it, so it only\nchanges when what it hashes does.",
+      "type": "object",
+      "properties": {
+        "format": {
+          "description": "Format of the manifest. Without it, the extension of `path` decides.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Format"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "lifetime": {
+          "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`. Without it, the secret does not expire.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lifetime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "path": {
+          "description": "Path of the manifest",
+          "type": "string"
+        },
+        "state": {
+          "description": "The state file this secret is kept track of in, which is the `state` of\nthe specification if it has one. One of the two is needed.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StateFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "path"
       ]
     },
     "TrackedMustacheArguments": {

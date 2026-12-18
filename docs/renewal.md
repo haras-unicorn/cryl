@@ -83,9 +83,9 @@ state = { path = "other-state", format = "json" }
 On the command line, `cryl step` takes `--state`, `--state-format` and
 `--lifetime`.
 
-The steps that do not make secrets, `copy`, `openbao`, `working-directory` and
-`manifest`, have no state of their own. `copy` writes down its copies in the
-state, and so does `sops` when it imports, see below.
+The steps that do not make secrets, `copy`, `openbao` and `working-directory`,
+have no state of their own. `copy` writes down its copies in the state, and so
+does `sops` when it imports, see below.
 
 ## When a secret is made again
 

@@ -133,7 +133,7 @@ steps! {
   "copy" => Copy(copy::Copy),
   "openbao" => Openbao(openbao::Openbao),
   "working-directory" => WorkingDirectory(working_directory::WorkingDirectory),
-  "manifest" => Manifest(manifest::Manifest),
+  "manifest" => Manifest(Tracked<manifest::Manifest>),
   "text" => Text(Tracked<text::Text>),
   "json" => Json(Tracked<data::Data<data::Json>>),
   "yaml" => Yaml(Tracked<data::Data<data::Yaml>>),

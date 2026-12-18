@@ -8,13 +8,17 @@ use crate::common::{
   Access, CrylResult, DirectoryListing, Format, relative_inside, serialize,
 };
 use crate::common::{Context, Invocation};
-use crate::steps::Step;
+use crate::steps::Secret;
 use crate::tools;
 
 /// Write a manifest of the working directory: the cryl and tool versions,
 /// hashes of how cryl was started, and a hash of every file in the working
 /// directory except the manifest itself. Run it after
 /// `working-directory` to make a manifest of a subdirectory.
+///
+/// The manifest is made from every file there, so it is made again at the end
+/// of every run, from the files as they end. It has no time in it, so it only
+/// changes when what it hashes does.
 #[derive(
   Debug,
   Clone,
@@ -44,8 +48,6 @@ pub struct Manifest {
 pub struct Record {
   /// Version of cryl itself
   pub cryl_version: String,
-  /// When the manifest was written, in RFC 3339
-  pub timestamp: String,
   /// SHA512 of each environment variable cryl was started with
   pub environment_hashes: HashMap<String, String>,
   /// The tools found on `PATH`, by their name
@@ -71,16 +73,22 @@ pub struct ToolRecord {
   pub path: String,
 }
 
-impl Step for Manifest {
+impl Secret for Manifest {
   type Schema = Arguments;
   type Command = Arguments;
   type Arguments = Arguments;
+
+  const COMPOSITE: bool = true;
 
   fn new(arguments: Arguments) -> Self {
     Self { arguments }
   }
 
-  fn run<C: Context>(&self, context: &C) -> CrylResult<()> {
+  fn secret(&self) -> PathBuf {
+    self.arguments.path.clone()
+  }
+
+  fn make<C: Context>(&self, context: &C, renewal: Renewal) -> CrylResult<()> {
     let Arguments { path, format } = &self.arguments;
     let format = match format {
       Some(format) => *format,
@@ -102,11 +110,7 @@ impl Step for Manifest {
     }
 
     let content = serialize(&record, format)?;
-    context.write(path, content.as_bytes(), Access::Public, Renewal::Replace)
-  }
-
-  fn exports(&self) -> bool {
-    false
+    context.write(path, content.as_bytes(), Access::Public, renewal)
   }
 }
 
@@ -116,7 +120,6 @@ impl Record {
     let specification = invocation.specification.as_ref();
     Self {
       cryl_version: tools::cryl_version().to_string(),
-      timestamp: jiff::Timestamp::now().to_string(),
       environment_hashes: invocation
         .environment
         .iter()
@@ -187,7 +190,7 @@ mod tests {
       path: PathBuf::from(path),
       format,
     })
-    .run(&DiskContext::new(false, invocation))
+    .make(&DiskContext::new(false, invocation), Renewal::Replace)
   }
 
   fn read(path: &str) -> anyhow::Result<Record> {

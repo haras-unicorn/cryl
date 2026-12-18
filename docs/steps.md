@@ -19,8 +19,8 @@ Some things hold for many steps:
   step changes.
 - Steps that make secrets keep them from run to run, and make them again when
   they expire or leak. They have `state` and `lifetime` arguments for it, see
-  the [Renewal](./renewal.md) chapter. `copy`, `openbao`, `working-directory`
-  and `manifest` do not make secrets.
+  the [Renewal](./renewal.md) chapter. `copy`, `openbao` and `working-directory`
+  do not make secrets.
 - Files with a `private` name are readable only by their owner.
 
 ## Directory listing
@@ -112,12 +112,11 @@ specification apart.
 
 ### manifest
 
-Writes a manifest of the working directory. Run it last, or after
-`working-directory` to make the manifest of a subdirectory. It records what
-helps to audit and detect tampering:
+Writes a manifest of the working directory. Run it after `working-directory` to
+make the manifest of a subdirectory. It records what helps to audit and detect
+tampering:
 
 - `cryl_version`: The version of `cryl`.
-- `timestamp`: When the step ran (RFC 3339).
 - `cli_hash`: SHA512 hash of the command line `cryl` was started with, before
   the sandbox.
 - `working_directory_hash`: SHA512 hash of the canonical working directory
@@ -134,6 +133,15 @@ Arguments:
 - `path` (`path`): Where to write the manifest.
 - `format` (`"json"`, `"yaml"` or `"toml"`, optional): The format of the
   manifest. Without it, the extension of `path` decides.
+- `state` (`StateFile`, optional): As in the other steps that make secrets, with
+  the `state` of the specification as the default.
+
+The manifest is made from every file of the working directory, also the ones the
+state does not keep track of, so it is made again at the end of every run, from
+the files as they end, wherever it is in the specification. It has no time in
+it, so it only changes when what it hashes does, and the hashes of how `cryl`
+was started are the ones of the last run. Manifests of subdirectories are made
+before the ones above them, so those hash them as they end.
 
 ## Writing files
 
