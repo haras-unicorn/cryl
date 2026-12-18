@@ -224,6 +224,79 @@
         "listing"
       ]
     },
+    "ShareArguments": {
+      "description": "Move a key to and from Shamir shares, in the `direction` it says.\n\nOn `export`, the key is split into shares, saved as `<prefix>-0`,\n`<prefix>-1` and so on, and any `threshold` of them rebuild the key. The key\nis trimmed before it is split, because `ssss` trims only its end. Shares of\ndifferent splits do not combine, so the shares are kept only when all of\nthem exist, and some missing is an error. The state keeps track of the first\nshare, as `<prefix>-0`, and the shares are made from the key. It needs\n`prefix` and `count`.\n\nOn `import`, the key is rebuilt from the shares in `shares`, at least\n`threshold` of them, and it ends with a newline, so SSH keys keep working.\nThe state keeps track of the key, and it is made from the shares. It needs\n`shares`.",
+      "type": "object",
+      "properties": {
+        "count": {
+          "description": "Number of shares. Only for `export`, which needs it.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "direction": {
+          "description": "Whether to rebuild a key from shares (`import`) or to split one into\nshares (`export`)",
+          "$ref": "#/$defs/Direction"
+        },
+        "key": {
+          "description": "Path of the key to split on `export`, and of the rebuilt key, readable\nonly by the owner, on `import`",
+          "type": "string"
+        },
+        "lifetime": {
+          "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lifetime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "prefix": {
+          "description": "Path prefix of the shares. Only for `export`, which needs it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "shares": {
+          "description": "Paths of the shares, at least `threshold` of them. Only for `import`,\nwhich needs it.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "state": {
+          "description": "The state file the secret is kept track of in, which is the `state` of\nthe specification if it has one. One of the two is needed.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StateFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "threshold": {
+          "description": "Number of shares that rebuild the key",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "direction",
+        "key",
+        "threshold"
+      ]
+    },
     "SopsArguments": {
       "description": "Move secrets between files and a SOPS file, in the `direction` it says.\n\nThe keys of the SOPS file are the paths of the files with `-` between their\nparts, or the map keys, in both directions. Nothing is trimmed.\n\nOn `export`, the listed files are collected into a YAML file, which is\nencrypted for the age keys in `keys`. The plain file is kept as long as the\nstate says so, and a missing encrypted file is made from it, so the two\nalways match. The state keeps track of the plain file, which is made from\nthe files with the keys and the listed files, and with a flat or deep\nlisting also from the files that show up in the listing later. It needs\n`private`, and has a `lifetime`.\n\nOn `import`, the SOPS file is decrypted with the age keys in `keys`, and\nthe secrets the listing picks are written as files. The keys are tried one\nafter another, and it is an error only when none of them decrypts the file.\n`flat` and `deep` write all the secrets as files named by their keys, a\n`list` writes the secrets of the paths in it to those paths, and a `map`\nwrites the secrets of its keys to the paths it has. A secret written to a\nfile is kept track of as a part of the SOPS file, when the state keeps track\nof that, so what is made from it follows the file. It has `allow_fail`.",
       "type": "object",
@@ -573,29 +646,15 @@
           ]
         },
         {
-          "description": "The `key-split` step",
+          "description": "The `share` step",
           "type": "object",
           "properties": {
             "step": {
               "type": "string",
-              "const": "key-split"
+              "const": "share"
             }
           },
-          "$ref": "#/$defs/TrackedKeySplitArguments",
-          "required": [
-            "step"
-          ]
-        },
-        {
-          "description": "The `key-combine` step",
-          "type": "object",
-          "properties": {
-            "step": {
-              "type": "string",
-              "const": "key-combine"
-            }
-          },
-          "$ref": "#/$defs/TrackedKeyCombineArguments",
+          "$ref": "#/$defs/ShareArguments",
           "required": [
             "step"
           ]
@@ -966,110 +1025,6 @@
       },
       "required": [
         "name"
-      ]
-    },
-    "TrackedKeyCombineArguments": {
-      "description": "Rebuild a key from the Shamir shares `key-split` made. The key ends with a\nnewline, see `key-split`.",
-      "type": "object",
-      "properties": {
-        "key": {
-          "description": "Path of the rebuilt key, readable only by the owner",
-          "type": "string"
-        },
-        "lifetime": {
-          "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`. Without it, the secret does not expire.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Lifetime"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "shares": {
-          "description": "Paths of the shares, at least `threshold` of them",
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "state": {
-          "description": "The state file this secret is kept track of in, which is the `state` of\nthe specification if it has one. One of the two is needed.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/StateFile"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "threshold": {
-          "description": "Number of shares that rebuild the key, as given to `key-split`",
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0
-        }
-      },
-      "required": [
-        "key",
-        "threshold",
-        "shares"
-      ]
-    },
-    "TrackedKeySplitArguments": {
-      "description": "Split a key into Shamir shares, saved as `<prefix>-0`, `<prefix>-1` and so\non. Any `threshold` of them rebuild the key with `key-combine`.\n\nThe key is trimmed before it is split, because `ssss` trims only its end,\nand `key-combine` ends the key with a newline, so SSH keys keep working.\nShares of different splits do not combine, so the shares are kept only\nwhen all of them exist, and some missing is an error. The state keeps track\nof the first share, as `<prefix>-0`, and the shares are made from the key.",
-      "type": "object",
-      "properties": {
-        "key": {
-          "description": "Path of the key to split",
-          "type": "string"
-        },
-        "lifetime": {
-          "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`. Without it, the secret does not expire.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Lifetime"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "prefix": {
-          "description": "Path prefix of the shares",
-          "type": "string"
-        },
-        "shares": {
-          "description": "Number of shares",
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0
-        },
-        "state": {
-          "description": "The state file this secret is kept track of in, which is the `state` of\nthe specification if it has one. One of the two is needed.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/StateFile"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "threshold": {
-          "description": "Number of shares that rebuild the key",
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0
-        }
-      },
-      "required": [
-        "key",
-        "prefix",
-        "threshold",
-        "shares"
       ]
     },
     "TrackedManifestArguments": {

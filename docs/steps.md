@@ -302,9 +302,23 @@ Generates a CephFS key.
 
 ## Secret sharing
 
-Splits a key into [Shamir] shares and rebuilds it from them.
+### share
 
-### key-split
+Splits a key into [Shamir] shares and rebuilds it from them, in the `direction`
+it says. As in `sops`, some arguments are for one direction only, and it is an
+error to give the other one.
+
+Arguments of both directions:
+
+- `direction` (`"export"` or `"import"`): `export` splits the key, and `import`
+  rebuilds it.
+- `key` (`path`): The key to split on `export`, and the rebuilt key, readable
+  only by its owner, on `import`.
+- `threshold` (`int`): The number of shares that rebuild the key.
+- `state` (`StateFile`, optional), `lifetime` (`string`, optional): As in the
+  other steps that make secrets.
+
+#### export
 
 Saves the shares as `<prefix>-0`, `<prefix>-1` and so on. Any `threshold` of
 them rebuild the key. The key is trimmed before it is split. Shares of different
@@ -312,20 +326,16 @@ splits do not combine, so the shares are kept only when all of them exist, and
 some missing is an error. They are tracked by the first one, `<prefix>-0`: mark
 it as leaked to split again.
 
-- `key` (`path`): The key to split.
 - `prefix` (`path`): The path prefix of the shares.
-- `threshold` (`int`): The number of shares that rebuild the key.
-- `shares` (`int`): The number of shares.
+- `count` (`int`): The number of shares.
 
-### key-combine
+#### import
 
-Rebuilds a key from the shares `key-split` made. The key ends with a newline, so
-SSH keys keep working.
+Rebuilds the key from the shares. The key ends with a newline, so SSH keys keep
+working.
 
-- `key` (`path`): The rebuilt key.
-- `shares` (`list<path>`): The share files, at least `threshold` of them.
-- `threshold` (`int`): The number of shares that rebuild the key, as it was
-  given to `key-split`.
+- `shares` (`list<path>`): The share files, at least `threshold` of them. On the
+  command line they are separated by commas.
 
 ## SOPS
 

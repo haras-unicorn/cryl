@@ -8,8 +8,6 @@ pub mod data;
 pub mod env;
 pub mod id;
 pub mod key;
-pub mod key_combine;
-pub mod key_split;
 pub mod manifest;
 pub mod mustache;
 pub mod openbao;
@@ -17,6 +15,7 @@ pub mod password;
 pub mod password_crypt3;
 pub mod pin;
 pub mod script;
+pub mod share;
 pub mod sops;
 pub mod ssh_key;
 pub mod text;
@@ -150,8 +149,7 @@ steps! {
   "ssh-key" => SshKey(Tracked<ssh_key::SshKey>),
   "wireguard-key" => WireguardKey(Tracked<wireguard_key::WireguardKey>),
   "ceph-key" => CephKey(Tracked<ceph_key::CephKey>),
-  "key-split" => KeySplit(Tracked<key_split::KeySplit>),
-  "key-combine" => KeyCombine(Tracked<key_combine::KeyCombine>),
+  "share" => Share(share::Share),
   "sops" => Sops(sops::Sops),
   "tls-root" => TlsRoot(Tracked<tls_root::TlsRoot>),
   "tls-intermediary" => TlsIntermediary(Tracked<tls_intermediary::TlsIntermediary>),
