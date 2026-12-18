@@ -6,20 +6,29 @@ use common::Workspace;
 use predicates::str::contains;
 use serde_json::{Value, json};
 
-/// Make an age key, collect a secret in a SOPS file, and then, in a new
-/// working directory with only the private key and the encrypted file copied
-/// into it, decrypt the secret into `restored/restored`
+/// The plain file the tests encrypt: a `yaml` file with the secret in it
+fn plain_file(secret: &str) -> Value {
+  json!({
+    "step": "yaml",
+    "name": "secrets.yaml",
+    "value": { "SECRET": format!("<<cryl:file:{secret}>>") }
+  })
+}
+
+/// Make an age key, put a secret in a SOPS file, and then, in a new working
+/// directory with only the private key and the encrypted file copied into it,
+/// decrypt the secret into `restored/restored`
 fn round_trip() -> Vec<Value> {
   vec![
     json!({ "step": "age-key", "public": "age.pub", "private": "age" }),
     json!({ "step": "text", "name": "secret", "text": "kept safe" }),
+    plain_file("secret"),
     json!({
       "step": "sops",
       "direction": "export",
       "keys": ["age.pub"],
       "public": "secrets.enc.yaml",
-      "private": "secrets.yaml",
-      "secrets": { "type": "map", "value": { "SECRET": "secret" } }
+      "private": "secrets.yaml"
     }),
     json!({ "step": "working-directory", "path": "restored" }),
     json!({
@@ -36,7 +45,13 @@ fn round_trip() -> Vec<Value> {
       "direction": "import",
       "keys": ["age"],
       "public": "secrets.enc.yaml",
-      "secrets": { "type": "map", "value": { "SECRET": "restored" } }
+      "private": "secrets.yaml"
+    }),
+    json!({
+      "step": "yaml",
+      "direction": "import",
+      "name": "secrets.yaml",
+      "value": { "SECRET": "<<cryl:file:restored>>" }
     }),
   ]
 }
@@ -93,7 +108,7 @@ fn test_sops_import_allow_fail_on_the_first_run() -> anyhow::Result<()> {
       "direction": "import",
       "keys": ["age"],
       "public": "secrets.enc.yaml",
-      "secrets": { "type": "deep" },
+      "private": "secrets.yaml",
       "allow_fail": allow_fail
     })
   };
@@ -112,14 +127,14 @@ fn test_sops_import_allow_fail_on_the_first_run() -> anyhow::Result<()> {
 fn test_sops_import_with_the_wrong_key_fails() -> anyhow::Result<()> {
   let workspace = Workspace::new()?;
   let mut steps = round_trip();
-  steps.truncate(3);
+  steps.truncate(4);
   steps.push(json!({ "step": "age-key", "public": "o.pub", "private": "o" }));
   steps.push(json!({
     "step": "sops",
     "direction": "import",
     "keys": ["o"],
     "public": "secrets.enc.yaml",
-    "secrets": { "type": "deep" },
+    "private": "decrypted.yaml",
     "allow_fail": true
   }));
   let spec = workspace.spec(json!(steps))?;
@@ -130,15 +145,54 @@ fn test_sops_import_with_the_wrong_key_fails() -> anyhow::Result<()> {
     .failure()
     .stderr(contains("Failed to get the data key"));
 
-  assert!(!workspace.work("SECRET").exists());
+  assert!(!workspace.work("decrypted.yaml").exists());
+  Ok(())
+}
+
+/// The formats come from the extensions, or from the arguments when those say
+/// nothing: a `toml` file in a `json` SOPS file
+#[test]
+fn test_sops_formats() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let spec = workspace.spec(json!([
+    { "step": "age-key", "public": "age.pub", "private": "age" },
+    { "step": "text", "name": "secrets.toml", "text": "KEY = \"toml\"\n" },
+    {
+      "step": "sops",
+      "direction": "export",
+      "keys": ["age.pub"],
+      "public": "secrets.enc",
+      "public_format": "json",
+      "private": "secrets.toml"
+    },
+    { "step": "text", "name": "secrets.toml", "text": "" },
+    {
+      "step": "sops",
+      "direction": "import",
+      "keys": ["age"],
+      "public": "secrets.enc",
+      "public_format": "json",
+      "private": "restored.toml"
+    }
+  ]))?;
+
+  workspace.run(&spec).assert().success();
+
+  assert!(workspace.read("secrets.enc")?.contains("\"sops\""));
+  assert_eq!(workspace.read("restored.toml")?, "KEY = \"toml\"\n");
   Ok(())
 }
 
 /// A state file kept in a SOPS file is the state of the next run: what the
 /// first run made is kept, and not made again. The state in the file is the one
-/// the first run ended with, so it also has the `sops` step itself.
+/// the first run ended with, so it also has the `sops` step itself, and a
+/// second run that changes nothing leaves the SOPS file as it is.
 #[test]
 fn test_the_state_can_be_kept_in_sops() -> anyhow::Result<()> {
+  let template = json!({
+    "KEY": "<<cryl:file:key>>",
+    "STATE": "<<cryl:file:state.toml>>"
+  });
   let first = Workspace::new()?;
   let spec = first.spec_text(
     "spec.json",
@@ -147,16 +201,13 @@ fn test_the_state_can_be_kept_in_sops() -> anyhow::Result<()> {
       "steps": [
         { "step": "age-key", "public": "age.pub", "private": "age" },
         { "step": "key", "name": "key" },
+        { "step": "yaml", "name": "secrets.yaml", "value": template },
         {
           "step": "sops",
           "direction": "export",
           "keys": ["age.pub"],
           "public": "secrets.enc.yaml",
-          "private": "secrets.yaml",
-          "secrets": {
-            "type": "map",
-            "value": { "KEY": "key", "STATE": "state.toml" }
-          }
+          "private": "secrets.yaml"
         }
       ]
     })
@@ -166,6 +217,7 @@ fn test_the_state_can_be_kept_in_sops() -> anyhow::Result<()> {
 
   let second = Workspace::new()?;
   second.write("age", &first.read("age")?)?;
+  second.write("age.pub", &first.read("age.pub")?)?;
   second.write("secrets.enc.yaml", &first.read("secrets.enc.yaml")?)?;
   let spec = second.spec_text(
     "spec.json",
@@ -177,42 +229,62 @@ fn test_the_state_can_be_kept_in_sops() -> anyhow::Result<()> {
           "direction": "import",
           "keys": ["age"],
           "public": "secrets.enc.yaml",
-          "secrets": {
-            "type": "map",
-            "value": { "KEY": "key", "STATE": "state.toml" }
-          }
+          "private": "secrets.yaml"
         },
-        { "step": "key", "name": "key" }
+        {
+          "step": "yaml",
+          "direction": "import",
+          "name": "secrets.yaml",
+          "value": template
+        },
+        { "step": "key", "name": "key" },
+        { "step": "yaml", "name": "secrets.yaml", "value": template },
+        {
+          "step": "sops",
+          "direction": "export",
+          "keys": ["age.pub"],
+          "public": "secrets.enc.yaml",
+          "private": "secrets.yaml"
+        }
       ]
     })
     .to_string(),
   )?;
+  let encrypted = second.read("secrets.enc.yaml")?;
   second.run(&spec).assert().success();
 
   assert_eq!(second.read("key")?, first.read("key")?);
   let state: toml::Table = second.read("state.toml")?.parse()?;
   assert!(state["files"]["secrets.yaml"].is_table());
   assert!(state["files"]["key"].is_table());
+  assert_eq!(second.read("state.toml")?, first.read("state.toml")?);
+  assert_eq!(second.read("secrets.enc.yaml")?, encrypted);
   Ok(())
 }
 
-/// `cryl step sops` takes the direction, and the keys as an option
+/// `cryl step sops` takes the direction, the two files, and the keys as an
+/// option
 #[test]
 fn test_sops_step_command() -> anyhow::Result<()> {
   let workspace = Workspace::new()?;
   let mut steps = round_trip();
-  steps.truncate(3);
+  steps.truncate(4);
   let spec = workspace.spec(json!(steps))?;
   workspace.run(&spec).assert().success();
 
   workspace
     .cryl()
-    .args(["step", "sops", "import", "secrets.enc.yaml", "json", "-"])
+    .args([
+      "step",
+      "sops",
+      "import",
+      "secrets.enc.yaml",
+      "from-command.yaml",
+    ])
     .args(["--keys", "age"])
-    .write_stdin(r#"{ "type": "map", "value": { "SECRET": "from-command" } }"#)
     .assert()
     .success();
 
-  assert_eq!(workspace.read("from-command")?, "kept safe");
+  assert!(workspace.read("from-command.yaml")?.contains("kept safe"));
   Ok(())
 }

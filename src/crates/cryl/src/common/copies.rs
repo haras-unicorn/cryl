@@ -24,7 +24,8 @@ pub struct Copied {
 ///
 /// This runs after the files are written, so that a copy of the state file
 /// itself is the state that is written to. Copies outside the working
-/// directory and copies of files the state does not know are left alone.
+/// directory, copies of files the state does not know and the state file
+/// itself, which keeps no track of itself, are left alone.
 pub fn keep_track<C: Context>(
   context: &C,
   state: Option<&StateFile>,
@@ -42,8 +43,9 @@ pub fn keep_track<C: Context>(
       .strip_prefix(working_directory)
       .is_ok_and(|relative| relative_inside(relative).is_ok())
   };
+  let state_file = working_directory.join(file.path());
   for copied in copies {
-    if !inside(&copied.to) {
+    if !inside(&copied.to) || copied.to == state_file {
       continue;
     }
     let from = key(&copied.from);

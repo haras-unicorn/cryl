@@ -47,18 +47,16 @@ the following:
   ```
 
 - `map`: the files in the map values, under the map keys. It is an error if one
-  is missing. A step decides what a key becomes. For example, in `sops` it is a
-  key of the YAML file, and in `copy` it is the path the file gets on the other
-  side.
+  is missing. A step decides what a key becomes. For example, in `copy` it is
+  the path the file gets on the other side.
 
   ```toml
   listing = { type = "map", value = { key1 = "file1", key2 = "subdir/file2" } }
   ```
 
-Steps that turn files into names make them from the paths, but each in its own
-way: `env` and `mustache` join the parts with `_` and upper case them (so
-`subdir/file1` is `SUBDIR_FILE1`), and `sops` joins them with `-`. A `map`
-listing leaves the keys as they are.
+Steps that turn files into names make them from the paths: `env` and `mustache`
+join the parts with `_` and upper case them (so `subdir/file1` is
+`SUBDIR_FILE1`). A `map` listing leaves the keys as they are.
 
 ## Files
 
@@ -383,9 +381,11 @@ working.
 
 ### sops
 
-Moves secrets between files and a YAML file encrypted with [SOPS], in the
-`direction` it says. In both directions the keys of the YAML file are the paths
-with `-` between their parts, or the map keys, and nothing is trimmed.
+Moves a plain file, in `json`, `yaml` or `toml`, to and from a file encrypted
+with [SOPS], in the `direction` it says. It does not collect secrets itself: the
+plain file is made by another step, usually a `json`, `yaml` or `toml` step with
+the secrets in it as placeholders, see
+[json, yaml and toml](#json-yaml-and-toml).
 
 Arguments of both directions:
 
@@ -396,9 +396,15 @@ Arguments of both directions:
   private keys to decrypt with. Usually they are the `public` and the `private`
   files of `age-key` steps. Every line of a file that is not empty or a comment
   is a key.
-- `public` (`path`): The encrypted YAML file.
-- `secrets` (`DirectoryListing`): The files that become the secrets on `export`,
-  and the files the secrets are written to on `import`.
+- `public` (`path`): The encrypted file.
+- `public_format` (`"json"` or `"yaml"`, optional): The format of the encrypted
+  file. Without it, the extension of `public` decides. SOPS can not write
+  `toml`.
+- `private` (`path`): The plain file, readable only by its owner: what is
+  encrypted on `export`, and what is written on `import`.
+- `private_format` (`"json"`, `"yaml"` or `"toml"`, optional): The format of the
+  plain file. Without it, the extension of `private` decides. A `toml` file is
+  encrypted whole, because SOPS does not know `toml`.
 - `state` (`StateFile`, optional): The state file the step is kept track of in.
   Without it, the `state` of the specification.
 
@@ -407,38 +413,72 @@ give them to the other one.
 
 #### export
 
-Collects the listed files into a YAML file, and encrypts it for all the
-recipients, so any one of their private keys decrypts it. It is made again
-whenever a file it collects changes, and it is always made again as a whole,
-with a new plain file. It makes a secret, so it needs a `state`.
+Encrypts the plain file for all the recipients, so any one of their private keys
+decrypts it. It is made from the plain file, so it is made again when that
+changes. It makes a secret, so it needs a `state`.
 
-- `private` (`path`): The plain YAML file.
-- `lifetime` (`string`, optional): How long the plain file lasts before it is
-  made again.
+Encrypting gives a different file every time, so it is made again only when what
+is in the plain file is not what it was. A plain file that has the state in it
+is only known at the end of the run, see
+[Renewal](./renewal.md#the-state-file-as-a-source), and the encrypted file is
+made again then, and only if the state changed, so a Git diff of it only shows
+real changes.
 
-The `private` file contains the secrets in plain text, so handle it with care.
+- `lifetime` (`string`, optional): How long the encrypted file lasts before it
+  is made again.
+
+The plain file contains the secrets in plain text, so handle it with care.
 
 #### import
 
-The inverse of `export`: decrypts the file and writes the secrets in it as files
-in the working directory, and nowhere else. All the keys are tried, and it is an
-error only when none of them decrypts the file. The listing picks the secrets as
-it does for `export`:
-
-- `flat` and `deep` write all the secrets, each to a file named by its key.
-- `list` writes the secret of each path, with `-` between its parts, to that
-  path.
-- `map` writes the secret of each key to the path it maps to.
+The inverse of `export`: decrypts the file and writes the plain file to
+`private`, in the working directory and nowhere else. All the keys are tried,
+and it is an error only when none of them decrypts the file. The plain file is
+the input of what reads it, usually a `json`, `yaml` or `toml` step with
+`direction = "import"`, which writes the secrets in it to their files.
 
 This direction makes no secret. Like `copy`, it writes down in the `state` the
-files it writes as parts of the encrypted file, when the state keeps track of
-that file, so what is made from them follows it. See
-[Renewal](./renewal.md#copies). Without a `state`, it writes nothing down.
+plain file as part of the encrypted file, when the state keeps track of that
+file, so what is made from it follows it. See [Renewal](./renewal.md#copies).
+Without a `state`, it writes nothing down.
 
 - `allow_fail` (`boolean`, `= false`): Succeed without writing when the
-  encrypted file is missing, or when a listed secret is not in it. Useful on the
-  first run, when nothing exists yet. A file that none of the keys decrypts is
-  an error all the same.
+  encrypted file is missing. Useful on the first run, when nothing exists yet. A
+  file that none of the keys decrypts is an error all the same.
+
+The state of a run can be kept in a SOPS file by putting it in the plain file
+with a placeholder, and getting it back the same way:
+
+```toml
+[[steps]]
+step = "sops"
+direction = "import"
+keys = ["age"]
+public = "secrets.enc.yaml"
+private = "secrets.yaml"
+allow_fail = true
+
+[[steps]]
+step = "yaml"
+direction = "import"
+name = "secrets.yaml"
+value = { STATE = "<<cryl:file:state.toml>>", KEY = "<<cryl:file:key>>" }
+allow_fail = true
+
+# the steps that make the secrets
+
+[[steps]]
+step = "yaml"
+name = "secrets.yaml"
+value = { STATE = "<<cryl:file:state.toml>>", KEY = "<<cryl:file:key>>" }
+
+[[steps]]
+step = "sops"
+direction = "export"
+keys = ["age.pub"]
+public = "secrets.enc.yaml"
+private = "secrets.yaml"
+```
 
 ## TLS
 

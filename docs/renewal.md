@@ -85,7 +85,7 @@ On the command line, `cryl step` takes `--state`, `--state-format` and
 
 The steps that do not make secrets, `copy`, `openbao` and `working-directory`,
 have no state of their own. `copy` writes down its copies in the state, and so
-does `sops` when it imports, see below.
+do `sops` and the data steps when they import, see below.
 
 ## When a secret is made again
 
@@ -142,13 +142,16 @@ state, like imports, and copies out of the working directory are not written
 down. `copy` uses the state of the specification, or its own `state`, and
 without either it writes nothing down.
 
-`sops` does the same when it imports: the files it writes are copies of the
-encrypted file, so if the state keeps track of that file (it does when a `sops`
-step exported it), they are written down as parts of its secret. It is coarse on
-purpose, because the state does not know which secret came from which file. If
-that secret is made again, what is made from the imported files is too.
-`openbao` writes nothing down, because a path in OpenBao is not a file in the
-state.
+`sops` and the `json`, `yaml` and `toml` steps do the same when they import: the
+files they write are copies of the file they read, so if the state keeps track
+of that file (it does when a `sops` step exported it), they are written down as
+parts of its secret. It is coarse on purpose, because the state does not know
+which secret came from which file. If that secret is made again, what is made
+from the imported files is too. A file the state already has as a secret of its
+own is left as it is, and so is the state file itself, which keeps no track of
+itself. That is the case when the state comes back from a SOPS file that holds
+the secrets in it. `openbao` writes nothing down, because a path in OpenBao is
+not a file in the state.
 
 This also means the state file can be copied and exported like any other file,
 because `copy` is not a step that is kept track of in it. It can also be kept in
@@ -169,9 +172,9 @@ specification, and writing them down again changes nothing in the state. A step
 kept from earlier runs is made again too, because the state can have changed.
 
 Such a step is made from its listing on every run, so unlike the others it also
-sees files that are not in the state. A `sops` export that collects the state
-encrypts again only when the content changed, so its encrypted file stays as it
-is when nothing did, and a Git diff of it only shows real changes.
+sees files that are not in the state. A `sops` export of a file that has the
+state in it encrypts again only when the content changed, so its encrypted file
+stays as it is when nothing did, and a Git diff of it only shows real changes.
 
 ### Things to know
 
@@ -179,7 +182,7 @@ is when nothing did, and a Git diff of it only shows real changes.
   besides its secret is part of the secret. Files a step reads and writes in its
   own scratch directory do not count. The one exception is `script`: its Nushell
   code reads and writes files on its own, so `cryl` does not see them.
-- A step that lists files with `flat` or `deep`, like `sops`, is made from the
+- A step that lists files with `flat` or `deep`, like `env`, is made from the
   files in the state that were in the listing. It is made again when one of them
   changes or is gone, and when a new one shows up.
 - Files that are not in the state do not take part. A file that was imported

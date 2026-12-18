@@ -360,7 +360,18 @@ impl State {
   /// the files made from the copy follow the original. Its version goes up
   /// only when the original changed since the last copy, and the return says
   /// whether it did.
+  ///
+  /// A file the state already has as a secret of its own is not a copy: it is
+  /// the secret a step made, that this run read back from somewhere else, as
+  /// when the state itself comes from a file that holds the secrets in it. It
+  /// stays as it is, and so does what is made from it.
   pub fn record_copy(&mut self, path: &str, source: &str) -> bool {
+    let own = self
+      .entry(path)
+      .is_some_and(|entry| entry.part_of.is_none());
+    if own {
+      return false;
+    }
     let inputs = self.versions_of(&[source]);
     let owner = self.owner(source).to_string();
     let unchanged = self.entry(path).is_some_and(|entry| {
@@ -637,6 +648,9 @@ mod tests {
   -> anyhow::Result<()> {
     let mut state = State::default();
     state.record("key", &[], &[], None, start())?;
+    state.record("own", &[], &[], None, start())?;
+    assert!(!state.record_copy("own", "key"));
+    assert_eq!(state.owner("own"), "own");
     assert!(state.record_copy("copy", "key"));
     assert!(!state.record_copy("copy", "key"));
     state.record("user", &["copy"], &[], None, start())?;

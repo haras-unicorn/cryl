@@ -353,11 +353,11 @@
       ]
     },
     "SopsArguments": {
-      "description": "Move secrets between files and a SOPS file, in the `direction` it says.\n\nThe keys of the SOPS file are the paths of the files with `-` between their\nparts, or the map keys, in both directions. Nothing is trimmed.\n\nOn `export`, the listed files are collected into a YAML file, which is\nencrypted for the age keys in `keys`. The plain file is kept as long as the\nstate says so, and a missing encrypted file is made from it, so the two\nalways match. The state keeps track of the plain file, which is made from\nthe files with the keys and the listed files, and with a flat or deep\nlisting also from the files that show up in the listing later. It needs\n`private`, and has a `lifetime`.\n\nOn `import`, the SOPS file is decrypted with the age keys in `keys`, and\nthe secrets the listing picks are written as files. The keys are tried one\nafter another, and it is an error only when none of them decrypts the file.\n`flat` and `deep` write all the secrets as files named by their keys, a\n`list` writes the secrets of the paths in it to those paths, and a `map`\nwrites the secrets of its keys to the paths it has. A secret written to a\nfile is kept track of as a part of the SOPS file, when the state keeps track\nof that, so what is made from it follows the file. It has `allow_fail`.",
+      "description": "Move a plain file, in `json`, `yaml` or `toml`, to and from a SOPS file, in\nthe `direction` it says. The plain file is made by another step, like a\ndata step with files in it.\n\nOn `export`, the plain file at `private` is encrypted for the age keys in\n`keys` into the file at `public`. The state keeps track of the encrypted\nfile, which is made from the plain one, and it has a `lifetime`. When the\nplain file depends on the state file, the plain file has changed by the\nend of the run, and the encrypted file is made again then, and only then.\n\nOn `import`, the SOPS file at `public` is decrypted with the age keys in\n`keys`, and written to `private`. The keys are tried one after another, and\nit is an error only when none of them decrypts the file. The plain file is\nkept track of as a part of the SOPS file, when the state keeps track of\nthat, so what is made from it follows the file. It has `allow_fail`.\n\nSOPS does not know `toml`, so a plain `toml` file is encrypted whole, and\nthe SOPS file can only be `json` or `yaml`.",
       "type": "object",
       "properties": {
         "allow_fail": {
-          "description": "Succeed without writing when the encrypted file is missing, or when a\nlisted secret is not in it. A file that no key decrypts is still an\nerror. Only for `import`.",
+          "description": "Succeed without writing when the encrypted file is missing. A file that\nno key decrypts is still an error. Only for `import`.",
           "type": "boolean",
           "default": false
         },
@@ -373,7 +373,7 @@
           }
         },
         "lifetime": {
-          "description": "How long the plain file lasts before it is made again, like `30d` or\n`1 year 6 months`. Only for `export`.",
+          "description": "How long the encrypted file lasts before it is made again, like `30d` or\n`1 year 6 months`. Only for `export`.",
           "anyOf": [
             {
               "$ref": "#/$defs/Lifetime"
@@ -384,22 +384,37 @@
           ]
         },
         "private": {
-          "description": "Path of the plain YAML file, readable only by the owner. Only for\n`export`, which needs it.",
-          "type": [
-            "string",
-            "null"
+          "description": "Path of the plain file, readable only by the owner: what is encrypted on\n`export`, and what is written on `import`",
+          "type": "string"
+        },
+        "private_format": {
+          "description": "Format of the plain file. Without it, the extension of `private`\ndecides.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Format"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "public": {
-          "description": "Path of the encrypted YAML file, readable by everyone",
+          "description": "Path of the encrypted file, readable by everyone",
           "type": "string"
         },
-        "secrets": {
-          "description": "The files whose content become the secrets on `export`, and the files\nthe secrets are written to on `import`",
-          "$ref": "#/$defs/DirectoryListing"
+        "public_format": {
+          "description": "Format of the encrypted file, `json` or `yaml`. Without it, the extension\nof `public` decides.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Format"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "state": {
-          "description": "The state file the plain file is kept track of in on `export`, and the\nfiles written on `import`. It is the `state` of the specification if it\nhas one. `export` needs one of the two, and `import` writes nothing down\nwithout either.",
+          "description": "The state file the encrypted file is kept track of in on `export`, and\nthe plain file on `import`. It is the `state` of the specification if it\nhas one. `export` needs one of the two, and `import` writes nothing down\nwithout either.",
           "anyOf": [
             {
               "$ref": "#/$defs/StateFile"
@@ -414,7 +429,7 @@
         "direction",
         "keys",
         "public",
-        "secrets"
+        "private"
       ]
     },
     "Specified": {
