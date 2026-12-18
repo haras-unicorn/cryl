@@ -390,7 +390,8 @@ fn test_a_deep_listing_follows_the_secrets_in_it() -> anyhow::Result<()> {
 }
 
 /// A step made from the state file has the state as it ends, with an entry
-/// for the step itself, and not the one it read before it was written down
+/// for the step itself and for the steps after it, and not the one it read
+/// before it was written down
 #[test]
 fn test_a_step_made_from_the_state_has_itself_in_it() -> anyhow::Result<()> {
   let workspace = Workspace::new()?;
@@ -404,20 +405,26 @@ fn test_a_step_made_from_the_state_has_itself_in_it() -> anyhow::Result<()> {
         "template": "{{{state}}}",
         "listing": { "type": "map", "value": { "state": "state.toml" } }
       },
+      {
+        "step": "mustache",
+        "name": "copy-of-copy",
+        "template": "{{{copy}}}",
+        "listing": { "type": "map", "value": { "copy": "copy-of-state" } }
+      },
       key("later")
     ]),
   )?;
 
-  workspace.run(&spec).assert().success();
-  let copy: toml::Table = workspace.read("copy-of-state")?.parse()?;
-  assert!(version(&copy, "copy-of-state").is_some());
-  assert!(version(&copy, "later").is_none());
+  for _ in 0..2 {
+    workspace.run(&spec).assert().success();
 
-  workspace.run(&spec).assert().success();
-  assert_eq!(
-    workspace.read("copy-of-state")?,
-    workspace.read("state.toml")?
-  );
+    let copy: toml::Table = workspace.read("copy-of-state")?.parse()?;
+    assert!(version(&copy, "copy-of-state").is_some());
+    assert!(version(&copy, "later").is_some());
+    let state = workspace.read("state.toml")?;
+    assert_eq!(workspace.read("copy-of-state")?, state);
+    assert_eq!(workspace.read("copy-of-copy")?, state);
+  }
   Ok(())
 }
 

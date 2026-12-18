@@ -110,8 +110,16 @@ fn run(
   )?;
   let context = DiskContext::new(settings.allow_script, invocation)
     .with_state(specification.state);
+  let start = context.current_directory()?;
+  let mut prepared = Vec::new();
   for step in specification.steps {
+    let step = step.prepare();
     step.run(&context, settings.dry_run)?;
+    prepared.push(step);
+  }
+  context.enter(&start)?;
+  for step in &prepared {
+    step.settle(&context)?;
   }
   Ok(())
 }

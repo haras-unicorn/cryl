@@ -140,6 +140,18 @@ pub struct Sops {
   arguments: Arguments,
 }
 
+impl Sops {
+  /// The export direction, which makes a secret
+  fn exporting(&self) -> CrylResult<Tracked<Encrypt>> {
+    let arguments = &self.arguments;
+    Ok(Tracked::<Encrypt>::new(TrackedArguments {
+      step: arguments.export()?,
+      state: arguments.state.clone(),
+      lifetime: arguments.lifetime,
+    }))
+  }
+}
+
 impl Step for Sops {
   type Schema = Arguments;
   type Command = Command;
@@ -153,12 +165,14 @@ impl Step for Sops {
     let arguments = &self.arguments;
     match arguments.direction {
       Direction::Import => Decrypt::new(arguments.import()?).run(context),
-      Direction::Export => Tracked::<Encrypt>::new(TrackedArguments {
-        step: arguments.export()?,
-        state: arguments.state.clone(),
-        lifetime: arguments.lifetime,
-      })
-      .run(context),
+      Direction::Export => self.exporting()?.run(context),
+    }
+  }
+
+  fn settle<C: Context>(&self, context: &C) -> CrylResult<()> {
+    match self.arguments.direction {
+      Direction::Import => Ok(()),
+      Direction::Export => self.exporting()?.settle(context),
     }
   }
 
@@ -923,6 +937,7 @@ mod tests {
     let step = export_with_state()?;
 
     step.run(&DiskContext::default())?;
+    step.settle(&DiskContext::default())?;
 
     let exported = &decrypted("keys/age")?["STATE"];
     assert_eq!(*exported, std::fs::read_to_string("state.toml")?);
@@ -939,10 +954,12 @@ mod tests {
     let _temp = TempCurrentDir::new()?;
     let step = export_with_state()?;
     step.run(&DiskContext::default())?;
+    step.settle(&DiskContext::default())?;
     let encrypted = std::fs::read("out/secrets.enc.yaml")?;
     let state = std::fs::read("state.toml")?;
 
     step.run(&DiskContext::default())?;
+    step.settle(&DiskContext::default())?;
 
     assert_eq!(std::fs::read("out/secrets.enc.yaml")?, encrypted);
     assert_eq!(std::fs::read("state.toml")?, state);
@@ -956,6 +973,7 @@ mod tests {
     let _temp = TempCurrentDir::new()?;
     let step = export_with_state()?;
     step.run(&DiskContext::default())?;
+    step.settle(&DiskContext::default())?;
     let context = DiskContext::default();
     let file = StateFile::new(PathBuf::from("state.toml"), None);
     let mut state = State::load(&context, &file)?;
@@ -963,6 +981,7 @@ mod tests {
     state.store(&context, &file)?;
 
     step.run(&context)?;
+    step.settle(&context)?;
 
     let exported = &decrypted("keys/age")?["STATE"];
     assert!(

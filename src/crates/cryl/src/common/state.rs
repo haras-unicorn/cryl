@@ -22,6 +22,14 @@ use crate::common::{
   deserialize, serialize,
 };
 
+/// The input of a file that depends on the state file, by reading it or by
+/// being made from a file that does. The state file does not keep track of
+/// itself, so this input has no version to compare: it only says that the
+/// file is written again at the end of a run, see [`Secret::settle`].
+///
+/// [`Secret::settle`]: crate::common::Secret::settle
+pub const STATE_INPUT: &str = "<state>";
+
 /// How a file is to be made again
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Renewal {
@@ -256,6 +264,14 @@ impl State {
     self.files.get(path)
   }
 
+  /// Whether the file at `path` depends on the state file, see
+  /// [`STATE_INPUT`]
+  pub fn depends_on_state(&self, path: &str) -> bool {
+    self
+      .entry(path)
+      .is_some_and(|entry| entry.inputs.contains_key(STATE_INPUT))
+  }
+
   /// The files that are part of the secret at `path`, without the secret
   pub fn parts_of<'a>(
     &'a self,
@@ -289,9 +305,13 @@ impl State {
     if entry.leaked {
       return Renewal::Replace;
     }
-    let changed = entry.inputs.iter().any(|(input, version)| {
-      self.entry(input).map(|input| input.version) != Some(*version)
-    });
+    let changed = entry
+      .inputs
+      .iter()
+      .filter(|(input, _)| *input != STATE_INPUT)
+      .any(|(input, version)| {
+        self.entry(input).map(|input| input.version) != Some(*version)
+      });
     let expired = entry.expires.is_some_and(|expires| expires <= now);
     if changed || expired {
       Renewal::Reissue
@@ -387,6 +407,9 @@ impl State {
     inputs
       .iter()
       .filter_map(|input| {
+        if *input == STATE_INPUT {
+          return Some((input.to_string(), 0));
+        }
         let version = self.entry(input)?.version;
         Some((input.to_string(), version))
       })

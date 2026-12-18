@@ -46,6 +46,10 @@ impl Step for WorkingDirectory {
   fn exports(&self) -> bool {
     false
   }
+
+  fn settle<C: Context>(&self, context: &C) -> CrylResult<()> {
+    self.run(context)
+  }
 }
 
 #[cfg(test)]

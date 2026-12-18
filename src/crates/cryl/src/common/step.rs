@@ -29,4 +29,11 @@ pub trait Step: Sized {
   /// Whether the step sends anything out of the working directory. A dry run
   /// skips the steps that do.
   fn exports(&self) -> bool;
+
+  /// Run after all the steps of a run ran, in the same order and from the
+  /// same working directory they started in, so a step that is made from the
+  /// state file can have it as it ends. A step that is not does nothing.
+  fn settle<C: Context>(&self, _context: &C) -> CrylResult<()> {
+    Ok(())
+  }
 }

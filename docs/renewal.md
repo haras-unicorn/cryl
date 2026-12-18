@@ -39,7 +39,8 @@ Each file has these entries:
 - `leaked`: Set by `cryl leak`. It is cleared when the file is made again.
 - `inputs`: The versions of the files it was made from, as they were when it was
   made. This is the dependency graph. It is what the step read while it made the
-  file, so you do not write it.
+  file, so you do not write it. A file that depends on the state file has the
+  input `<state>` too, see below.
 - `listings`: The listings the step read files with, and the directory each one
   is of, so a `flat` or `deep` listing can be checked for new files later.
 - `part_of`: The secret this file is part of. A step that makes a secret writes
@@ -158,18 +159,19 @@ disk when it runs.
 
 The state file does not keep track of itself, because its version would change
 every time a step is written down, and everything made from it would be made
-again on every run. A step that is made from the state file, by reading it or by
-listing it (a `deep` listing of the working directory does), gets another rule:
-once it is written down, it is made again from the state as it is now, so its
-output has an entry for the step itself. This also happens when the step was
-kept, because the state can have changed since. Such a step is made from its
-listing on every run, so unlike the others it also sees files that are not in
-the state. A `sops` export that collects the state encrypts again only when the
-content changed, so its encrypted file stays as it is when nothing did.
+again on every run. So a step that reads the state file, or lists it (a `deep`
+listing of the working directory does), or is made from a file that does, has
+the special input `<state>` in the state instead of a version. Such a step gets
+another rule: after the last step of a run, the steps that have `<state>` are
+made again, in their order, from the state as it ends. Their output then has an
+entry for the step itself and for every step after it, wherever they are in the
+specification, and writing them down again changes nothing in the state. A step
+kept from earlier runs is made again too, because the state can have changed.
 
-The state is only complete at the end of a run. A step that has it as a source
-sees what the steps before it wrote down, so put it after the steps that make
-the secrets. `cryl` does not check this.
+Such a step is made from its listing on every run, so unlike the others it also
+sees files that are not in the state. A `sops` export that collects the state
+encrypts again only when the content changed, so its encrypted file stays as it
+is when nothing did, and a Git diff of it only shows real changes.
 
 ### Things to know
 

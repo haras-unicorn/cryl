@@ -63,17 +63,51 @@ macro_rules! steps {
       )*
     }
 
+    /// A step made from its specification, which runs and then settles
+    /// without being made twice
+    pub enum Prepared {
+      $(
+        #[doc = concat!("The `", $name, "` step")]
+        $variant($step),
+      )*
+    }
+
     impl Specified {
+      /// Make the step from its arguments
+      pub fn prepare(self) -> Prepared {
+        match self {
+          $(Self::$variant(schema) => {
+            Prepared::$variant(<$step>::new(schema.into()))
+          })*
+        }
+      }
+
       /// Run the step, unless it exports and this is a dry run
       pub fn run<C: Context>(
         self,
         context: &C,
         dry_run: bool,
       ) -> CrylResult<()> {
+        self.prepare().run(context, dry_run)
+      }
+    }
+
+    impl Prepared {
+      /// Run the step, unless it exports and this is a dry run
+      pub fn run<C: Context>(
+        &self,
+        context: &C,
+        dry_run: bool,
+      ) -> CrylResult<()> {
         match self {
-          $(Self::$variant(schema) => {
-            run_step($name, <$step>::new(schema.into()), context, dry_run)
-          })*
+          $(Self::$variant(step) => run_step($name, step, context, dry_run),)*
+        }
+      }
+
+      /// Settle the step once all the steps ran, see [`Step::settle`]
+      pub fn settle<C: Context>(&self, context: &C) -> CrylResult<()> {
+        match self {
+          $(Self::$variant(step) => step.settle(context),)*
         }
       }
     }
@@ -85,7 +119,9 @@ macro_rules! steps {
           $(Self::$variant(command) => {
             let arguments = <$step as Step>::Arguments::try_from(command)
               .map_err(Into::<CrylError>::into)?;
-            run_step($name, <$step>::new(arguments), context, false)
+            let step = <$step>::new(arguments);
+            run_step($name, &step, context, false)?;
+            step.settle(context)
           })*
         }
       }
@@ -124,7 +160,7 @@ steps! {
 
 fn run_step<S: Step, C: Context>(
   name: &str,
-  step: S,
+  step: &S,
   context: &C,
   dry_run: bool,
 ) -> CrylResult<()> {
