@@ -58,6 +58,28 @@ configuration and a NixOS test:
                   text = "Hello from cryl!";
                   name = "cryl-secret";
                 }
+                # NOTE: the steps make the age key and the SOPS file,
+                # under the names `cryl.sops.age.private` and
+                # `cryl.sops.public`, in the working directory
+                {
+                  step = "age-key";
+                  private = "age-private";
+                  public = "age-public";
+                }
+                {
+                  step = "yaml";
+                  name = "sops-private";
+                  value.cryl-secret = "<<cryl:file:cryl-secret>>";
+                }
+                {
+                  step = "sops";
+                  direction = "export";
+                  keys = [ "age-public" ];
+                  private = "sops-private";
+                  private_format = "yaml";
+                  public = "sops-public";
+                  public_format = "yaml";
+                }
               ];
             };
 
@@ -124,10 +146,12 @@ Explanation for key lines of code going from top to bottom:
   "working-directory" step changes.
 
   The steps of a specification are the `cryl.steps` of the configuration, and
-  after them the steps that generate the age key and the SOPS file and export
-  them. The `cryl.sops.enable` option turns those off, and the
-  `cryl.sops.factory` option changes the order of the steps, for example to
-  generate the age key first.
+  after them a `copy` step that exports the SOPS file, and the age key when it
+  is exported. The module does not make them: the steps of the configuration do,
+  in its working directory, as in the example, under the names of
+  `cryl.sops.public` and `cryl.sops.age.private`. The `cryl.sops.path` and
+  `cryl.sops.age.path` options say where they go, and `cryl.sops.enable` turns
+  the export off.
 
   Note, however, that the aforementioned packages need to be ran within your
   flake as they assume they can detect the root of your flake to put the
@@ -136,12 +160,14 @@ Explanation for key lines of code going from top to bottom:
   The aforementioned packages read a separate cryl output of your flake which
   can be inspected by running `nix eval .#cryl`.
 
-- `sops.secrets.cryl-secret = { ...`: All files that are present in the
-  directory of the NixOS configuration or test node are placed inside the
-  generated SOPS file which is achieved by placing a "sops" step after the steps
-  of each NixOS configuration or test node with the "deep" directory listing
-  argument. The `cryl.sops.secrets` option can instead list the files to
-  include, relative to that directory, as a list or a map of strings.
+- `sops.secrets.cryl-secret = { ...`: The secret that `sops-nix` reads from the
+  SOPS file. Its name is the key the `yaml` step gives it in the plain file that
+  the `sops` step encrypts, with `<<cryl:file:...>>` standing for the content of
+  the file of the secret.
+
+  How the age key and the SOPS file are made is up to the steps, so the
+  recipients, the keys and the format are as many and as different as the steps
+  say, see the [sops step](./steps.md#sops).
 
 - `cryl.enable = true;` (inside NixOS module): This signals to the flake-parts
   and test modules that cryl is enabled for this nixosConfiguration or node and
@@ -242,6 +268,25 @@ test module for tests. The flake needs the home-manager flake module for the
                   step = "text";
                   text = "Hello from cryl!";
                   name = "cryl-secret";
+                }
+                {
+                  step = "age-key";
+                  private = "age-private";
+                  public = "age-public";
+                }
+                {
+                  step = "yaml";
+                  name = "sops-private";
+                  value.cryl-secret = "<<cryl:file:cryl-secret>>";
+                }
+                {
+                  step = "sops";
+                  direction = "export";
+                  keys = [ "age-public" ];
+                  private = "sops-private";
+                  private_format = "yaml";
+                  public = "sops-public";
+                  public_format = "yaml";
                 }
               ];
             };
@@ -358,9 +403,10 @@ module in the previous example. Some differences as opposed to the NixOS setup:
   and its user, and they have the same `cryl.sops.path`, the user shares the
   SOPS file and the AGE key of the NixOS configuration. The steps of the user
   then run in the specification of the NixOS configuration, in a working
-  directory named after the user, and only the factory of the NixOS
-  configuration orders the steps. Otherwise, the user gets its own
-  specification, and with it "/sops/\<configuration\>-\<user\>.yaml" and
+  directory named after the user, so the steps of the NixOS configuration reach
+  the files of the user there, for example `<<cryl:file:test/secret>>`.
+  Otherwise, the user gets its own specification, and with it
+  "/sops/\<configuration\>-\<user\>.yaml" and
   "/age/\<configuration\>-\<user\>.txt".
 
 As stated above, more examples can be found in the nix tests directory of this

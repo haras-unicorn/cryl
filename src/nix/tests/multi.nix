@@ -39,7 +39,8 @@
                   inherit name;
                   text = makeText machine;
                 }
-              ];
+              ]
+              ++ selfLib.cryl.tests.sopsSteps { ${name} = name; };
             };
           }) machines
         );

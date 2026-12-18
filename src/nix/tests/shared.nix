@@ -52,7 +52,8 @@
                     value = [ name ];
                   };
                 }
-              ];
+              ]
+              ++ selfLib.cryl.tests.sopsSteps { ${name} = name; };
             };
           }) machines
         );

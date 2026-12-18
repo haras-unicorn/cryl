@@ -28,15 +28,16 @@ Nix flake built on haraspkgs. `README.md` is the user-facing overview, and
     `state` and `lifetime` arguments, decides whether to keep, reissue or
     replace what they make, and writes down in the state what they read and
     wrote. A secret that depends on the state file, because it reads it, lists
-    it or is made from one that does, has the special input `STATE_INPUT` in the
-    state, and `Secret::settle` makes it again after the last step of a run
-    (`Step::settle`, which `run.rs` calls on every `Prepared` step), so that it
-    has the state as it ends. `copy` writes down its copies of tracked files
-    itself. `sops`, `share` and the data steps (`json`, `yaml`, `toml`) have two
-    directions: `export` makes a secret and runs as `Tracked`, and `import`
-    makes none, so each is a `Step` that picks one of the two from its
-    `direction`, with one flat set of arguments and an error for the ones of the
-    other direction. `src/steps/tls.rs` is not a step but what the TLS steps
+    it or is made from one that does, or is `Secret::COMPOSITE` (made from files
+    the state does not track, like `manifest`), has the special input
+    `STATE_INPUT` in the state, and `Secret::settle` makes it again after the
+    last step of a run (`Step::settle`, which `run.rs` calls on every `Prepared`
+    step), so that it has the state as it ends. `copy` writes down its copies of
+    tracked files itself. `sops`, `share` and the data steps (`json`, `yaml`,
+    `toml`) have two directions: `export` makes a secret and runs as `Tracked`,
+    and `import` makes none, so each is a `Step` that picks one of the two from
+    its `direction`, with one flat set of arguments and an error for the ones of
+    the other direction. `src/steps/tls.rs` is not a step but what the TLS steps
     share.
   - `src/tools.rs` is the one list of the external tools cryl runs and the
     packages that provide them. Steps run its binaries, the sandbox links them

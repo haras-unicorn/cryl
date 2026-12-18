@@ -55,7 +55,8 @@
                 inherit name;
                 text = nixosText;
               }
-            ];
+            ]
+            ++ selfLib.cryl.tests.sopsSteps { ${name} = name; };
 
             home-manager.users.test = {
               sops.secrets.${name} = {
@@ -73,7 +74,8 @@
                   inherit name;
                   text = homeText;
                 }
-              ];
+              ]
+              ++ selfLib.cryl.tests.sopsSteps { ${name} = name; };
             };
           };
 

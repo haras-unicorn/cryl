@@ -54,38 +54,23 @@
             type = lib.types.bool;
             default = true;
             description = ''
-              Whether to generate an age key and a SOPS file of the secrets, and
-              export them. Without it, a home configuration never shares the
-              SOPS file of its nixos configuration.
+              Whether the steps make an encrypted SOPS file and an age key, and
+              the specification exports them. Without it, a home configuration
+              never shares the SOPS file of its nixos configuration.
+
+              The steps are the user's: they make the age key and the SOPS
+              file in the working directory of the configuration, under the
+              names in `sops.public` and `sops.age.private`.
             '';
-          };
-
-          factory = lib.mkOption {
-            type = lib.types.functionTo (lib.types.listOf lib.types.raw);
-            default = { steps, sops }: steps ++ sops;
-            defaultText = lib.literalExpression "{ steps, sops }: steps ++ sops";
-            description = ''
-              Makes the steps of the specification from `steps`, the steps of
-              this configuration, and `sops`, the steps that generate the age
-              key and the SOPS file and export them. `sops` is empty when
-              SOPS is off. The default runs the SOPS steps last.
-
-              A home configuration that shares the SOPS file of its nixos
-              configuration runs inside the factory of the nixos configuration
-              and not its own.
-            '';
-          };
-
-          private = lib.mkOption {
-            type = lib.types.str;
-            default = "sops-private";
-            description = "Name of the generated decrypted SOPS file";
           };
 
           public = lib.mkOption {
             type = lib.types.str;
             default = "sops-public";
-            description = "Name of the generated encrypted SOPS file";
+            description = ''
+              Name of the encrypted SOPS file that the steps make, in the
+              working directory of the configuration
+            '';
           };
 
           path = lib.mkOption (
@@ -105,35 +90,6 @@
             )
           );
 
-          secrets = lib.mkOption {
-            type = lib.types.attrTag {
-              flat = lib.mkOption {
-                type = selfLib.cryl.types.literal null;
-                default = null;
-                description = "Flat listing type";
-              };
-              deep = lib.mkOption {
-                type = selfLib.cryl.types.literal null;
-                default = null;
-                description = "Deep listing type";
-              };
-              list = lib.mkOption {
-                type = lib.types.listOf lib.types.str;
-                default = [ ];
-                description = "List listing type";
-              };
-              map = lib.mkOption {
-                type = lib.types.attrsOf lib.types.str;
-                default = { };
-                description = "Map listing type";
-              };
-            };
-            default = {
-              deep = null;
-            };
-            description = "SOPS secrets listing";
-          };
-
           defaultPath = lib.mkOption {
             type = lib.types.nullOr lib.types.str;
             default = null;
@@ -144,13 +100,10 @@
             private = lib.mkOption {
               type = lib.types.str;
               default = "age-private";
-              description = "Name of the generated private age key";
-            };
-
-            public = lib.mkOption {
-              type = lib.types.str;
-              default = "age-public";
-              description = "Name of the generated public age key";
+              description = ''
+                Name of the private age key that the steps make, in the working
+                directory of the configuration
+              '';
             };
 
             export = lib.mkOption {
@@ -217,34 +170,9 @@
         stepsByName:
         builtins.concatLists (lib.mapAttrsToList inWorkingDirectory stepsByName);
 
-      sopsListing =
-        secrets:
-        let
-          type = builtins.head (builtins.attrNames secrets);
-        in
-        {
-          inherit type;
-        }
-        // lib.optionalAttrs (type == "map" || type == "list") {
-          value = secrets.${type};
-        };
-
-      sopsSteps =
+      exportSteps =
         crylConfig:
         lib.optionals crylConfig.sops.enable [
-          {
-            step = "age-key";
-            private = crylConfig.sops.age.private;
-            public = crylConfig.sops.age.public;
-          }
-          {
-            step = "sops";
-            direction = "export";
-            keys = [ crylConfig.sops.age.public ];
-            private = crylConfig.sops.private;
-            public = crylConfig.sops.public;
-            secrets = sopsListing crylConfig.sops.secrets;
-          }
           {
             step = "copy";
             direction = "export";
@@ -262,10 +190,7 @@
         ];
 
       specificationOf = crylConfig: steps: {
-        steps = crylConfig.sops.factory {
-          inherit steps;
-          sops = sopsSteps crylConfig;
-        };
+        steps = steps ++ exportSteps crylConfig;
       };
 
       shares =
@@ -295,8 +220,8 @@
         && shares machineCrylConfigs.${machineName} userCrylConfig;
 
       # NOTE: the users that share the SOPS file of their machine run in a
-      # working directory named after them, so their secrets are prefixed
-      # with "<user>-" in the SOPS file
+      # working directory named after them, so the steps of the machine reach
+      # their files there
       machineSpecifications = builtins.mapAttrs (
         machineName: machineCrylConfig:
         let
@@ -450,13 +375,32 @@
       };
     };
 
-  self.lib.cryl.types.literal =
-    value:
-    lib.types.mkOptionType {
-      name = "literal";
-      description = "literal value '${builtins.toString value}'";
-      descriptionClass = "noun";
-      check = toCheck: toCheck == value;
-      merge = lib.options.mergeOneOption;
-    };
+  # NOTE: the steps the tests use to make an age key and a SOPS file of the
+  # given secrets, a map of SOPS keys to files, under the default names
+  self.lib.cryl.tests.sopsSteps =
+    secrets:
+    let
+      placeholders = lib.mapAttrs (_: file: "<<cryl:file:${file}>>") secrets;
+    in
+    [
+      {
+        step = "age-key";
+        private = "age-private";
+        public = "age-public";
+      }
+      {
+        step = "yaml";
+        name = "sops-private";
+        value = placeholders;
+      }
+      {
+        step = "sops";
+        direction = "export";
+        keys = [ "age-public" ];
+        private = "sops-private";
+        private_format = "yaml";
+        public = "sops-public";
+        public_format = "yaml";
+      }
+    ];
 }

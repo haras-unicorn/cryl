@@ -39,9 +39,9 @@ let
     cryl.steps = steps;
   };
 
-  withSecrets = secrets: {
-    imports = [ withSteps ];
-    cryl.sops.secrets = secrets;
+  withSopsSteps = {
+    cryl.enable = true;
+    cryl.steps = steps ++ selfLib.cryl.tests.sopsSteps { secret = "secret"; };
   };
 
   withUser =
@@ -80,22 +80,25 @@ let
         {
           cryl.enable = true;
 
-          flake.nixosConfigurations.mapped = makeMachine {
+          flake.nixosConfigurations.exported = makeMachine {
             inherit config;
-            hostName = "mapped";
-            modules = [
-              (withSecrets {
-                map = {
-                  secret = "relative/secret";
-                };
-              })
-            ];
+            hostName = "exported";
+            modules = [ withSopsSteps ];
           };
 
-          flake.nixosConfigurations.listed = makeMachine {
+          flake.nixosConfigurations.renamed = makeMachine {
             inherit config;
-            hostName = "listed";
-            modules = [ (withSecrets { list = [ "relative/secret" ]; }) ];
+            hostName = "renamed";
+            modules = [
+              withSteps
+              {
+                cryl.sops.public = "made.yaml";
+                cryl.sops.path = "somewhere/else.yaml";
+                cryl.sops.age.private = "made.age";
+                cryl.sops.age.path = "somewhere/else.age";
+                cryl.sops.age.export = true;
+              }
+            ];
           };
 
           flake.nixosConfigurations.plain = makeMachine {
@@ -104,15 +107,6 @@ let
             modules = [
               withSteps
               { cryl.sops.enable = false; }
-            ];
-          };
-
-          flake.nixosConfigurations.ordered = makeMachine {
-            inherit config;
-            hostName = "ordered";
-            modules = [
-              withSteps
-              { cryl.sops.factory = { steps, sops }: sops ++ steps; }
             ];
           };
 
@@ -196,56 +190,56 @@ in
       expr = builtins.attrNames downstream.cryl.specifications;
       expected = [
         "default"
+        "exported"
         "inherited"
-        "listed"
-        "mapped"
-        "ordered"
         "plain"
+        "renamed"
         "separate-alice"
         "unshared"
         "unshared-alice"
       ];
     };
 
-    test-sops-steps-run-last = {
-      expr = stepNames "mapped";
+    test-the-export-comes-after-the-steps-that-make-the-files = {
+      expr = stepNames "exported";
       expected = [
         "text"
         "age-key"
+        "yaml"
         "sops"
         "copy"
       ];
     };
 
-    test-sops-step-exports-to-the-age-key = {
+    test-the-export-copies-the-sops-file-and-not-the-age-key-in-a-flake = {
       expr =
         let
-          step = lib.findFirst (
-            step: step.step == "sops"
-          ) null downstream.cryl.specifications.mapped.steps;
+          step = lib.last downstream.cryl.specifications.exported.steps;
         in
         {
-          inherit (step) direction keys;
+          inherit (step) direction path;
+          inherit (step.listing) value;
         };
       expected = {
         direction = "export";
-        keys = [ "age-public" ];
+        path = "$out";
+        value = {
+          "sops/exported.yaml" = "sops-public";
+        };
       };
     };
 
-    test-sops-off-has-no-sops-steps = {
-      expr = stepNames "plain";
-      expected = [ "text" ];
+    test-the-export-copies-from-and-to-the-names-and-paths-given = {
+      expr = (lib.last downstream.cryl.specifications.renamed.steps).listing.value;
+      expected = {
+        "somewhere/else.yaml" = "made.yaml";
+        "somewhere/else.age" = "made.age";
+      };
     };
 
-    test-factory-orders-steps = {
-      expr = stepNames "ordered";
-      expected = [
-        "age-key"
-        "sops"
-        "copy"
-        "text"
-      ];
+    test-sops-off-has-no-export = {
+      expr = stepNames "plain";
+      expected = [ "text" ];
     };
 
     test-sharing-user-runs-in-machine-specification = {
@@ -255,8 +249,6 @@ in
         "working-directory"
         "text"
         "working-directory"
-        "age-key"
-        "sops"
         "copy"
       ];
     };
@@ -269,8 +261,6 @@ in
       expected = {
         machine = [
           "text"
-          "age-key"
-          "sops"
           "copy"
         ];
         user = [ "text" ];
@@ -334,13 +324,8 @@ in
     { system, ... }:
     {
       self.unitTests.flake-module-system = {
-        test-sops-map-secrets-accept-relative-strings = {
-          expr = builtins.isString downstream.packages.${system}.cryl-mapped.drvPath;
-          expected = true;
-        };
-
-        test-sops-list-secrets-accept-relative-strings = {
-          expr = builtins.isString downstream.packages.${system}.cryl-listed.drvPath;
+        test-the-package-of-a-specification-builds = {
+          expr = builtins.isString downstream.packages.${system}.cryl-exported.drvPath;
           expected = true;
         };
 
@@ -352,11 +337,10 @@ in
           );
           expected = [
             "cryl-default"
+            "cryl-exported"
             "cryl-inherited"
-            "cryl-listed"
-            "cryl-mapped"
-            "cryl-ordered"
             "cryl-plain"
+            "cryl-renamed"
             "cryl-separate-alice"
             "cryl-unshared"
             "cryl-unshared-alice"

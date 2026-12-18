@@ -48,7 +48,8 @@
                   step = "text";
                   inherit text name;
                 }
-              ];
+              ]
+              ++ selfLib.cryl.tests.sopsSteps { ${name} = name; };
             };
           };
 

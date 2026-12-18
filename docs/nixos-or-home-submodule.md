@@ -18,9 +18,13 @@ true
 
 ## sops\.enable
 
-Whether to generate an age key and a SOPS file of the secrets, and export them\.
-Without it, a home configuration never shares the SOPS file of its nixos
-configuration\.
+Whether the steps make an encrypted SOPS file and an age key, and the
+specification exports them\. Without it, a home configuration never shares the
+SOPS file of its nixos configuration\.
+
+The steps are the user’s: they make the age key and the SOPS file in the working
+directory of the configuration, under the names in `sops.public` and
+`sops.age.private`\.
 
 _Type:_ boolean
 
@@ -48,7 +52,8 @@ _Type:_ string
 
 ## sops\.age\.private
 
-Name of the generated private age key
+Name of the private age key that the steps make, in the working directory of the
+configuration
 
 _Type:_ string
 
@@ -56,36 +61,6 @@ _Default:_
 
 ```nix
 "age-private"
-```
-
-## sops\.age\.public
-
-Name of the generated public age key
-
-_Type:_ string
-
-_Default:_
-
-```nix
-"age-public"
-```
-
-## sops\.factory
-
-Makes the steps of the specification from `steps`, the steps of this
-configuration, and `sops`, the steps that generate the age key and the SOPS file
-and export them\. `sops` is empty when SOPS is off\. The default runs the SOPS
-steps last\.
-
-A home configuration that shares the SOPS file of its nixos configuration runs
-inside the factory of the nixos configuration and not its own\.
-
-_Type:_ function that evaluates to a(n) list of raw value
-
-_Default:_
-
-```nix
-{ steps, sops }: steps ++ sops
 ```
 
 ## sops\.path
@@ -96,21 +71,10 @@ the flake root\.
 
 _Type:_ string
 
-## sops\.private
-
-Name of the generated decrypted SOPS file
-
-_Type:_ string
-
-_Default:_
-
-```nix
-"sops-private"
-```
-
 ## sops\.public
 
-Name of the generated encrypted SOPS file
+Name of the encrypted SOPS file that the steps make, in the working directory of
+the configuration
 
 _Type:_ string
 
@@ -118,68 +82,6 @@ _Default:_
 
 ```nix
 "sops-public"
-```
-
-## sops\.secrets
-
-SOPS secrets listing
-
-_Type:_ attribute-tagged union with choices: deep, flat, list, map
-
-_Default:_
-
-```nix
-{
-  deep = null;
-}
-```
-
-## sops\.secrets\.deep
-
-Deep listing type
-
-_Type:_ literal value ‘’
-
-_Default:_
-
-```nix
-null
-```
-
-## sops\.secrets\.flat
-
-Flat listing type
-
-_Type:_ literal value ‘’
-
-_Default:_
-
-```nix
-null
-```
-
-## sops\.secrets\.list
-
-List listing type
-
-_Type:_ list of string
-
-_Default:_
-
-```nix
-[ ]
-```
-
-## sops\.secrets\.map
-
-Map listing type
-
-_Type:_ attribute set of string
-
-_Default:_
-
-```nix
-{ }
 ```
 
 ## steps
