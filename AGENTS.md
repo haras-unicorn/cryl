@@ -32,10 +32,12 @@ Nix flake built on haraspkgs. `README.md` is the user-facing overview, and
     state, and `Secret::settle` makes it again after the last step of a run
     (`Step::settle`, which `run.rs` calls on every `Prepared` step), so that it
     has the state as it ends. `copy` writes down its copies of tracked files
-    itself. `sops` has two directions: `export` makes a secret and runs as
-    `Tracked`, and `import` makes none, so `sops` is a `Step` that picks one of
-    the two from its `direction`. `src/steps/tls.rs` is not a step but what the
-    TLS steps share.
+    itself. `sops`, `share` and the data steps (`json`, `yaml`, `toml`) have two
+    directions: `export` makes a secret and runs as `Tracked`, and `import`
+    makes none, so each is a `Step` that picks one of the two from its
+    `direction`, with one flat set of arguments and an error for the ones of the
+    other direction. `src/steps/tls.rs` is not a step but what the TLS steps
+    share.
   - `src/tools.rs` is the one list of the external tools cryl runs and the
     packages that provide them. Steps run its binaries, the sandbox links them
     in, and the Nix build patches their versions in for the manifest.

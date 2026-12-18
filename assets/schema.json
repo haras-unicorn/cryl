@@ -81,6 +81,61 @@
         "listing"
       ]
     },
+    "DataArguments": {
+      "description": "Move a value between a file in the format the step is named after, and\nfiles, in the `direction` it says. Without one it is `export`.\n\nA string in `value`, whole, that is `<<cryl:file:path>>` is a placeholder\nfor the content of the file at `path`, and nothing is trimmed. Keys are\nnever placeholders.\n\nOn `export`, the file at `name` is the value with the content of the files\nin place of the placeholders. The state keeps track of it, and it is made\nfrom the files.\n\nOn `import`, the file at `name` is read, and `value` is the template it is\nread with: what is in the file where `value` has a placeholder is written\nto the file of the placeholder. Everything else in the file is left alone.\nIt has `allow_fail`.",
+      "type": "object",
+      "properties": {
+        "allow_fail": {
+          "description": "Succeed without writing when the file is missing, or where it has no\nstring for a placeholder. Only for `import`.",
+          "type": "boolean",
+          "default": false
+        },
+        "direction": {
+          "description": "Whether to write the value as a file (`export`, the default), or to read\na file and write what is where the placeholders are to their files\n(`import`)",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Direction"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lifetime": {
+          "description": "How long the file lasts before it is made again, like `30d` or\n`1 year 6 months`. Only for `export`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lifetime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "description": "Path of the file",
+          "type": "string"
+        },
+        "state": {
+          "description": "The state file the file is kept track of in on `export`, and the files\nwritten on `import`. It is the `state` of the specification if it has\none. `export` needs one of the two, and `import` writes nothing down\nwithout either.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StateFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "value": {
+          "description": "The value to write, or the template to read the file with"
+        }
+      },
+      "required": [
+        "name",
+        "value"
+      ]
+    },
     "Direction": {
       "description": "Which way a step moves files across the edge of the working directory",
       "oneOf": [
@@ -444,7 +499,7 @@
               "const": "json"
             }
           },
-          "$ref": "#/$defs/TrackedDataArguments",
+          "$ref": "#/$defs/DataArguments",
           "required": [
             "step"
           ]
@@ -458,7 +513,7 @@
               "const": "yaml"
             }
           },
-          "$ref": "#/$defs/TrackedDataArguments",
+          "$ref": "#/$defs/DataArguments",
           "required": [
             "step"
           ]
@@ -472,7 +527,7 @@
               "const": "toml"
             }
           },
-          "$ref": "#/$defs/TrackedDataArguments",
+          "$ref": "#/$defs/DataArguments",
           "required": [
             "step"
           ]
@@ -862,45 +917,6 @@
       },
       "required": [
         "name"
-      ]
-    },
-    "TrackedDataArguments": {
-      "description": "Write a value as a file in the format the step is named after",
-      "type": "object",
-      "properties": {
-        "lifetime": {
-          "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`. Without it, the secret does not expire.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Lifetime"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "name": {
-          "description": "Path of the file",
-          "type": "string"
-        },
-        "state": {
-          "description": "The state file this secret is kept track of in, which is the `state` of\nthe specification if it has one. One of the two is needed.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/StateFile"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "value": {
-          "description": "The value to write"
-        }
-      },
-      "required": [
-        "name",
-        "value"
       ]
     },
     "TrackedEnvArguments": {

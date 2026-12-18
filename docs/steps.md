@@ -154,10 +154,52 @@ Writes a text file.
 
 ### json, yaml and toml
 
-Write a value as a file in the format of the step.
+Write a value as a file in the format of the step, or read such a file, in the
+`direction` it says. Without one it is `export`.
 
-- `name` (`path`): The file to write.
-- `value` (`object`): The content.
+- `direction` (`"export"` or `"import"`, `= "export"`): `export` writes the
+  file, and `import` reads it.
+- `name` (`path`): The file.
+- `value` (`object`): The content on `export`, and the template the file is read
+  with on `import`.
+- `state` (`StateFile`, optional): As in the other steps that make secrets on
+  `export`, and as in `sops` on `import`.
+
+A string in `value`, all of it, that is `<<cryl:file:path>>` is a placeholder
+for the content of the file at `path`, and nothing is trimmed. Keys are never
+placeholders. That is how secrets get into a file: the `.env`, the `yaml` that
+`sops` encrypts, or the state file itself.
+
+```toml
+[[steps]]
+step = "yaml"
+name = "secrets.yaml"
+
+[steps.value]
+password = "<<cryl:file:db/password>>"
+state = "<<cryl:file:state.toml>>"
+```
+
+#### export
+
+Writes the value with the content of the files in place of the placeholders. It
+is made from the files, so it is made again when they change, and a file that
+has the state file in it has the state as it ends, see
+[Renewal](./renewal.md#the-state-file-as-a-source).
+
+- `lifetime` (`string`, optional): How long the file lasts before it is made
+  again.
+
+#### import
+
+Reads the file with `value` as its template: what is in the file where `value`
+has a placeholder is written to the file of the placeholder, readable only by
+its owner, and nothing else in the file is used. Like `copy`, it writes down the
+files it writes in the `state` as parts of the file, when the state keeps track
+of it.
+
+- `allow_fail` (`boolean`, `= false`): Succeed without writing when the file is
+  missing, or where it has no string for a placeholder. Useful on the first run.
 
 ### env
 
