@@ -5,7 +5,7 @@
   "type": "object",
   "properties": {
     "state": {
-      "description": "The state file of the steps that make secrets and do not name their\nown, relative to the working directory of the step. Cryl reads the file\nbefore such a step and writes it after, so import it before the first\nstep and export it after the last to keep it from run to run.",
+      "description": "The state file of the steps that make secrets and do not name their\nown, relative to the directory the run starts in, so it is one file for\nthe whole run wherever `working-directory` goes. Cryl reads the file\nbefore such a step and writes it after, so import it before the first\nstep and export it after the last to keep it from run to run.",
       "anyOf": [
         {
           "$ref": "#/$defs/StateFile"

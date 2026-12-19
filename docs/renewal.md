@@ -62,9 +62,11 @@ Every step that makes a secret needs a state file from one of two places:
 
 It is an error when a step has neither. A `state` is a path, in the format of
 its extension, or a table with the `path` and the `format` (`json`, `yaml` or
-`toml`) for a file with another name. Relative paths are relative to the working
-directory of the step, so a specification that uses `working-directory` should
-give the state file an absolute path.
+`toml`) for a file with another name. A relative `state` of the specification is
+relative to the directory the run starts in, so it is one file for the whole
+run, whatever `working-directory` does: a file made in one directory from a
+secret in another is made again with it. A relative `state` of a step is
+relative to the working directory of the step.
 
 ```toml
 state = "state.toml"

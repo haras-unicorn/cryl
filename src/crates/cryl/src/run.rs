@@ -108,9 +108,10 @@ fn run(
     handoff,
     Some(SpecificationSource { content, format }),
   )?;
-  let context = DiskContext::new(settings.allow_script, invocation)
-    .with_state(specification.state);
+  let context = DiskContext::new(settings.allow_script, invocation);
   let start = context.current_directory()?;
+  let state = specification.state.map(|state| state.in_directory(&start));
+  let context = context.with_state(state);
   let mut prepared = Vec::new();
   for step in specification.steps {
     let step = step.prepare();

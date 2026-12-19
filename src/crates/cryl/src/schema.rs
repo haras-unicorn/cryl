@@ -12,7 +12,8 @@ use crate::steps::Specified;
 #[derive(Serialize, Deserialize, Debug, JsonSchema)]
 pub struct Specification {
   /// The state file of the steps that make secrets and do not name their
-  /// own, relative to the working directory of the step. Cryl reads the file
+  /// own, relative to the directory the run starts in, so it is one file for
+  /// the whole run wherever `working-directory` goes. Cryl reads the file
   /// before such a step and writes it after, so import it before the first
   /// step and export it after the last to keep it from run to run.
   #[serde(default, skip_serializing_if = "Option::is_none")]

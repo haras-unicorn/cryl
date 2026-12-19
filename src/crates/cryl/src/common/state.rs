@@ -211,6 +211,19 @@ impl StateFile {
       Self::WithFormat { format, .. } => Ok(*format),
     }
   }
+
+  /// The state file with a relative path taken from `directory`, so it
+  /// stays the same file wherever the working directory goes. An absolute
+  /// path stays as it is.
+  pub fn in_directory(self, directory: &Path) -> Self {
+    match self {
+      Self::Path(path) => Self::Path(directory.join(path)),
+      Self::WithFormat { path, format } => Self::WithFormat {
+        path: directory.join(path),
+        format,
+      },
+    }
+  }
 }
 
 impl State {
@@ -789,6 +802,22 @@ mod tests {
     let both: StateFile =
       serde_json::from_str(r#"{ "path": "state", "format": "yaml" }"#)?;
     assert_eq!(both.format()?, Format::Yaml);
+    Ok(())
+  }
+
+  #[test]
+  fn test_a_state_file_in_a_directory_keeps_its_format() -> anyhow::Result<()> {
+    let start = Path::new("/start");
+    let relative = StateFile::new("a/state.toml".into(), None);
+    assert_eq!(
+      relative.in_directory(start).path(),
+      Path::new("/start/a/state.toml")
+    );
+    let absolute =
+      StateFile::new("/elsewhere/state".into(), Some(Format::Json));
+    let absolute = absolute.in_directory(start);
+    assert_eq!(absolute.path(), Path::new("/elsewhere/state"));
+    assert_eq!(absolute.format()?, Format::Json);
     Ok(())
   }
 

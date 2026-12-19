@@ -66,10 +66,9 @@ _Default:_
 ## specifications\.\<name>\.state
 
 State file of the steps that make secrets and do not have their own `state`: a
-path relative to the working directory of the step, or an attrset with the
-`path` and the `format` of the file\. Nothing keeps it from one run to the next
-here, so every run makes all the secrets, unless the steps import and export
-it\.
+path relative to the directory the run starts in, or an attrset with the `path`
+and the `format` of the file\. Nothing keeps it from one run to the next here,
+so every run makes all the secrets, unless the steps import and export it\.
 
 _Type:_ string or attribute set of string
 
