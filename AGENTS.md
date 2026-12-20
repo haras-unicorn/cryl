@@ -66,8 +66,13 @@ Nix flake built on haraspkgs. `README.md` is the user-facing overview, and
     workflows.
   - `packages.nix` and `overlays.nix` build the static binary, the vendored
     Cargo dependencies and the test images with crane.
-  - `lib.nix` has the shared option submodules, and `modules/` has the flake
-    module and the test module built on them.
+  - `lib.nix` has the shared option submodules, the steps type
+    (`selfLib.cryl.types.steps`, steps by key that keep the priority of each
+    definition instead of merging into one list), and the assembly of a run
+    (`rendered`): the steps of the run, its machines and their users, deduped by
+    key and working directory, sorted by priority, with `working-directory`
+    steps between the working directories and a `copy` of the SOPS files at the
+    end. `modules/` has the flake module and the test module built on them.
   - `tests/` has the Nix tests, see Testing.
   - `docs.nix` builds the mdbook and the option docs.
 - `docs/`: the mdbook. `flake-or-test-submodule.md` and
@@ -130,9 +135,9 @@ are found on `PATH`. The Nix package wraps the binary so they are there.
 - End-to-end tests are in `src/crates/cryl/tests/`. They run both with and
   without the sandbox. The OpenBao tests start an OpenBao container with
   `testcontainers`, and the image comes from the dev shell's `test` check.
-- Nix unit tests are `self.unitTests` (for example
-  `src/nix/tests/flake-module.nix`), which build a small downstream flake with
-  `makeFlake`. They run in the `nix-unit` check.
+- Nix unit tests are `self.unitTests`, at the bottom of `src/nix/lib.nix` for
+  the assembly of a run, and in `src/nix/tests/flake-module.nix`, which builds a
+  small downstream flake with `makeFlake`. They run in the `nix-unit` check.
 - NixOS tests are `self.nixosTests`, one file per test in `src/nix/tests/`, and
   each one is the check `nixos-test-<name>`. Those that only need systemd run as
   containers (`nixos`, `multi`, `shared`). Those that log in over ssh and start

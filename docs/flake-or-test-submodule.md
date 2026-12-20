@@ -53,7 +53,10 @@ _Default:_ `true` for flakes, `false` for tests
 
 ## specifications
 
-Cryl specification attrset
+Cryl runs by name\. Each one is one specification: its own steps and the steps
+of its machines and their users, ordered together and each in its working
+directory, and at the end a `copy` step that copies the SOPS files of its
+machines out\. `default` is always there\.
 
 _Type:_ attribute set of (submodule)
 
@@ -61,6 +64,21 @@ _Default:_
 
 ```nix
 { }
+```
+
+## specifications\.\<name>\.machines
+
+Machines in the run, by name\. Each one runs its steps in a working directory
+named after it, and the run copies its SOPS file out at the end\. A machine is
+in one run at most\. Unless it is set, `default` has every machine with cryl
+that no other run lists\.
+
+_Type:_ list of string
+
+_Default:_
+
+```nix
+[ ]
 ```
 
 ## specifications\.\<name>\.state
@@ -80,13 +98,16 @@ _Default:_
 
 ## specifications\.\<name>\.steps
 
-Steps of the specification, run in order\. Each step is an attrset with the name
-of the step in `step` and its arguments next to it\.
+Steps of the run itself, at the root of its working directory, by key\. A key
+holds a list of steps, and each step is an attrset with the name of the step in
+`step` and its arguments next to it\. The run orders them together with the
+steps of its machines and their users, by their `lib.mkBefore`, `lib.mkAfter` or
+`lib.mkOrder`\.
 
-_Type:_ list of raw value
+_Type:_ attribute set of list of cryl steps
 
 _Default:_
 
 ```nix
-[ ]
+{ }
 ```

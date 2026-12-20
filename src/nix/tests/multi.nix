@@ -23,6 +23,8 @@
 
         cryl.enable = true;
 
+        cryl.specifications.other.machines = [ "machine3" ];
+
         containers = lib.listToAttrs (
           builtins.map (machine: {
             name = machine;
@@ -33,7 +35,7 @@
 
               cryl.enable = true;
 
-              cryl.steps = [
+              cryl.machineSteps.secrets = [
                 {
                   step = "text";
                   inherit name;

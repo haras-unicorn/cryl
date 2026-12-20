@@ -32,7 +32,12 @@
 
         cryl-docs-flake-or-test-submodule = makeOptionsDocs "flake-or-test-submodule" config.self.lib.cryl.submodules.flakeOrTest;
 
-        cryl-docs-nixos-or-home-submodule = makeOptionsDocs "nixos-or-home-submodule" config.self.lib.cryl.submodules.nixosOrHome;
+        cryl-docs-nixos-or-home-submodule = makeOptionsDocs "nixos-or-home-submodule" {
+          imports = [
+            config.self.lib.cryl.submodules.home
+            config.self.lib.cryl.submodules.testAge
+          ];
+        };
       };
   };
 }

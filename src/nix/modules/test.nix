@@ -42,9 +42,11 @@ let
                     type = lib.types.listOf (
                       lib.types.enum (builtins.attrNames config.specifications)
                     );
-                    default = [ "default" ];
+                    default = builtins.attrNames config.specifications;
+                    defaultText = lib.literalMD "all of the specifications";
                     description = ''
-                      Specifications to run as part of the build command for the SOPS files package.
+                      Specifications to run as part of the build command for the
+                      SOPS files package, each in a directory of its own.
                     '';
                   };
 
@@ -72,17 +74,18 @@ let
       config = {
         cryl.sops.package = lib.mkIf cfg.enable (
           let
-            specifications = builtins.map (
+            invocation =
               name:
-              pkgs.writers.writeTOML "${name}-cryl-specification.toml"
-                cfg.specifications.${name}
-            ) cfg.sops.specifications;
-
-            invocations = builtins.concatStringsSep "\n" (
-              builtins.map (
-                specification: "${cfg.shellInvocationForPath} ${specification}"
-              ) specifications
-            );
+              let
+                specification =
+                  pkgs.writers.writeTOML "${name}-cryl-specification.toml"
+                    cfg.rendered.${name};
+                directory = lib.escapeShellArg "run-${name}";
+              in
+              ''
+                mkdir ${directory}
+                (cd ${directory} && ${cfg.shellInvocationForPath} ${specification})
+              '';
           in
           pkgs.runCommand "cryl-sops-package"
             {
@@ -90,7 +93,7 @@ let
             }
             ''
               mkdir -p $out
-              ${invocations}
+              ${lib.concatMapStrings invocation cfg.sops.specifications}
             ''
         );
 
@@ -104,22 +107,32 @@ let
           let
             cfg = config.cryl;
             sopsPackage = testConfig.cryl.sops.package;
+            hostName = config.networking.hostName;
+            agePath = "age/${hostName}.txt";
           in
           {
             options.cryl = lib.mkOption {
-              type = lib.types.submodule {
-                imports = [ selfLib.cryl.submodules.nixosOrHome ];
+              type = lib.types.submodule (
+                { config, ... }:
+                {
+                  imports = [
+                    selfLib.cryl.submodules.nixosOrHome
+                    selfLib.cryl.submodules.testAge
+                  ];
 
-                sops.defaultPath = "sops/${config.networking.hostName}.yaml";
-                sops.age.defaultPath = "age/${config.networking.hostName}.txt";
-                sops.age.defaultExport = true;
-              };
+                  sops.path = lib.mkDefault "sops/${hostName}.yaml";
+
+                  exports = lib.mkIf config.sops.enable {
+                    ${agePath} = config.sops.age.private;
+                  };
+                }
+              );
               default = { };
               description = "Cryl config for this node";
             };
 
             config = lib.mkMerge [
-              (lib.mkIf cfg.enable (
+              (lib.mkIf (cfg.enable && cfg.sops.enable) (
                 if !(options ? sops) then
                   { }
                 else
@@ -127,7 +140,7 @@ let
                     sops.validateSopsFiles = false;
                     sops.defaultSopsFile = "${sopsPackage}/${cfg.sops.path}";
                     sops.age.keyFile = "/etc/sops/age.txt";
-                    environment.etc."sops/age.txt".source = "${sopsPackage}/${cfg.sops.age.path}";
+                    environment.etc."sops/age.txt".source = "${sopsPackage}/${agePath}";
                   }
               ))
               (
@@ -146,31 +159,48 @@ let
                         }:
                         let
                           cfg = config.cryl;
+
+                          hostName = osConfig.networking.hostName;
+
+                          userName = config.home.username;
+
+                          machineHasSops =
+                            osConfig ? cryl && osConfig.cryl.enable && osConfig.cryl.sops.enable;
+
+                          agePathFor =
+                            sopsPath:
+                            if machineHasSops && sopsPath == osConfig.cryl.sops.path then
+                              "age/${hostName}.txt"
+                            else
+                              "age/${hostName}-${userName}.txt";
                         in
                         {
                           options.cryl = lib.mkOption {
-                            type = lib.types.submodule {
-                              imports = [ selfLib.cryl.submodules.nixosOrHome ];
+                            type = lib.types.submodule (
+                              { config, ... }:
+                              {
+                                imports = [
+                                  selfLib.cryl.submodules.home
+                                  selfLib.cryl.submodules.testAge
+                                ];
 
-                              sops.defaultPath =
-                                if osConfig ? cryl && osConfig.cryl.enable && osConfig.cryl.sops.enable then
-                                  osConfig.cryl.sops.path
-                                else
-                                  "sops/${osConfig.networking.hostName}-${config.home.username}.yaml";
+                                sops.path = lib.mkDefault (
+                                  if machineHasSops then
+                                    osConfig.cryl.sops.path
+                                  else
+                                    "sops/${hostName}-${userName}.yaml"
+                                );
 
-                              sops.age.defaultPath =
-                                if osConfig ? cryl && osConfig.cryl.enable && osConfig.cryl.sops.enable then
-                                  osConfig.cryl.sops.age.path
-                                else
-                                  "age/${osConfig.networking.hostName}-${config.home.username}.txt";
-
-                              sops.age.defaultExport = true;
-                            };
+                                exports = lib.mkIf config.sops.enable {
+                                  ${agePathFor config.sops.path} = config.sops.age.private;
+                                };
+                              }
+                            );
                             default = { };
                             description = "Cryl config for this home configuration";
                           };
 
-                          config = lib.mkIf cfg.enable (
+                          config = lib.mkIf (cfg.enable && cfg.sops.enable) (
                             if !(options ? sops) then
                               { }
                             else
@@ -178,7 +208,8 @@ let
                                 sops.validateSopsFiles = false;
                                 sops.defaultSopsFile = "${sopsPackage}/${cfg.sops.path}";
                                 sops.age.keyFile = "${config.xdg.dataHome}/sops/age.txt";
-                                xdg.dataFile."sops/age.txt".source = "${sopsPackage}/${cfg.sops.age.path}";
+                                xdg.dataFile."sops/age.txt".source =
+                                  "${sopsPackage}/${agePathFor cfg.sops.path}";
                               }
                           );
                         }

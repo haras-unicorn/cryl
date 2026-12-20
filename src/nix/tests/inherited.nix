@@ -38,7 +38,7 @@
 
             cryl.enable = true;
 
-            cryl.steps = [
+            cryl.machineSteps.secrets = [
               {
                 step = "text";
                 inherit text name;
