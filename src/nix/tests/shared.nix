@@ -10,7 +10,6 @@
         text = "Hello from cryl!";
         textShellArg = lib.escapeShellArg text;
         name = "cryl-test-text";
-        shared = "$out/shared";
         path = "/etc/test/${name}";
         pathShellArg = lib.escapeShellArg path;
         machines = [
@@ -24,14 +23,6 @@
 
         cryl.enable = true;
 
-        cryl.specifications.default.steps = lib.mkBefore [
-          {
-            step = "text";
-            inherit text;
-            name = "${shared}/${name}";
-          }
-        ];
-
         containers = lib.listToAttrs (
           builtins.map (machine: {
             name = machine;
@@ -42,17 +33,16 @@
 
               cryl.enable = true;
 
-              cryl.steps = [
+              cryl.runSteps.shared = [
                 {
-                  step = "copy";
-                  direction = "import";
-                  path = shared;
-                  listing = {
-                    type = "list";
-                    value = [ name ];
-                  };
+                  step = "text";
+                  inherit text name;
                 }
               ];
+
+              cryl.machineSteps.secrets = selfLib.cryl.tests.sopsSteps {
+                ${name} = "../${name}";
+              };
             };
           }) machines
         );

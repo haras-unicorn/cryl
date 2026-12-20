@@ -75,8 +75,7 @@ fn test_manifest_hashes() -> anyhow::Result<()> {
     sha512(b"value")
   );
   assert_eq!(written["cryl_version"], env!("CARGO_PKG_VERSION"));
-  let timestamp = written["timestamp"].as_str().unwrap_or_default();
-  assert!(timestamp.parse::<jiff::Timestamp>().is_ok());
+  assert!(written.get("timestamp").is_none());
   assert!(written["tools"]["openssl"]["path"].is_string());
   Ok(())
 }
@@ -131,6 +130,30 @@ fn test_manifest_formats() -> anyhow::Result<()> {
   Ok(())
 }
 
+/// The manifest hashes the files as they end, also the ones a step after it
+/// writes, and it does not change when nothing else does
+#[test]
+fn test_manifest_is_made_again_at_the_end_and_then_stays() -> anyhow::Result<()>
+{
+  let workspace = Workspace::new()?;
+  let spec = workspace.spec(json!([
+    { "step": "text", "name": "first", "text": "first" },
+    manifest("manifest.json"),
+    { "step": "text", "name": "last", "text": "last" }
+  ]))?;
+
+  workspace.run(&spec).assert().success();
+  let written = read_manifest(&workspace, "manifest.json")?;
+  assert_eq!(
+    written["output_hashes"],
+    json!({ "first": sha512(b"first"), "last": sha512(b"last") })
+  );
+
+  workspace.run(&spec).assert().success();
+  assert_eq!(read_manifest(&workspace, "manifest.json")?, written);
+  Ok(())
+}
+
 /// A manifest is not written when a step before it fails
 #[test]
 fn test_manifest_not_written_after_failure() -> anyhow::Result<()> {
@@ -160,6 +183,7 @@ fn test_manifest_step_command() -> anyhow::Result<()> {
   workspace
     .cryl()
     .args(["step", "manifest", "manifest.json"])
+    .args(["--state", "../state.toml"])
     .assert()
     .success();
 

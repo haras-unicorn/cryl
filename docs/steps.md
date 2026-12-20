@@ -19,8 +19,8 @@ Some things hold for many steps:
   step changes.
 - Steps that make secrets keep them from run to run, and make them again when
   they expire or leak. They have `state` and `lifetime` arguments for it, see
-  the [Renewal](./renewal.md) chapter. `copy`, `openbao`, `working-directory`
-  and `manifest` do not make secrets.
+  the [Renewal](./renewal.md) chapter. `copy`, `openbao` and `working-directory`
+  do not make secrets.
 - Files with a `private` name are readable only by their owner.
 
 ## Directory listing
@@ -47,18 +47,19 @@ the following:
   ```
 
 - `map`: the files in the map values, under the map keys. It is an error if one
-  is missing. A step decides what a key becomes. For example, in `sops` it is a
-  key of the YAML file, and in `copy` it is the path the file gets on the other
-  side.
+  is missing. A step decides what a key becomes. For example, in `copy` it is
+  the path the file gets on the other side.
 
   ```toml
   listing = { type = "map", value = { key1 = "file1", key2 = "subdir/file2" } }
   ```
 
-Steps that turn files into names make them from the paths, but each in its own
-way: `env` and `mustache` join the parts with `_` and upper case them (so
-`subdir/file1` is `SUBDIR_FILE1`), and `sops` joins them with `-`. A `map`
-listing leaves the keys as they are.
+Steps that turn files into names make them from the paths: `env` and `mustache`
+join the parts with `_` and upper case them (so `subdir/file1` is
+`SUBDIR_FILE1`). A `map` listing leaves the keys as they are.
+
+A step that makes a secret leaves the secret and its other files out of its
+`flat` and `deep` listings, so that it is not made from itself.
 
 ## Files
 
@@ -112,12 +113,11 @@ specification apart.
 
 ### manifest
 
-Writes a manifest of the working directory. Run it last, or after
-`working-directory` to make the manifest of a subdirectory. It records what
-helps to audit and detect tampering:
+Writes a manifest of the working directory. Run it after `working-directory` to
+make the manifest of a subdirectory. It records what helps to audit and detect
+tampering:
 
 - `cryl_version`: The version of `cryl`.
-- `timestamp`: When the step ran (RFC 3339).
 - `cli_hash`: SHA512 hash of the command line `cryl` was started with, before
   the sandbox.
 - `working_directory_hash`: SHA512 hash of the canonical working directory
@@ -134,6 +134,15 @@ Arguments:
 - `path` (`path`): Where to write the manifest.
 - `format` (`"json"`, `"yaml"` or `"toml"`, optional): The format of the
   manifest. Without it, the extension of `path` decides.
+- `state` (`StateFile`, optional): As in the other steps that make secrets, with
+  the `state` of the specification as the default.
+
+The manifest is made from every file of the working directory, also the ones the
+state does not keep track of, so it is made again at the end of every run, from
+the files as they end, wherever it is in the specification. It has no time in
+it, so it only changes when what it hashes does, and the hashes of how `cryl`
+was started are the ones of the last run. Manifests of subdirectories are made
+before the ones above them, so those hash them as they end.
 
 ## Writing files
 
@@ -146,10 +155,73 @@ Writes a text file.
 
 ### json, yaml and toml
 
-Write a value as a file in the format of the step.
+Write a value as a file in the format of the step, or read such a file, in the
+`direction` it says. Without one it is `export`.
 
-- `name` (`path`): The file to write.
-- `value` (`object`): The content.
+- `direction` (`"export"` or `"import"`, `= "export"`): `export` writes the
+  file, and `import` reads it.
+- `name` (`path`): The file.
+- `value` (`object`, optional): The content on `export`, and the template the
+  file is read with on `import`. The step has this or a `listing`.
+- `listing` (`DirectoryListing`, optional): The files to write on `export`, or
+  to read from the file on `import`, as a tree. The step has this or a `value`.
+- `state` (`StateFile`, optional): As in the other steps that make secrets on
+  `export`, and as in `sops` on `import`.
+
+A string in `value`, all of it, that is `<<cryl:file:path>>` is a placeholder
+for the content of the file at `path`, and nothing is trimmed. Keys are never
+placeholders. That is how secrets get into a file: the `.env`, the `yaml` that
+`sops` encrypts, or the state file itself.
+
+```toml
+[[steps]]
+step = "yaml"
+name = "secrets.yaml"
+
+[steps.value]
+password = "<<cryl:file:db/password>>"
+state = "<<cryl:file:state.toml>>"
+```
+
+With a `listing` instead, the content is the files as a tree: a string is the
+content of a file and an object is a directory, so `db/password` is `password`
+in `db`. The keys of a `map` listing are paths in the tree. That is how a whole
+folder of secrets goes into the `yaml` that `sops` encrypts:
+
+```toml
+[[steps]]
+step = "yaml"
+name = "sops-private"
+listing = { type = "flat" }
+```
+
+A `flat` or `deep` listing takes every file but the step's own, so keep the
+files that do not belong in it, like the private age key, in another folder, or
+name the files with a `list` or a `map`.
+
+#### export
+
+Writes the value with the content of the files in place of the placeholders. It
+is made from the files, so it is made again when they change, and a file that
+has the state file in it has the state as it ends, see
+[Renewal](./renewal.md#the-state-file-as-a-source).
+
+- `lifetime` (`string`, optional): How long the file lasts before it is made
+  again.
+
+#### import
+
+Reads the file with `value` as its template: what is in the file where `value`
+has a placeholder is written to the file of the placeholder, readable only by
+its owner, and nothing else in the file is used. With a `listing`, the files it
+names in the tree are written, under their paths or, for a `map` listing, under
+the keys, with the values as the paths in the tree. Anything in the file that is
+not a string or an object is no file. Like `copy`, it writes down the files it
+writes in the `state` as parts of the file, when the state keeps track of it.
+
+- `allow_fail` (`boolean`, `= false`): Succeed without writing when the file is
+  missing, or where it has no string for a placeholder or a listed file. Useful
+  on the first run.
 
 ### env
 
@@ -242,6 +314,7 @@ what can not use the default.
 | --------------- | ----------------- | ----------------------- | ---------------- |
 | `tls-*`         | `ml-dsa-87`       | `ec-p384`, `rsa` (4096) | `ec` (P-256)     |
 | `ssh-key`       | `ecdsa-p384`      |                         | `ed25519`        |
+| `ceph-key`      | `aes256k`         |                         | `aes` (128 bit)  |
 | `wireguard-key` | Curve25519        |                         | always, no other |
 | `age-key`       | ML-KEM-768 hybrid |                         |                  |
 
@@ -258,7 +331,7 @@ Each of these writes the private key to `private` and the public key to
 ### age-key
 
 Generates an [age] key pair with `age-keygen`. The public key is the recipient
-that the `sops` step encrypts for, and the private key decrypts.
+that the `sops` step encrypts for, and the private key is what it decrypts with.
 
 - `private` (`path`), `public` (`path`)
 
@@ -286,12 +359,30 @@ are not post-quantum.
 Generates a CephFS key.
 
 - `name` (`path`): The file to write.
+- `key_type` (`"aes256k"` or `"aes"`, `= "aes256k"`): The type of the key.
+  `aes256k` is a 256 bit key, and Linux kernels before 7.0 refuse it, so the
+  kernel client can not mount with it. `aes` is a 128 bit key, which the NSA
+  does not approve and warns.
 
 ## Secret sharing
 
-Splits a key into [Shamir] shares and rebuilds it from them.
+### share
 
-### key-split
+Splits a key into [Shamir] shares and rebuilds it from them, in the `direction`
+it says. As in `sops`, some arguments are for one direction only, and it is an
+error to give the other one.
+
+Arguments of both directions:
+
+- `direction` (`"export"` or `"import"`): `export` splits the key, and `import`
+  rebuilds it.
+- `key` (`path`): The key to split on `export`, and the rebuilt key, readable
+  only by its owner, on `import`.
+- `threshold` (`int`): The number of shares that rebuild the key.
+- `state` (`StateFile`, optional), `lifetime` (`string`, optional): As in the
+  other steps that make secrets.
+
+#### export
 
 Saves the shares as `<prefix>-0`, `<prefix>-1` and so on. Any `threshold` of
 them rebuild the key. The key is trimmed before it is split. Shares of different
@@ -299,37 +390,126 @@ splits do not combine, so the shares are kept only when all of them exist, and
 some missing is an error. They are tracked by the first one, `<prefix>-0`: mark
 it as leaked to split again.
 
-- `key` (`path`): The key to split.
 - `prefix` (`path`): The path prefix of the shares.
-- `threshold` (`int`): The number of shares that rebuild the key.
-- `shares` (`int`): The number of shares.
+- `count` (`int`): The number of shares.
 
-### key-combine
+#### import
 
-Rebuilds a key from the shares `key-split` made. The key ends with a newline, so
-SSH keys keep working.
+Rebuilds the key from the shares. The key ends with a newline, so SSH keys keep
+working.
 
-- `key` (`path`): The rebuilt key.
-- `shares` (`list<path>`): The share files, at least `threshold` of them.
-- `threshold` (`int`): The number of shares that rebuild the key, as it was
-  given to `key-split`.
+- `shares` (`list<path>`): The share files, at least `threshold` of them. On the
+  command line they are separated by commas.
 
 ## SOPS
 
 ### sops
 
-Collects the listed files into a YAML file, and encrypts it with [SOPS] for an
-age recipient. The keys are the paths with `-` between their parts, or the map
-keys. Nothing is trimmed. It is made again whenever a file it collects changes,
-and it is always made again as a whole, with a new plain file.
+Moves a plain file, in `json`, `yaml` or `toml`, to and from a file encrypted
+with [SOPS], in the `direction` it says. It does not collect secrets itself: the
+plain file is made by another step, usually a `json`, `yaml` or `toml` step with
+the secrets in it as placeholders, see
+[json, yaml and toml](#json-yaml-and-toml).
 
-- `age` (`path`): The file with the age recipient, a public age key. Usually it
-  is the `public` file of an `age-key` step.
-- `secrets` (`DirectoryListing`): The files whose content become the secrets.
-- `private` (`path`): The plain YAML file.
-- `public` (`path`): The encrypted YAML file.
+Arguments of both directions:
 
-The `private` file contains the secrets in plain text, so handle it with care.
+- `direction` (`"export"` or `"import"`): `export` encrypts, and `import`
+  decrypts.
+- `keys` (list of `path`): The files with the age keys. On `export` they are the
+  public keys to encrypt for, the recipients, and on `import` they are the
+  private keys to decrypt with. Usually they are the `public` and the `private`
+  files of `age-key` steps. Every line of a file that is not empty or a comment
+  is a key.
+- `public` (`path`): The encrypted file.
+- `public_format` (`"json"` or `"yaml"`, optional): The format of the encrypted
+  file. Without it, the extension of `public` decides. SOPS can not write
+  `toml`.
+- `private` (`path`): The plain file, readable only by its owner: what is
+  encrypted on `export`, and what is written on `import`.
+- `private_format` (`"json"`, `"yaml"` or `"toml"`, optional): The format of the
+  plain file. Without it, the extension of `private` decides. A `toml` file is
+  encrypted whole, because SOPS does not know `toml`.
+- `state` (`StateFile`, optional): The state file the step is kept track of in.
+  Without it, the `state` of the specification.
+
+As in `copy`, some arguments are for one direction only, and it is an error to
+give them to the other one.
+
+#### export
+
+Encrypts the plain file for all the recipients, so any one of their private keys
+decrypts it. It is made from the plain file, so it is made again when that
+changes. It makes a secret, so it needs a `state`.
+
+Encrypting gives a different file every time, so it is made again only when what
+is in the plain file is not what it was. A plain file that has the state in it
+is only known at the end of the run, see
+[Renewal](./renewal.md#the-state-file-as-a-source), and the encrypted file is
+made again then, and only if the state changed, so a Git diff of it only shows
+real changes.
+
+The encrypted file says which recipients it was encrypted for, and the step
+compares them with the keys in `keys` every run. When they are not the same, it
+is made again for the keys it has now. So adding a key lets its owner decrypt
+the file, and removing one stops it from decrypting what is encrypted from then
+on. A removed key can still decrypt the older versions of the file, so a key
+that leaked is replaced, and not only removed.
+
+- `lifetime` (`string`, optional): How long the encrypted file lasts before it
+  is made again.
+
+The plain file contains the secrets in plain text, so handle it with care.
+
+#### import
+
+The inverse of `export`: decrypts the file and writes the plain file to
+`private`, in the working directory and nowhere else. All the keys are tried,
+and it is an error only when none of them decrypts the file. The plain file is
+the input of what reads it, usually a `json`, `yaml` or `toml` step with
+`direction = "import"`, which writes the secrets in it to their files.
+
+This direction makes no secret. Like `copy`, it writes down in the `state` the
+plain file as part of the encrypted file, when the state keeps track of that
+file, so what is made from it follows it. See [Renewal](./renewal.md#copies).
+Without a `state`, it writes nothing down.
+
+- `allow_fail` (`boolean`, `= false`): Succeed without writing when the
+  encrypted file is missing. Useful on the first run, when nothing exists yet. A
+  file that none of the keys decrypts is an error all the same.
+
+The state of a run can be kept in a SOPS file by putting it in the plain file
+with a placeholder, and getting it back the same way:
+
+```toml
+[[steps]]
+step = "sops"
+direction = "import"
+keys = ["age"]
+public = "secrets.enc.yaml"
+private = "secrets.yaml"
+allow_fail = true
+
+[[steps]]
+step = "yaml"
+direction = "import"
+name = "secrets.yaml"
+value = { STATE = "<<cryl:file:state.toml>>", KEY = "<<cryl:file:key>>" }
+allow_fail = true
+
+# the steps that make the secrets
+
+[[steps]]
+step = "yaml"
+name = "secrets.yaml"
+value = { STATE = "<<cryl:file:state.toml>>", KEY = "<<cryl:file:key>>" }
+
+[[steps]]
+step = "sops"
+direction = "export"
+keys = ["age.pub"]
+public = "secrets.enc.yaml"
+private = "secrets.yaml"
+```
 
 ## TLS
 

@@ -3,7 +3,7 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use jiff::Timestamp;
 
@@ -21,6 +21,7 @@ pub struct Recorder<'a, C: Context> {
   inner: &'a C,
   recorded: RefCell<Recorded>,
   scratches: RefCell<Vec<PathBuf>>,
+  excluded: Vec<PathBuf>,
 }
 
 /// What a step read and wrote, as [`Recorder`] wrote it down
@@ -41,7 +42,17 @@ impl<'a, C: Context> Recorder<'a, C> {
       inner,
       recorded: RefCell::new(Recorded::default()),
       scratches: RefCell::new(Vec::new()),
+      excluded: Vec::new(),
     }
+  }
+
+  /// Leave `paths` out of the `flat` and `deep` listings the step reads, so
+  /// that a step is not made from the files it makes. Listings that name
+  /// their files are left as they are.
+  #[must_use]
+  pub fn excluding(mut self, paths: impl IntoIterator<Item = PathBuf>) -> Self {
+    self.excluded = paths.into_iter().map(|path| plain(&path)).collect();
+    self
   }
 
   /// What was written down, without the files in scratch directories
@@ -61,6 +72,15 @@ impl<'a, C: Context> Recorder<'a, C> {
   fn read_from(&self, path: &Path) {
     self.recorded.borrow_mut().reads.insert(path.to_path_buf());
   }
+}
+
+/// The path without the `.` parts, to compare paths that were written
+/// differently
+fn plain(path: &Path) -> PathBuf {
+  path
+    .components()
+    .filter(|part| !matches!(part, Component::CurDir))
+    .collect()
 }
 
 impl<C: Context> Context for Recorder<'_, C> {
@@ -114,7 +134,18 @@ impl<C: Context> Context for Recorder<'_, C> {
       current.listings.push(recorded);
     }
     drop(current);
-    read_listing(self, root, listing, allow_fail)
+    let listed = read_listing(self, root, listing, allow_fail)?;
+    if listing.walks().is_none() {
+      return Ok(listed);
+    }
+    Ok(
+      listed
+        .into_iter()
+        .filter(|(listed, _)| {
+          !self.excluded.contains(&plain(&root.join(&listed.path)))
+        })
+        .collect(),
+    )
   }
 
   fn write(

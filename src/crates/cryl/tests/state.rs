@@ -279,6 +279,44 @@ fn test_secrets_are_named_relative_to_the_state_file() -> anyhow::Result<()> {
   Ok(())
 }
 
+/// The state file of the specification is where the run starts, so the steps
+/// in other working directories share it, and what is made in one from a
+/// secret in another follows the secret
+#[test]
+fn test_the_state_of_the_specification_is_where_the_run_starts()
+-> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let spec = spec(
+    &workspace,
+    json!([
+      key("key"),
+      { "step": "working-directory", "path": "sub" },
+      {
+        "step": "json",
+        "name": "made.json",
+        "value": { "key": "<<cryl:file:../key>>" }
+      }
+    ]),
+  )?;
+  workspace.run(&spec).assert().success();
+
+  assert!(!workspace.work("sub/state.toml").exists());
+  assert_eq!(version(&read_state(&workspace)?, "sub/made.json"), Some(1));
+
+  workspace
+    .cryl()
+    .args(["leak", "state.toml", "key"])
+    .assert()
+    .success();
+  workspace.run(&spec).assert().success();
+
+  let made: serde_json::Value =
+    serde_json::from_str(&workspace.read("sub/made.json")?)?;
+  assert_eq!(made["key"], workspace.read("key")?);
+  assert_eq!(version(&read_state(&workspace)?, "sub/made.json"), Some(2));
+  Ok(())
+}
+
 /// A step that makes a secret needs a state file from somewhere
 #[test]
 fn test_a_step_without_a_state_file_is_refused() -> anyhow::Result<()> {
@@ -345,7 +383,9 @@ fn test_a_copy_does_not_launder_a_secret() -> anyhow::Result<()> {
 }
 
 /// A step that lists files deeply is made again when a secret shows up in
-/// its listing or goes from it, and not when an imported file does
+/// its listing or goes from it. The listing has the state file in it, so the
+/// step also makes what it made from it again once it is written down, which
+/// leaves out the step itself.
 #[test]
 fn test_a_deep_listing_follows_the_secrets_in_it() -> anyhow::Result<()> {
   let workspace = Workspace::new()?;
@@ -374,9 +414,6 @@ fn test_a_deep_listing_follows_the_secrets_in_it() -> anyhow::Result<()> {
 
   run(&["a"])?;
   assert_eq!(names()?, ["A", "STATE.TOML"]);
-  workspace.write("imported", "not kept track of")?;
-  run(&["a"])?;
-  assert_eq!(names()?, ["A", "STATE.TOML"]);
 
   run(&["a", "b"])?;
   assert!(names()?.contains(&"B".to_string()));
@@ -387,6 +424,74 @@ fn test_a_deep_listing_follows_the_secrets_in_it() -> anyhow::Result<()> {
   run(&["a"])?;
   assert!(!names()?.contains(&"B".to_string()));
   assert_eq!(version(&read_state(&workspace)?, "out/.env"), Some(3));
+  Ok(())
+}
+
+/// A step made from the state file has the state as it ends, with an entry
+/// for the step itself and for the steps after it, and not the one it read
+/// before it was written down
+#[test]
+fn test_a_step_made_from_the_state_has_itself_in_it() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let spec = spec(
+    &workspace,
+    json!([
+      key("key"),
+      {
+        "step": "mustache",
+        "name": "copy-of-state",
+        "template": "{{{state}}}",
+        "listing": { "type": "map", "value": { "state": "state.toml" } }
+      },
+      {
+        "step": "mustache",
+        "name": "copy-of-copy",
+        "template": "{{{copy}}}",
+        "listing": { "type": "map", "value": { "copy": "copy-of-state" } }
+      },
+      key("later")
+    ]),
+  )?;
+
+  for _ in 0..2 {
+    workspace.run(&spec).assert().success();
+
+    let copy: toml::Table = workspace.read("copy-of-state")?.parse()?;
+    assert!(version(&copy, "copy-of-state").is_some());
+    assert!(version(&copy, "later").is_some());
+    let state = workspace.read("state.toml")?;
+    assert_eq!(workspace.read("copy-of-state")?, state);
+    assert_eq!(workspace.read("copy-of-copy")?, state);
+  }
+  Ok(())
+}
+
+/// A step made from the state file in another working directory than the
+/// run started in has the state as it ends too
+#[test]
+fn test_a_step_made_from_the_state_settles_where_it_ran() -> anyhow::Result<()>
+{
+  let workspace = Workspace::new()?;
+  let spec = spec(
+    &workspace,
+    json!([
+      key("key"),
+      { "step": "working-directory", "path": "sub" },
+      {
+        "step": "json",
+        "name": "with-state.json",
+        "value": { "state": "<<cryl:file:../state.toml>>" }
+      }
+    ]),
+  )?;
+
+  workspace.run(&spec).assert().success();
+
+  let made: serde_json::Value =
+    serde_json::from_str(&workspace.read("sub/with-state.json")?)?;
+  let state = workspace.read("state.toml")?;
+  assert!(state.contains("sub/with-state.json"));
+  assert_eq!(made["state"], state);
   Ok(())
 }
 

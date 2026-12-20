@@ -22,6 +22,14 @@ use crate::common::{
   deserialize, serialize,
 };
 
+/// The input of a file that depends on the state file, by reading it or by
+/// being made from a file that does. The state file does not keep track of
+/// itself, so this input has no version to compare: it only says that the
+/// file is written again at the end of a run, see [`Secret::settle`].
+///
+/// [`Secret::settle`]: crate::common::Secret::settle
+pub const STATE_INPUT: &str = "<state>";
+
 /// How a file is to be made again
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Renewal {
@@ -203,6 +211,19 @@ impl StateFile {
       Self::WithFormat { format, .. } => Ok(*format),
     }
   }
+
+  /// The state file with a relative path taken from `directory`, so it
+  /// stays the same file wherever the working directory goes. An absolute
+  /// path stays as it is.
+  pub fn in_directory(self, directory: &Path) -> Self {
+    match self {
+      Self::Path(path) => Self::Path(directory.join(path)),
+      Self::WithFormat { path, format } => Self::WithFormat {
+        path: directory.join(path),
+        format,
+      },
+    }
+  }
 }
 
 impl State {
@@ -256,6 +277,26 @@ impl State {
     self.files.get(path)
   }
 
+  /// Whether the file at `path` depends on the state file, see
+  /// [`STATE_INPUT`]
+  pub fn depends_on_state(&self, path: &str) -> bool {
+    self
+      .entry(path)
+      .is_some_and(|entry| entry.inputs.contains_key(STATE_INPUT))
+  }
+
+  /// The files that are part of the secret at `path`, without the secret
+  pub fn parts_of<'a>(
+    &'a self,
+    path: &'a str,
+  ) -> impl Iterator<Item = &'a str> {
+    self
+      .files
+      .iter()
+      .filter(move |(_, entry)| entry.part_of.as_deref() == Some(path))
+      .map(|(part, _)| part.as_str())
+  }
+
   /// The secret the file at `path` is part of, which is the file itself
   /// unless the state says otherwise
   pub fn owner<'a>(&'a self, path: &'a str) -> &'a str {
@@ -277,9 +318,13 @@ impl State {
     if entry.leaked {
       return Renewal::Replace;
     }
-    let changed = entry.inputs.iter().any(|(input, version)| {
-      self.entry(input).map(|input| input.version) != Some(*version)
-    });
+    let changed = entry
+      .inputs
+      .iter()
+      .filter(|(input, _)| *input != STATE_INPUT)
+      .any(|(input, version)| {
+        self.entry(input).map(|input| input.version) != Some(*version)
+      });
     let expired = entry.expires.is_some_and(|expires| expires <= now);
     if changed || expired {
       Renewal::Reissue
@@ -328,7 +373,18 @@ impl State {
   /// the files made from the copy follow the original. Its version goes up
   /// only when the original changed since the last copy, and the return says
   /// whether it did.
+  ///
+  /// A file the state already has as a secret of its own is not a copy: it is
+  /// the secret a step made, that this run read back from somewhere else, as
+  /// when the state itself comes from a file that holds the secrets in it. It
+  /// stays as it is, and so does what is made from it.
   pub fn record_copy(&mut self, path: &str, source: &str) -> bool {
+    let own = self
+      .entry(path)
+      .is_some_and(|entry| entry.part_of.is_none());
+    if own {
+      return false;
+    }
     let inputs = self.versions_of(&[source]);
     let owner = self.owner(source).to_string();
     let unchanged = self.entry(path).is_some_and(|entry| {
@@ -375,6 +431,9 @@ impl State {
     inputs
       .iter()
       .filter_map(|input| {
+        if *input == STATE_INPUT {
+          return Some((input.to_string(), 0));
+        }
         let version = self.entry(input)?.version;
         Some((input.to_string(), version))
       })
@@ -602,6 +661,9 @@ mod tests {
   -> anyhow::Result<()> {
     let mut state = State::default();
     state.record("key", &[], &[], None, start())?;
+    state.record("own", &[], &[], None, start())?;
+    assert!(!state.record_copy("own", "key"));
+    assert_eq!(state.owner("own"), "own");
     assert!(state.record_copy("copy", "key"));
     assert!(!state.record_copy("copy", "key"));
     state.record("user", &["copy"], &[], None, start())?;
@@ -740,6 +802,22 @@ mod tests {
     let both: StateFile =
       serde_json::from_str(r#"{ "path": "state", "format": "yaml" }"#)?;
     assert_eq!(both.format()?, Format::Yaml);
+    Ok(())
+  }
+
+  #[test]
+  fn test_a_state_file_in_a_directory_keeps_its_format() -> anyhow::Result<()> {
+    let start = Path::new("/start");
+    let relative = StateFile::new("a/state.toml".into(), None);
+    assert_eq!(
+      relative.in_directory(start).path(),
+      Path::new("/start/a/state.toml")
+    );
+    let absolute =
+      StateFile::new("/elsewhere/state".into(), Some(Format::Json));
+    let absolute = absolute.in_directory(start);
+    assert_eq!(absolute.path(), Path::new("/elsewhere/state"));
+    assert_eq!(absolute.format()?, Format::Json);
     Ok(())
   }
 

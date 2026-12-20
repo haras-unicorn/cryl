@@ -160,6 +160,8 @@
             "subvol"
             "nosuid"
             "nodev"
+            "cryls"
+            "foldl"
           ];
         };
 
@@ -169,6 +171,7 @@
           first-line-heading = false;
           fenced-code-language = false;
           line-length.tables = false;
+          no-duplicate-heading = false;
         };
 
         markdownLinkCheckConfig = json.generate "markdown-link-check.json" {

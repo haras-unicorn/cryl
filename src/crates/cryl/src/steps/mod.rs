@@ -8,8 +8,6 @@ pub mod data;
 pub mod env;
 pub mod id;
 pub mod key;
-pub mod key_combine;
-pub mod key_split;
 pub mod manifest;
 pub mod mustache;
 pub mod openbao;
@@ -17,6 +15,7 @@ pub mod password;
 pub mod password_crypt3;
 pub mod pin;
 pub mod script;
+pub mod share;
 pub mod sops;
 pub mod ssh_key;
 pub mod text;
@@ -24,42 +23,13 @@ mod tls;
 pub mod tls_intermediary;
 pub mod tls_leaf;
 pub mod tls_root;
-pub mod tracked;
 pub mod wireguard_key;
 pub mod working_directory;
 
-pub use tracked::{Secret, Tracked};
+pub use crate::common::{Secret, Step, Tracked};
 
 use crate::common::Context;
 use crate::common::{CrylError, CrylResult};
-
-/// One kind of step: how its arguments are read, and what it does with them.
-/// A step that makes a secret is a [`Secret`] instead, and runs as a
-/// [`Tracked`] one.
-pub trait Step: Sized {
-  /// Arguments as written in a specification
-  type Schema: serde::Serialize
-    + serde::de::DeserializeOwned
-    + schemars::JsonSchema;
-
-  /// Arguments as given on the command line
-  type Command: clap::Args;
-
-  /// Arguments the step runs with. A step whose three kinds of arguments are
-  /// the same uses one struct for all of them.
-  type Arguments: From<Self::Schema>
-    + TryFrom<Self::Command, Error: Into<CrylError>>;
-
-  /// Make the step from its arguments
-  fn new(arguments: Self::Arguments) -> Self;
-
-  /// Run the step in the current working directory
-  fn run<C: Context>(&self, context: &C) -> CrylResult<()>;
-
-  /// Whether the step sends anything out of the working directory. A dry run
-  /// skips the steps that do.
-  fn exports(&self) -> bool;
-}
 
 /// Declares every step once, by its name and its type, and makes from that
 /// list [`Specified`] for specifications and [`Commanded`] for the command
@@ -92,17 +62,51 @@ macro_rules! steps {
       )*
     }
 
+    /// A step made from its specification, which runs and then settles
+    /// without being made twice
+    pub enum Prepared {
+      $(
+        #[doc = concat!("The `", $name, "` step")]
+        $variant($step),
+      )*
+    }
+
     impl Specified {
+      /// Make the step from its arguments
+      pub fn prepare(self) -> Prepared {
+        match self {
+          $(Self::$variant(schema) => {
+            Prepared::$variant(<$step>::new(schema.into()))
+          })*
+        }
+      }
+
       /// Run the step, unless it exports and this is a dry run
       pub fn run<C: Context>(
         self,
         context: &C,
         dry_run: bool,
       ) -> CrylResult<()> {
+        self.prepare().run(context, dry_run)
+      }
+    }
+
+    impl Prepared {
+      /// Run the step, unless it exports and this is a dry run
+      pub fn run<C: Context>(
+        &self,
+        context: &C,
+        dry_run: bool,
+      ) -> CrylResult<()> {
         match self {
-          $(Self::$variant(schema) => {
-            run_step($name, <$step>::new(schema.into()), context, dry_run)
-          })*
+          $(Self::$variant(step) => run_step($name, step, context, dry_run),)*
+        }
+      }
+
+      /// Settle the step once all the steps ran, see [`Step::settle`]
+      pub fn settle<C: Context>(&self, context: &C) -> CrylResult<()> {
+        match self {
+          $(Self::$variant(step) => step.settle(context),)*
         }
       }
     }
@@ -114,7 +118,9 @@ macro_rules! steps {
           $(Self::$variant(command) => {
             let arguments = <$step as Step>::Arguments::try_from(command)
               .map_err(Into::<CrylError>::into)?;
-            run_step($name, <$step>::new(arguments), context, false)
+            let step = <$step>::new(arguments);
+            run_step($name, &step, context, false)?;
+            step.settle(context)
           })*
         }
       }
@@ -126,11 +132,11 @@ steps! {
   "copy" => Copy(copy::Copy),
   "openbao" => Openbao(openbao::Openbao),
   "working-directory" => WorkingDirectory(working_directory::WorkingDirectory),
-  "manifest" => Manifest(manifest::Manifest),
+  "manifest" => Manifest(Tracked<manifest::Manifest>),
   "text" => Text(Tracked<text::Text>),
-  "json" => Json(Tracked<data::Data<data::Json>>),
-  "yaml" => Yaml(Tracked<data::Data<data::Yaml>>),
-  "toml" => Toml(Tracked<data::Data<data::Toml>>),
+  "json" => Json(data::Data<data::Json>),
+  "yaml" => Yaml(data::Data<data::Yaml>),
+  "toml" => Toml(data::Data<data::Toml>),
   "env" => Env(Tracked<env::Env>),
   "mustache" => Mustache(Tracked<mustache::Mustache>),
   "script" => Script(Tracked<script::Script>),
@@ -143,9 +149,8 @@ steps! {
   "ssh-key" => SshKey(Tracked<ssh_key::SshKey>),
   "wireguard-key" => WireguardKey(Tracked<wireguard_key::WireguardKey>),
   "ceph-key" => CephKey(Tracked<ceph_key::CephKey>),
-  "key-split" => KeySplit(Tracked<key_split::KeySplit>),
-  "key-combine" => KeyCombine(Tracked<key_combine::KeyCombine>),
-  "sops" => Sops(Tracked<sops::Sops>),
+  "share" => Share(share::Share),
+  "sops" => Sops(sops::Sops),
   "tls-root" => TlsRoot(Tracked<tls_root::TlsRoot>),
   "tls-intermediary" => TlsIntermediary(Tracked<tls_intermediary::TlsIntermediary>),
   "tls-leaf" => TlsLeaf(Tracked<tls_leaf::TlsLeaf>),
@@ -153,7 +158,7 @@ steps! {
 
 fn run_step<S: Step, C: Context>(
   name: &str,
-  step: S,
+  step: &S,
   context: &C,
   dry_run: bool,
 ) -> CrylResult<()> {

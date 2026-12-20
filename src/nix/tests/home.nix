@@ -43,12 +43,13 @@
 
               cryl.enable = true;
 
-              cryl.steps = [
+              cryl.userSteps.secrets = [
                 {
                   step = "text";
                   inherit text name;
                 }
-              ];
+              ]
+              ++ selfLib.cryl.tests.sopsSteps { ${name} = name; };
             };
           };
 

@@ -5,7 +5,7 @@
   "type": "object",
   "properties": {
     "state": {
-      "description": "The state file of the steps that make secrets and do not name their\nown, relative to the working directory of the step. Cryl reads the file\nbefore such a step and writes it after, so import it before the first\nstep and export it after the last to keep it from run to run.",
+      "description": "The state file of the steps that make secrets and do not name their\nown, relative to the directory the run starts in, so it is one file for\nthe whole run wherever `working-directory` goes. Cryl reads the file\nbefore such a step and writes it after, so import it before the first\nstep and export it after the last to keep it from run to run.",
       "anyOf": [
         {
           "$ref": "#/$defs/StateFile"
@@ -27,6 +27,21 @@
     "steps"
   ],
   "$defs": {
+    "CephKeyType": {
+      "description": "Type of a CephFS key. Ceph makes `aes256k` keys by default, and the kernel\nclient refuses them before Linux 7.0.",
+      "oneOf": [
+        {
+          "description": "A 256 bit AES key, which CNSA 1.0 approves",
+          "type": "string",
+          "const": "aes256k"
+        },
+        {
+          "description": "A 128 bit AES key, which the NSA does not approve, but every Ceph client\nknows",
+          "type": "string",
+          "const": "aes"
+        }
+      ]
+    },
     "CopyArguments": {
       "description": "Copy listed files between the working directory and another directory,\noverwriting files that exist on the side they go to.\n\nThe listing is read on the side the files come from: `path` on import,\nthe working directory on export. Its keys are the paths the files get on\nthe other side, so a map listing renames them. A single file copy inside\nthe working directory is an import from `.` with a one entry map.\n\nA copy into the working directory of a file the state keeps track of is\nkept track of as part of that file, so what is made from the copy follows\nthe original. Copies of other files, like imports, are not.",
       "type": "object",
@@ -64,6 +79,71 @@
         "direction",
         "path",
         "listing"
+      ]
+    },
+    "DataArguments": {
+      "description": "Move a value between a file in the format the step is named after, and\nfiles, in the `direction` it says. Without one it is `export`.\n\nA string in `value`, whole, that is `<<cryl:file:path>>` is a placeholder\nfor the content of the file at `path`, and nothing is trimmed. Keys are\nnever placeholders.\n\nOn `export`, the file at `name` is the value with the content of the files\nin place of the placeholders. The state keeps track of it, and it is made\nfrom the files.\n\nOn `import`, the file at `name` is read, and `value` is the template it is\nread with: what is in the file where `value` has a placeholder is written\nto the file of the placeholder. Everything else in the file is left alone.\nIt has `allow_fail`.\n\nA step has a `listing` instead of a `value` to move files as a tree: a\nstring is the content of a file and an object is a directory, so the file\n`db/password` is `password` in `db`. On `export`, the file is the files the\nlisting names, and a `flat` or `deep` listing leaves out the file at `name`\nitself. On `import`, the files the listing names in the file are written,\nand anything in it that is not a string or an object is no file.",
+      "type": "object",
+      "properties": {
+        "allow_fail": {
+          "description": "Succeed without writing when the file is missing, or where it has no\nstring for a placeholder or a listed file. Only for `import`.",
+          "type": "boolean",
+          "default": false
+        },
+        "direction": {
+          "description": "Whether to write the value as a file (`export`, the default), or to read\na file and write what is where the placeholders are to their files\n(`import`)",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Direction"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lifetime": {
+          "description": "How long the file lasts before it is made again, like `30d` or\n`1 year 6 months`. Only for `export`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lifetime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "listing": {
+          "description": "The files to write as a tree, or to read from the tree in the file. The\nstep has this or a `value`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DirectoryListing"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "description": "Path of the file",
+          "type": "string"
+        },
+        "state": {
+          "description": "The state file the file is kept track of in on `export`, and the files\nwritten on `import`. It is the `state` of the specification if it has\none. `export` needs one of the two, and `import` writes nothing down\nwithout either.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StateFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "value": {
+          "description": "The value to write, or the template to read the file with. The step has\nthis or a `listing`."
+        }
+      },
+      "required": [
+        "name"
       ]
     },
     "Direction": {
@@ -181,31 +261,6 @@
         "2h 30m"
       ]
     },
-    "ManifestArguments": {
-      "description": "Write a manifest of the working directory: the cryl and tool versions,\nhashes of how cryl was started, and a hash of every file in the working\ndirectory except the manifest itself. Run it after\n`working-directory` to make a manifest of a subdirectory.",
-      "type": "object",
-      "properties": {
-        "format": {
-          "description": "Format of the manifest. Without it, the extension of `path` decides.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Format"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "path": {
-          "description": "Path of the manifest",
-          "type": "string"
-        }
-      },
-      "required": [
-        "path"
-      ]
-    },
     "OpenbaoArguments": {
       "description": "Copy listed files between the working directory and an OpenBao KV path,\noverwriting what is on the side they go to.\n\nSubdirectories become KV paths under `path`, and files become keys of the\nsecret at their directory. Files are read and written with `medusa`, and\non import the secret at `path` itself is read with `bao kv get`, because\n`medusa` only reads secrets below it; the listing is read from both\ntogether. Both find OpenBao through `VAULT_ADDR` and `VAULT_TOKEN`.",
       "type": "object",
@@ -232,6 +287,159 @@
         "direction",
         "path",
         "listing"
+      ]
+    },
+    "ShareArguments": {
+      "description": "Move a key to and from Shamir shares, in the `direction` it says.\n\nOn `export`, the key is split into shares, saved as `<prefix>-0`,\n`<prefix>-1` and so on, and any `threshold` of them rebuild the key. The key\nis trimmed before it is split, because `ssss` trims only its end. Shares of\ndifferent splits do not combine, so the shares are kept only when all of\nthem exist, and some missing is an error. The state keeps track of the first\nshare, as `<prefix>-0`, and the shares are made from the key. It needs\n`prefix` and `count`.\n\nOn `import`, the key is rebuilt from the shares in `shares`, at least\n`threshold` of them, and it ends with a newline, so SSH keys keep working.\nThe state keeps track of the key, and it is made from the shares. It needs\n`shares`.",
+      "type": "object",
+      "properties": {
+        "count": {
+          "description": "Number of shares. Only for `export`, which needs it.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "direction": {
+          "description": "Whether to rebuild a key from shares (`import`) or to split one into\nshares (`export`)",
+          "$ref": "#/$defs/Direction"
+        },
+        "key": {
+          "description": "Path of the key to split on `export`, and of the rebuilt key, readable\nonly by the owner, on `import`",
+          "type": "string"
+        },
+        "lifetime": {
+          "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lifetime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "prefix": {
+          "description": "Path prefix of the shares. Only for `export`, which needs it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "shares": {
+          "description": "Paths of the shares, at least `threshold` of them. Only for `import`,\nwhich needs it.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "state": {
+          "description": "The state file the secret is kept track of in, which is the `state` of\nthe specification if it has one. One of the two is needed.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StateFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "threshold": {
+          "description": "Number of shares that rebuild the key",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "direction",
+        "key",
+        "threshold"
+      ]
+    },
+    "SopsArguments": {
+      "description": "Move a plain file, in `json`, `yaml` or `toml`, to and from a SOPS file, in\nthe `direction` it says. The plain file is made by another step, like a\ndata step with files in it.\n\nOn `export`, the plain file at `private` is encrypted for the age keys in\n`keys` into the file at `public`. The state keeps track of the encrypted\nfile, which is made from the plain one, and it has a `lifetime`. When the\nplain file depends on the state file, the plain file has changed by the\nend of the run, and the encrypted file is made again then, and only then.\nThe encrypted file is also made again when the keys in `keys` are not the\nrecipients it was encrypted for, so adding or removing one takes effect.\n\nOn `import`, the SOPS file at `public` is decrypted with the age keys in\n`keys`, and written to `private`. The keys are tried one after another, and\nit is an error only when none of them decrypts the file. The plain file is\nkept track of as a part of the SOPS file, when the state keeps track of\nthat, so what is made from it follows the file. It has `allow_fail`.\n\nSOPS does not know `toml`, so a plain `toml` file is encrypted whole, and\nthe SOPS file can only be `json` or `yaml`.",
+      "type": "object",
+      "properties": {
+        "allow_fail": {
+          "description": "Succeed without writing when the encrypted file is missing. A file that\nno key decrypts is still an error. Only for `import`.",
+          "type": "boolean",
+          "default": false
+        },
+        "direction": {
+          "description": "Whether to decrypt a SOPS file (`import`) or to encrypt one (`export`)",
+          "$ref": "#/$defs/Direction"
+        },
+        "keys": {
+          "description": "Paths of the files with the age keys: the public ones to encrypt for on\n`export`, which are the recipients, and the private ones to decrypt with\non `import`. Usually they are the files of `age-key` steps. Every line\nof a file that is not empty or a comment is a key.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "lifetime": {
+          "description": "How long the encrypted file lasts before it is made again, like `30d` or\n`1 year 6 months`. Only for `export`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lifetime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "private": {
+          "description": "Path of the plain file, readable only by the owner: what is encrypted on\n`export`, and what is written on `import`",
+          "type": "string"
+        },
+        "private_format": {
+          "description": "Format of the plain file. Without it, the extension of `private`\ndecides.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Format"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "public": {
+          "description": "Path of the encrypted file, readable by everyone",
+          "type": "string"
+        },
+        "public_format": {
+          "description": "Format of the encrypted file, `json` or `yaml`. Without it, the extension\nof `public` decides.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Format"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "description": "The state file the encrypted file is kept track of in on `export`, and\nthe plain file on `import`. It is the `state` of the specification if it\nhas one. `export` needs one of the two, and `import` writes nothing down\nwithout either.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StateFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "direction",
+        "keys",
+        "public",
+        "private"
       ]
     },
     "Specified": {
@@ -288,7 +496,7 @@
               "const": "manifest"
             }
           },
-          "$ref": "#/$defs/ManifestArguments",
+          "$ref": "#/$defs/TrackedManifestArguments",
           "required": [
             "step"
           ]
@@ -316,7 +524,7 @@
               "const": "json"
             }
           },
-          "$ref": "#/$defs/TrackedDataArguments",
+          "$ref": "#/$defs/DataArguments",
           "required": [
             "step"
           ]
@@ -330,7 +538,7 @@
               "const": "yaml"
             }
           },
-          "$ref": "#/$defs/TrackedDataArguments",
+          "$ref": "#/$defs/DataArguments",
           "required": [
             "step"
           ]
@@ -344,7 +552,7 @@
               "const": "toml"
             }
           },
-          "$ref": "#/$defs/TrackedDataArguments",
+          "$ref": "#/$defs/DataArguments",
           "required": [
             "step"
           ]
@@ -518,29 +726,15 @@
           ]
         },
         {
-          "description": "The `key-split` step",
+          "description": "The `share` step",
           "type": "object",
           "properties": {
             "step": {
               "type": "string",
-              "const": "key-split"
+              "const": "share"
             }
           },
-          "$ref": "#/$defs/TrackedKeySplitArguments",
-          "required": [
-            "step"
-          ]
-        },
-        {
-          "description": "The `key-combine` step",
-          "type": "object",
-          "properties": {
-            "step": {
-              "type": "string",
-              "const": "key-combine"
-            }
-          },
-          "$ref": "#/$defs/TrackedKeyCombineArguments",
+          "$ref": "#/$defs/ShareArguments",
           "required": [
             "step"
           ]
@@ -554,7 +748,7 @@
               "const": "sops"
             }
           },
-          "$ref": "#/$defs/TrackedSopsArguments",
+          "$ref": "#/$defs/SopsArguments",
           "required": [
             "step"
           ]
@@ -714,6 +908,11 @@
       "description": "Generate a CephFS key",
       "type": "object",
       "properties": {
+        "key_type": {
+          "description": "Type of the key",
+          "$ref": "#/$defs/CephKeyType",
+          "default": "aes256k"
+        },
         "lifetime": {
           "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`. Without it, the secret does not expire.",
           "anyOf": [
@@ -743,45 +942,6 @@
       },
       "required": [
         "name"
-      ]
-    },
-    "TrackedDataArguments": {
-      "description": "Write a value as a file in the format the step is named after",
-      "type": "object",
-      "properties": {
-        "lifetime": {
-          "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`. Without it, the secret does not expire.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Lifetime"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "name": {
-          "description": "Path of the file",
-          "type": "string"
-        },
-        "state": {
-          "description": "The state file this secret is kept track of in, which is the `state` of\nthe specification if it has one. One of the two is needed.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/StateFile"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "value": {
-          "description": "The value to write"
-        }
-      },
-      "required": [
-        "name",
-        "value"
       ]
     },
     "TrackedEnvArguments": {
@@ -908,13 +1068,21 @@
         "name"
       ]
     },
-    "TrackedKeyCombineArguments": {
-      "description": "Rebuild a key from the Shamir shares `key-split` made. The key ends with a\nnewline, see `key-split`.",
+    "TrackedManifestArguments": {
+      "description": "Write a manifest of the working directory: the cryl and tool versions,\nhashes of how cryl was started, and a hash of every file in the working\ndirectory except the manifest itself. Run it after\n`working-directory` to make a manifest of a subdirectory.\n\nThe manifest is made from every file there, so it is made again at the end\nof every run, from the files as they end. It has no time in it, so it only\nchanges when what it hashes does.",
       "type": "object",
       "properties": {
-        "key": {
-          "description": "Path of the rebuilt key, readable only by the owner",
-          "type": "string"
+        "format": {
+          "description": "Format of the manifest. Without it, the extension of `path` decides.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Format"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "lifetime": {
           "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`. Without it, the secret does not expire.",
@@ -927,12 +1095,9 @@
             }
           ]
         },
-        "shares": {
-          "description": "Paths of the shares, at least `threshold` of them",
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
+        "path": {
+          "description": "Path of the manifest",
+          "type": "string"
         },
         "state": {
           "description": "The state file this secret is kept track of in, which is the `state` of\nthe specification if it has one. One of the two is needed.",
@@ -944,72 +1109,10 @@
               "type": "null"
             }
           ]
-        },
-        "threshold": {
-          "description": "Number of shares that rebuild the key, as given to `key-split`",
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0
         }
       },
       "required": [
-        "key",
-        "threshold",
-        "shares"
-      ]
-    },
-    "TrackedKeySplitArguments": {
-      "description": "Split a key into Shamir shares, saved as `<prefix>-0`, `<prefix>-1` and so\non. Any `threshold` of them rebuild the key with `key-combine`.\n\nThe key is trimmed before it is split, because `ssss` trims only its end,\nand `key-combine` ends the key with a newline, so SSH keys keep working.\nShares of different splits do not combine, so the shares are kept only\nwhen all of them exist, and some missing is an error. The state keeps track\nof the first share, as `<prefix>-0`, and the shares are made from the key.",
-      "type": "object",
-      "properties": {
-        "key": {
-          "description": "Path of the key to split",
-          "type": "string"
-        },
-        "lifetime": {
-          "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`. Without it, the secret does not expire.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Lifetime"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "prefix": {
-          "description": "Path prefix of the shares",
-          "type": "string"
-        },
-        "shares": {
-          "description": "Number of shares",
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0
-        },
-        "state": {
-          "description": "The state file this secret is kept track of in, which is the `state` of\nthe specification if it has one. One of the two is needed.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/StateFile"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "threshold": {
-          "description": "Number of shares that rebuild the key",
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0
-        }
-      },
-      "required": [
-        "key",
-        "prefix",
-        "threshold",
-        "shares"
+        "path"
       ]
     },
     "TrackedMustacheArguments": {
@@ -1231,56 +1334,6 @@
       "required": [
         "name",
         "text"
-      ]
-    },
-    "TrackedSopsArguments": {
-      "description": "Collect the listed files of the working directory into a YAML file, and\nencrypt it with `sops` for an age recipient. Keys are the listed paths with\n`-` between their parts, or the map keys. Nothing is trimmed.\n\nThe plain file is kept as long as the state says so, and a missing\nencrypted file is made from it, so the two always match. The state keeps\ntrack of the plain file, which is made from the age recipient and the\nlisted files, and with a flat or deep listing also from the files that\nshow up in the listing later.",
-      "type": "object",
-      "properties": {
-        "age": {
-          "description": "Path of the file with the age recipient, a public age key",
-          "type": "string"
-        },
-        "lifetime": {
-          "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`. Without it, the secret does not expire.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Lifetime"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "private": {
-          "description": "Path of the plain YAML file, readable only by the owner",
-          "type": "string"
-        },
-        "public": {
-          "description": "Path of the encrypted YAML file, readable by everyone",
-          "type": "string"
-        },
-        "secrets": {
-          "description": "Files whose content become the secrets",
-          "$ref": "#/$defs/DirectoryListing"
-        },
-        "state": {
-          "description": "The state file this secret is kept track of in, which is the `state` of\nthe specification if it has one. One of the two is needed.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/StateFile"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "age",
-        "public",
-        "private",
-        "secrets"
       ]
     },
     "TrackedSshKeyArguments": {

@@ -38,12 +38,13 @@
 
             cryl.enable = true;
 
-            cryl.steps = [
+            cryl.machineSteps.secrets = [
               {
                 step = "text";
                 inherit text name;
               }
-            ];
+            ]
+            ++ selfLib.cryl.tests.sopsSteps { ${name} = name; };
 
             home-manager.users.test = {
               sops.secrets.${name} = {

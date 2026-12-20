@@ -20,15 +20,25 @@ Nix flake built on haraspkgs. `README.md` is the user-facing overview, and
   - `src/schema.rs` is the top level type of a specification, and
     `assets/schema.json` is the JSON Schema generated from it.
   - `src/steps/` has one file per step. Each implements the `Step` trait in
-    `src/steps/mod.rs` with its arguments as written in a specification and as
-    given to `cryl step`. The `steps!` list in `mod.rs` names every step once
-    and makes the specification enum and the `cryl step` subcommands from it.
-    The steps that make secrets implement `Secret` instead, and the list wraps
-    them in `Tracked` (`src/steps/tracked.rs`), which gives them the `state` and
-    `lifetime` arguments, decides whether to keep, reissue or replace what they
-    make, and writes down in the state what they read and wrote. `copy` writes
-    down its copies of tracked files itself. `src/steps/tls.rs` is not a step
-    but what the TLS steps share.
+    `src/common/step.rs` with its arguments as written in a specification and as
+    given to `cryl step`. The `steps!` list in `src/steps/mod.rs` names every
+    step once and makes the specification enum and the `cryl step` subcommands
+    from it. The steps that make secrets implement `Secret` instead, and the
+    list wraps them in `Tracked` (`src/common/tracked.rs`), which gives them the
+    `state` and `lifetime` arguments, decides whether to keep, reissue or
+    replace what they make, and writes down in the state what they read and
+    wrote. A secret that depends on the state file, because it reads it, lists
+    it or is made from one that does, or is `Secret::COMPOSITE` (made from files
+    the state does not track, like `manifest`), has the special input
+    `STATE_INPUT` in the state, and `Secret::settle` makes it again after the
+    last step of a run (`Step::settle`, which `run.rs` calls on every `Prepared`
+    step), so that it has the state as it ends. `copy` writes down its copies of
+    tracked files itself. `sops`, `share` and the data steps (`json`, `yaml`,
+    `toml`) have two directions: `export` makes a secret and runs as `Tracked`,
+    and `import` makes none, so each is a `Step` that picks one of the two from
+    its `direction`, with one flat set of arguments and an error for the ones of
+    the other direction. `src/steps/tls.rs` is not a step but what the TLS steps
+    share.
   - `src/tools.rs` is the one list of the external tools cryl runs and the
     packages that provide them. Steps run its binaries, the sandbox links them
     in, and the Nix build patches their versions in for the manifest.
@@ -40,6 +50,9 @@ Nix flake built on haraspkgs. `README.md` is the user-facing overview, and
       `DiskContext` implements it on disk.
     - `recorder.rs`, the `Recorder` context that wraps another and writes down
       what a step reads, writes and lists, for `Tracked`.
+    - `copies.rs`, `keep_track`, which the steps that write files into the
+      working directory from somewhere else call (`copy`, and `sops` on import),
+      to write down copies of files the state keeps track of.
     - `listing.rs`, `DirectoryListing` and the pure functions that resolve it to
       files, plus `Node`, the tree of files that `openbao` reads and writes.
     - `state.rs`, the state file: versions, expiry, leaks, what each file was
@@ -53,8 +66,13 @@ Nix flake built on haraspkgs. `README.md` is the user-facing overview, and
     workflows.
   - `packages.nix` and `overlays.nix` build the static binary, the vendored
     Cargo dependencies and the test images with crane.
-  - `lib.nix` has the shared option submodules, and `modules/` has the flake
-    module and the test module built on them.
+  - `lib.nix` has the shared option submodules, the steps type
+    (`selfLib.cryl.types.steps`, steps by key that keep the priority of each
+    definition instead of merging into one list), and the assembly of a run
+    (`rendered`): the steps of the run, its machines and their users, deduped by
+    key and working directory, sorted by priority, with `working-directory`
+    steps between the working directories and a `copy` of the SOPS files at the
+    end. `modules/` has the flake module and the test module built on them.
   - `tests/` has the Nix tests, see Testing.
   - `docs.nix` builds the mdbook and the option docs.
 - `docs/`: the mdbook. `flake-or-test-submodule.md` and
@@ -117,9 +135,9 @@ are found on `PATH`. The Nix package wraps the binary so they are there.
 - End-to-end tests are in `src/crates/cryl/tests/`. They run both with and
   without the sandbox. The OpenBao tests start an OpenBao container with
   `testcontainers`, and the image comes from the dev shell's `test` check.
-- Nix unit tests are `self.unitTests` (for example
-  `src/nix/tests/flake-module.nix`), which build a small downstream flake with
-  `makeFlake`. They run in the `nix-unit` check.
+- Nix unit tests are `self.unitTests`, at the bottom of `src/nix/lib.nix` for
+  the assembly of a run, and in `src/nix/tests/flake-module.nix`, which builds a
+  small downstream flake with `makeFlake`. They run in the `nix-unit` check.
 - NixOS tests are `self.nixosTests`, one file per test in `src/nix/tests/`, and
   each one is the check `nixos-test-<name>`. Those that only need systemd run as
   containers (`nixos`, `multi`, `shared`). Those that log in over ssh and start

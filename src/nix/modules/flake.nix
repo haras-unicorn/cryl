@@ -84,22 +84,24 @@ let
                 type = lib.types.submodule {
                   imports = [ selfLib.cryl.submodules.nixosOrHome ];
 
-                  sops.defaultPath = "sops/${config.networking.hostName}.yaml";
-                  sops.age.defaultPath = "age/${config.networking.hostName}.txt";
-                  sops.age.defaultExport = false;
+                  sops.path = lib.mkDefault "sops/${config.networking.hostName}.yaml";
                 };
                 default = { };
                 description = "Cryl config for this nixos configuration";
               };
 
-              config = lib.mkIf cfg.enable (
+              config =
                 if !(options ? sops) then
                   { }
                 else
-                  {
-                    sops.defaultSopsFile = "${self}/${cfg.sops.path}";
-                  }
-              );
+                  lib.mkMerge [
+                    {
+                      sops.age.keyFile = lib.mkIf (cfg.sops.age.keyFile != null) cfg.sops.age.keyFile;
+                    }
+                    (lib.mkIf (cfg.enable && cfg.sops.enable) {
+                      sops.defaultSopsFile = "${self}/${cfg.sops.path}";
+                    })
+                  ];
             };
 
           perSystem =
@@ -111,9 +113,9 @@ let
             }:
             {
               packages = lib.mapAttrs' (
-                name: value:
+                name: rendered:
                 let
-                  specification = pkgs.writers.writeTOML "${name}-cryl-specification.toml" value;
+                  specification = pkgs.writers.writeTOML "${name}-cryl-specification.toml" rendered;
                 in
                 {
                   name = "cryl-${name}";
@@ -129,7 +131,7 @@ let
                     '';
                   };
                 }
-              ) config.cryl.specifications;
+              ) config.cryl.rendered;
             };
         })
         (
@@ -147,38 +149,38 @@ let
                 }:
                 let
                   cfg = config.cryl;
+
+                  machineHasSops =
+                    osConfig ? cryl && osConfig.cryl.enable && osConfig.cryl.sops.enable;
                 in
                 {
                   options.cryl = lib.mkOption {
                     type = lib.types.submodule {
-                      imports = [ selfLib.cryl.submodules.nixosOrHome ];
+                      imports = [ selfLib.cryl.submodules.home ];
 
-                      sops.defaultPath =
-                        if osConfig ? cryl && osConfig.cryl.enable && osConfig.cryl.sops.enable then
+                      sops.path = lib.mkDefault (
+                        if machineHasSops then
                           osConfig.cryl.sops.path
                         else
-                          "sops/${osConfig.networking.hostName}-${config.home.username}.yaml";
-
-                      sops.age.defaultPath =
-                        if osConfig ? cryl && osConfig.cryl.enable && osConfig.cryl.sops.enable then
-                          osConfig.cryl.sops.age.path
-                        else
-                          "age/${osConfig.networking.hostName}-${config.home.username}.txt";
-
-                      sops.age.defaultExport = false;
+                          "sops/${osConfig.networking.hostName}-${config.home.username}.yaml"
+                      );
                     };
                     default = { };
                     description = "Cryl config for this home configuration";
                   };
 
-                  config = lib.mkIf cfg.enable (
+                  config =
                     if !(options ? sops) then
                       { }
                     else
-                      {
-                        sops.defaultSopsFile = "${self}/${cfg.sops.path}";
-                      }
-                  );
+                      lib.mkMerge [
+                        {
+                          sops.age.keyFile = lib.mkIf (cfg.sops.age.keyFile != null) cfg.sops.age.keyFile;
+                        }
+                        (lib.mkIf (cfg.enable && cfg.sops.enable) {
+                          sops.defaultSopsFile = "${self}/${cfg.sops.path}";
+                        })
+                      ];
                 };
             }
         )

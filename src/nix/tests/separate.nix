@@ -47,15 +47,15 @@
             cryl.enable = true;
 
             cryl.sops.path = "sops/nixos.yaml";
-            cryl.sops.age.path = "age/nixos.yaml";
 
-            cryl.steps = [
+            cryl.machineSteps.secrets = [
               {
                 step = "text";
                 inherit name;
                 text = nixosText;
               }
-            ];
+            ]
+            ++ selfLib.cryl.tests.sopsSteps { ${name} = name; };
 
             home-manager.users.test = {
               sops.secrets.${name} = {
@@ -65,15 +65,15 @@
               cryl.enable = true;
 
               cryl.sops.path = "sops/home.yaml";
-              cryl.sops.age.path = "age/home.yaml";
 
-              cryl.steps = [
+              cryl.userSteps.secrets = [
                 {
                   step = "text";
                   inherit name;
                   text = homeText;
                 }
-              ];
+              ]
+              ++ selfLib.cryl.tests.sopsSteps { ${name} = name; };
             };
           };
 

@@ -39,5 +39,5 @@ pub mod prelude {
     Context, DiskContext, Invocation, SpecificationSource,
   };
   pub use crate::schema::Specification;
-  pub use crate::steps::{Commanded, Specified, Step};
+  pub use crate::steps::{Commanded, Prepared, Specified, Step};
 }

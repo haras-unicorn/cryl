@@ -16,11 +16,44 @@ _Example:_
 true
 ```
 
+## machineSteps
+
+Steps in the working directory of the machine, which is named after it, by key,
+ordered like `runSteps`\. A key that more than one user of the machine gives
+runs once too\. The steps of the users of the machine come after these when they
+have the same priority, so a step that reads their files, like one that makes a
+SOPS file they share, needs `lib.mkAfter`\.
+
+_Type:_ attribute set of list of cryl steps
+
+_Default:_
+
+```nix
+{ }
+```
+
+## runSteps
+
+Steps at the root of the run the machine is in, by key, for what the machines of
+the run share, like a certificate authority\. A key runs once in a run, so the
+machines and users that give a key have to give it the same steps\. A key holds
+a list of steps, ordered by `lib.mkBefore`, `lib.mkAfter` or `lib.mkOrder`
+together with all the steps of the run\.
+
+_Type:_ attribute set of list of cryl steps
+
+_Default:_
+
+```nix
+{ }
+```
+
 ## sops\.enable
 
-Whether to generate an age key and a SOPS file of the secrets, and export them\.
-Without it, a home configuration never shares the SOPS file of its nixos
-configuration\.
+Whether the steps make an encrypted SOPS file, under the name in `sops.public`
+in the working directory of the configuration, which the run copies to
+`sops.path` for sops-nix\. Without it, a home configuration never shares the
+SOPS file of its NixOS configuration\.
 
 _Type:_ boolean
 
@@ -30,25 +63,32 @@ _Default:_
 true
 ```
 
-## sops\.age\.export
+## sops\.age\.keyFile
 
-Whether to export the private SOPS age file
+Where sops-nix finds the private age key on the machine\. It sets
+`sops.age.keyFile` and nothing else, so cryl does not put the key there\. In
+tests, the test module points sops-nix to the key it puts on the node instead\.
 
-_Type:_ boolean
+_Type:_ null or string
 
-_Default:_ `true` for tests and `false` for flakes
+_Default:_
 
-## sops\.age\.path
+```nix
+null
+```
 
-Age private key location relative to the root of the output\. For tests relative
-to the root of the generated SOPS package and for flakes relative to the flake
-root\. Make sure to add this path to gitignore\.
+_Example:_
 
-_Type:_ string
+```nix
+"/var/lib/sops/age.txt"
+```
 
 ## sops\.age\.private
 
-Name of the generated private age key
+Only in tests: name of the private age key that the steps make, in the working
+directory of the configuration\. The test puts it on the node for sops-nix\. A
+home configuration that shares the SOPS file of its NixOS configuration uses the
+key of that one\. In a flake, where the private key goes is up to the steps\.
 
 _Type:_ string
 
@@ -58,59 +98,23 @@ _Default:_
 "age-private"
 ```
 
-## sops\.age\.public
-
-Name of the generated public age key
-
-_Type:_ string
-
-_Default:_
-
-```nix
-"age-public"
-```
-
-## sops\.factory
-
-Makes the steps of the specification from `steps`, the steps of this
-configuration, and `sops`, the steps that generate the age key and the SOPS file
-and export them\. `sops` is empty when SOPS is off\. The default runs the SOPS
-steps last\.
-
-A home configuration that shares the SOPS file of its nixos configuration runs
-inside the factory of the nixos configuration and not its own\.
-
-_Type:_ function that evaluates to a(n) list of raw value
-
-_Default:_
-
-```nix
-{ steps, sops }: steps ++ sops
-```
-
 ## sops\.path
 
-Encrypted SOPS file location relative to the root of the output\. For tests
-relative to the root of the generated SOPS package and for flakes relative to
-the flake root\.
+Where the run copies the encrypted SOPS file to, and where sops-nix reads it
+from: relative to the root of the flake for flakes, and to the root of the SOPS
+package for tests\. A home configuration with the path of its NixOS
+configuration shares its SOPS file\.
 
 _Type:_ string
 
-## sops\.private
-
-Name of the generated decrypted SOPS file
-
-_Type:_ string
-
-_Default:_
-
-```nix
-"sops-private"
-```
+_Default:_ `sops/<host name>.yaml` for a NixOS configuration\. For a home
+configuration, the one of its NixOS configuration when that has cryl and SOPS
+enabled, or else `sops/<host name>-<user name>.yaml`\.
 
 ## sops\.public
 
-Name of the generated encrypted SOPS file
+Name of the encrypted SOPS file that the steps make, in the working directory of
+the configuration
 
 _Type:_ string
 
@@ -120,78 +124,15 @@ _Default:_
 "sops-public"
 ```
 
-## sops\.secrets
+## userSteps
 
-SOPS secrets listing
+Only for home configurations: steps in the working directory of the user, which
+is named after it inside the one of its machine, by key, ordered like `runSteps`
 
-_Type:_ attribute-tagged union with choices: deep, flat, list, map
-
-_Default:_
-
-```nix
-{
-  deep = null;
-}
-```
-
-## sops\.secrets\.deep
-
-Deep listing type
-
-_Type:_ literal value ‘’
-
-_Default:_
-
-```nix
-null
-```
-
-## sops\.secrets\.flat
-
-Flat listing type
-
-_Type:_ literal value ‘’
-
-_Default:_
-
-```nix
-null
-```
-
-## sops\.secrets\.list
-
-List listing type
-
-_Type:_ list of string
-
-_Default:_
-
-```nix
-[ ]
-```
-
-## sops\.secrets\.map
-
-Map listing type
-
-_Type:_ attribute set of string
+_Type:_ attribute set of list of cryl steps
 
 _Default:_
 
 ```nix
 { }
-```
-
-## steps
-
-Cryl steps for this nixos configuration or home configuration, run in order\.
-Each step is an attrset with the name of the step in `step` and its arguments
-next to it\.
-
-_Type:_ list of raw value
-
-_Default:_
-
-```nix
-[ ]
 ```
