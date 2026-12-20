@@ -4,9 +4,8 @@
 modules are mostly interchangeable so you can use the same NixOS modules for
 defining NixOS configurations and NixOS tests.
 
-The examples below use [haraspkgs](https://github.com/haras-unicorn/haraspkgs)
-to make the flake, but the flake module only needs a flake-parts flake with
-`pkgs` in `perSystem`.
+The examples below are plain [flake-parts](https://flake.parts) flakes. The
+flake module only needs `pkgs` in `perSystem`, which flake-parts has by default.
 
 ## Runs
 
@@ -79,9 +78,10 @@ Steps with the same priority keep this order:
    2. the `machineSteps` of the machine, then of its users,
    3. the `userSteps` of its users.
 
-Within one option, keys with the same priority run in the order of their names.
 So a machine step that reads the files of its users, like one that makes a SOPS
 file they share, needs `lib.mkAfter`.
+
+Within one option, keys with the same priority run in alphabetical order.
 
 Do not rely on the steps of another machine at the same priority. They may come
 before yours today and after them once you rename a machine. When machines need
@@ -97,11 +97,13 @@ the working directory of the machine under the name in `cryl.sops.public`.
 
 In a flake, cryl does nothing with the age key that decrypts it. Where the
 private key goes is up to the steps: a file the flake ignores, OpenBao, or no
-key at all when sops-nix uses the SSH host key of the machine. You set
-`sops.age.keyFile` or `sops.age.sshKeyPaths` for sops-nix yourself.
+key at all when sops-nix uses the SSH host key of the machine. Tell sops-nix
+where the key is on the machine with `cryl.sops.age.keyFile`, which sets
+`sops.age.keyFile`, or with `sops.age.sshKeyPaths`.
 
 In a test, the test module also puts the private age key on every node, from the
-name in `cryl.sops.age.private` in the working directory of the node.
+name in `cryl.sops.age.private` in the working directory of the node, and points
+sops-nix to it, whatever `cryl.sops.age.keyFile` says.
 
 ## Example
 
@@ -113,138 +115,136 @@ configuration and a NixOS test:
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-<nixpkgs-release>";
 
-    haraspkgs.url = "github:haras-unicorn/haraspkgs/<haraspkgs-release>";
-    haraspkgs.inputs.nixpkgs.follows = "nixpkgs";
+    flake-parts.url = "github:hercules-ci/flake-parts";
+    flake-parts.inputs.nixpkgs-lib.follows = "nixpkgs";
 
     sops-nix.url = "github:Mic92/sops-nix";
     sops-nix.inputs.nixpkgs.follows = "nixpkgs";
 
     cryl.url = "github:haras-unicorn/cryl";
     cryl.inputs.nixpkgs.follows = "nixpkgs";
-    cryl.inputs.haraspkgs.follows = "haraspkgs";
     cryl.inputs.sops-nix.follows = "sops-nix";
   };
 
   outputs =
     {
-      haraspkgs,
+      flake-parts,
       cryl,
       sops-nix,
       nixpkgs,
       ...
     }@inputs:
-    haraspkgs.lib.makeFlake {
-      inherit inputs;
-      modules = [
-        cryl.flakeModules.cryl
-        (
-          { config, ... }:
-          {
-            cryl.enable = true;
+    flake-parts.lib.mkFlake { inherit inputs; } (
+      { config, ... }:
+      {
+        systems = [ "x86_64-linux" ];
 
-            flake.nixosModules.default = {
-              sops.secrets.cryl-secret = {
-                path = "/etc/cryl-secret-path";
-              };
+        imports = [ cryl.flakeModules.cryl ];
+
+        cryl.enable = true;
+
+        flake.nixosModules.default = {
+          sops.secrets.cryl-secret = {
+            path = "/etc/cryl-secret-path";
+          };
+
+          cryl.enable = true;
+
+          cryl.machineSteps.secrets = [
+            {
+              step = "text";
+              text = "Hello from cryl!";
+              name = "cryl-secret";
+            }
+            # NOTE: the steps make the age key and the SOPS file,
+            # under the names `cryl.sops.age.private` and
+            # `cryl.sops.public`, in the working directory
+            {
+              step = "age-key";
+              private = "age-private";
+              public = "age-public";
+            }
+            {
+              step = "yaml";
+              name = "sops-private";
+              value.cryl-secret = "<<cryl:file:cryl-secret>>";
+            }
+            {
+              step = "sops";
+              direction = "export";
+              keys = [ "age-public" ];
+              private = "sops-private";
+              private_format = "yaml";
+              public = "sops-public";
+              public_format = "yaml";
+            }
+          ];
+        };
+
+        flake.nixosConfigurations.machine = nixpkgs.lib.nixosSystem {
+          modules = [
+            sops-nix.nixosModules.sops
+            config.flake.nixosModules.cryl
+            config.flake.nixosModules.default
+            {
+              nixpkgs.hostPlatform = "x86_64-linux";
+              system.stateVersion = "<nixpkgs-release>";
+
+              # NOTE: only in the flake, where the private key is
+              # up to you; the test puts it on the node itself
+              cryl.machineSteps.age = nixpkgs.lib.mkAfter [
+                {
+                  step = "copy";
+                  direction = "export";
+                  path = "$out/age";
+                  listing = {
+                    type = "map";
+                    value."machine.txt" = "age-private";
+                  };
+                }
+              ];
+              cryl.sops.age.keyFile = "/var/lib/sops/age.txt";
+            }
+          ];
+        };
+
+        perSystem =
+          { pkgs, ... }:
+          {
+            checks.machine = pkgs.testers.runNixOSTest {
+              imports = [ cryl.testModules.default ];
 
               cryl.enable = true;
 
-              cryl.machineSteps.secrets = [
-                {
-                  step = "text";
-                  text = "Hello from cryl!";
-                  name = "cryl-secret";
-                }
-                # NOTE: the steps make the age key and the SOPS file,
-                # under the names `cryl.sops.age.private` and
-                # `cryl.sops.public`, in the working directory
-                {
-                  step = "age-key";
-                  private = "age-private";
-                  public = "age-public";
-                }
-                {
-                  step = "yaml";
-                  name = "sops-private";
-                  value.cryl-secret = "<<cryl:file:cryl-secret>>";
-                }
-                {
-                  step = "sops";
-                  direction = "export";
-                  keys = [ "age-public" ];
-                  private = "sops-private";
-                  private_format = "yaml";
-                  public = "sops-public";
-                  public_format = "yaml";
-                }
-              ];
-            };
-
-            flake.nixosConfigurations.machine = nixpkgs.lib.nixosSystem {
-              modules = [
-                sops-nix.nixosModules.sops
-                config.flake.nixosModules.cryl
-                config.flake.nixosModules.default
-                {
-                  nixpkgs.hostPlatform = "x86_64-linux";
-                  system.stateVersion = "<nixpkgs-release>";
-
-                  # NOTE: only in the flake, where the private key is
-                  # up to you; the test puts it on the node itself
-                  cryl.machineSteps.age = nixpkgs.lib.mkAfter [
-                    {
-                      step = "copy";
-                      direction = "export";
-                      path = "$out/age";
-                      listing = {
-                        type = "map";
-                        value."machine.txt" = "age-private";
-                      };
-                    }
-                  ];
-                  sops.age.keyFile = "/var/lib/sops/age.txt";
-                }
-              ];
-            };
-
-            perSystem =
-              { pkgs, ... }:
-              {
-                checks.machine = pkgs.testers.runNixOSTest {
-                  imports = [ cryl.testModules.default ];
-
-                  cryl.enable = true;
-
-                  nodes.machine = {
-                    imports = [
-                      sops-nix.nixosModules.sops
-                      config.flake.nixosModules.default
-                    ];
-                  };
-
-                  testScript = ''
-                    start_all()
-                    machine.succeed("""
-                      [ -f /etc/cryl-secret-path ]
-                    """)
-                    machine.succeed("""
-                      [ "$(cat /etc/cryl-secret-path)" = "Hello from cryl!" ]
-                    """)
-                  '';
-                };
+              nodes.machine = {
+                imports = [
+                  sops-nix.nixosModules.sops
+                  config.flake.nixosModules.default
+                ];
               };
-          }
-        )
-      ];
-    };
+
+              testScript = ''
+                start_all()
+                machine.succeed("""
+                  [ -f /etc/cryl-secret-path ]
+                """)
+                machine.succeed("""
+                  [ "$(cat /etc/cryl-secret-path)" = "Hello from cryl!" ]
+                """)
+              '';
+            };
+          };
+      }
+    );
 }
 ```
 
 Explanation for key lines of code going from top to bottom:
 
-- `cryl.enable = true;` (inside the flake-parts module): This adds a NixOS
-  module named "cryl" to your flake. It sets the default SOPS file of each NixOS
-  configuration with cryl to `sops/<host name>.yaml` in the flake.
+- `imports = [ cryl.flakeModules.cryl ];` and `cryl.enable = true;` (inside the
+  flake-parts module): This adds a NixOS module named "cryl" to your flake. It
+  sets the default SOPS file of each NixOS configuration with cryl to
+  `sops/<host name>.yaml` in the flake.
 
   It also adds a "cryl-\<name of run\>" package for each run, "cryl-default"
   included, that runs cryl with the specification of the run and copies the SOPS
@@ -270,9 +270,10 @@ Explanation for key lines of code going from top to bottom:
 - `cryl.machineSteps.age = nixpkgs.lib.mkAfter [ ...`: Only in the flake, a step
   that copies the private age key to `age/machine.txt` in the flake. It needs
   `mkAfter` to come after `secrets`, which makes the key, because `age` comes
-  first by name. Keep that folder out of git, and put the key on the machine at
-  `sops.age.keyFile` yourself. It is one way to do it: the steps can also put
-  the key in OpenBao, or sops-nix can use the SSH host key of the machine.
+  first in alphabetical order. Keep that folder out of git, and put the key on
+  the machine at `cryl.sops.age.keyFile` yourself. It is one way to do it: the
+  steps can also put the key in OpenBao, or sops-nix can use the SSH host key of
+  the machine.
 
 - `cryl.enable = true;` (inside the test module): Much like the flake-parts
   module, the test module makes the runs of the test, and a `cryl.sops.package`
@@ -308,9 +309,8 @@ test module for tests. The flake needs the home-manager flake module for the
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-<nixpkgs-release>";
 
-    haraspkgs.url = "github:haras-unicorn/haraspkgs/<haraspkgs-release>";
-    haraspkgs.inputs.nixpkgs.follows = "nixpkgs";
-    haraspkgs.inputs.home-manager.follows = "home-manager";
+    flake-parts.url = "github:hercules-ci/flake-parts";
+    flake-parts.inputs.nixpkgs-lib.follows = "nixpkgs";
 
     home-manager.url = "github:nix-community/home-manager/release-<nixpkgs-release>";
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
@@ -320,151 +320,150 @@ test module for tests. The flake needs the home-manager flake module for the
 
     cryl.url = "github:haras-unicorn/cryl";
     cryl.inputs.nixpkgs.follows = "nixpkgs";
-    cryl.inputs.haraspkgs.follows = "haraspkgs";
     cryl.inputs.home-manager.follows = "home-manager";
     cryl.inputs.sops-nix.follows = "sops-nix";
   };
 
   outputs =
     {
-      haraspkgs,
+      flake-parts,
       cryl,
       home-manager,
       sops-nix,
       nixpkgs,
       ...
     }@inputs:
-    haraspkgs.lib.makeFlake {
-      inherit inputs;
-      modules = [
-        home-manager.flakeModules.home-manager
-        cryl.flakeModules.cryl
-        (
-          { config, ... }:
-          {
-            cryl.enable = true;
+    flake-parts.lib.mkFlake { inherit inputs; } (
+      { config, ... }:
+      {
+        systems = [ "x86_64-linux" ];
 
-            flake.homeModules.default = {
-              sops.secrets.cryl-secret = {
-                path = "/home/haras/cryl-secret-path";
-              };
+        imports = [
+          home-manager.flakeModules.home-manager
+          cryl.flakeModules.cryl
+        ];
+
+        cryl.enable = true;
+
+        flake.homeModules.default = {
+          sops.secrets.cryl-secret = {
+            path = "/home/haras/cryl-secret-path";
+          };
+
+          cryl.enable = true;
+
+          cryl.userSteps.secrets = [
+            {
+              step = "text";
+              text = "Hello from cryl!";
+              name = "cryl-secret";
+            }
+            {
+              step = "age-key";
+              private = "age-private";
+              public = "age-public";
+            }
+            {
+              step = "yaml";
+              name = "sops-private";
+              value.cryl-secret = "<<cryl:file:cryl-secret>>";
+            }
+            {
+              step = "sops";
+              direction = "export";
+              keys = [ "age-public" ];
+              private = "sops-private";
+              private_format = "yaml";
+              public = "sops-public";
+              public_format = "yaml";
+            }
+          ];
+        };
+
+        flake.nixosModules.default =
+          { pkgs, ... }:
+          {
+            # NOTE: only needed in test to login as user
+            # to trigger sops-nix activation
+            services.openssh.enable = true;
+            environment.systemPackages = [ pkgs.sshpass ];
+
+            users.groups.haras = { };
+
+            users.users.haras = {
+              home = "/home/haras";
+              group = "haras";
+              isNormalUser = true;
+              initialPassword = "haras";
+            };
+
+            home-manager.users.haras = config.flake.homeModules.default;
+          };
+
+        flake.nixosConfigurations.machine = nixpkgs.lib.nixosSystem {
+          modules = [
+            sops-nix.nixosModules.sops
+            home-manager.nixosModules.default
+            config.flake.nixosModules.default
+            {
+              nixpkgs.hostPlatform = "x86_64-linux";
+              system.stateVersion = "<nixpkgs-release>";
+
+              home-manager.sharedModules = [
+                sops-nix.homeManagerModules.sops
+                config.flake.homeModules.cryl
+                { home.stateVersion = "<nixpkgs-release>"; }
+              ];
+            }
+          ];
+        };
+
+        perSystem =
+          { pkgs, ... }:
+          {
+            checks.machine = pkgs.testers.runNixOSTest {
+              imports = [ cryl.testModules.default ];
 
               cryl.enable = true;
 
-              cryl.userSteps.secrets = [
-                {
-                  step = "text";
-                  text = "Hello from cryl!";
-                  name = "cryl-secret";
-                }
-                {
-                  step = "age-key";
-                  private = "age-private";
-                  public = "age-public";
-                }
-                {
-                  step = "yaml";
-                  name = "sops-private";
-                  value.cryl-secret = "<<cryl:file:cryl-secret>>";
-                }
-                {
-                  step = "sops";
-                  direction = "export";
-                  keys = [ "age-public" ];
-                  private = "sops-private";
-                  private_format = "yaml";
-                  public = "sops-public";
-                  public_format = "yaml";
-                }
-              ];
-            };
+              nodes.machine = {
+                imports = [
+                  sops-nix.nixosModules.sops
+                  home-manager.nixosModules.default
+                  config.flake.nixosModules.default
+                ];
 
-            flake.nixosModules.default =
-              { pkgs, ... }:
-              {
-                # NOTE: only needed in test to login as user
-                # to trigger sops-nix activation
-                services.openssh.enable = true;
-                environment.systemPackages = [ pkgs.sshpass ];
-
-                users.groups.haras = { };
-
-                users.users.haras = {
-                  home = "/home/haras";
-                  group = "haras";
-                  isNormalUser = true;
-                  initialPassword = "haras";
-                };
-
-                home-manager.users.haras = config.flake.homeModules.default;
+                home-manager.sharedModules = [
+                  sops-nix.homeManagerModules.sops
+                  { home.stateVersion = "<nixpkgs-release>"; }
+                ];
               };
 
-            flake.nixosConfigurations.machine = nixpkgs.lib.nixosSystem {
-              modules = [
-                sops-nix.nixosModules.sops
-                home-manager.nixosModules.default
-                config.flake.nixosModules.default
-                {
-                  nixpkgs.hostPlatform = "x86_64-linux";
-                  system.stateVersion = "<nixpkgs-release>";
+              testScript = ''
+                start_all()
 
-                  home-manager.sharedModules = [
-                    sops-nix.homeManagerModules.sops
-                    config.flake.homeModules.cryl
-                    { home.stateVersion = "<nixpkgs-release>"; }
-                  ];
-                }
-              ];
+                # NOTE: starting sops-nix activation to
+                # populate our secret
+                machine.wait_for_unit("multi-user.target")
+                machine.succeed("""
+                  sshpass -p haras ssh \
+                    -o StrictHostKeyChecking=no \
+                    haras@localhost \
+                    'systemctl --user start --wait sops-nix'
+                """)
+
+                machine.succeed("""
+                  [ -f /home/haras/cryl-secret-path ]
+                """)
+                machine.succeed("""
+                  [ "$(cat /home/haras/cryl-secret-path)" \
+                    = "Hello from cryl!" ]
+                """)
+              '';
             };
-
-            perSystem =
-              { pkgs, ... }:
-              {
-                checks.machine = pkgs.testers.runNixOSTest {
-                  imports = [ cryl.testModules.default ];
-
-                  cryl.enable = true;
-
-                  nodes.machine = {
-                    imports = [
-                      sops-nix.nixosModules.sops
-                      home-manager.nixosModules.default
-                      config.flake.nixosModules.default
-                    ];
-
-                    home-manager.sharedModules = [
-                      sops-nix.homeManagerModules.sops
-                      { home.stateVersion = "<nixpkgs-release>"; }
-                    ];
-                  };
-
-                  testScript = ''
-                    start_all()
-
-                    # NOTE: starting sops-nix activation to
-                    # populate our secret
-                    machine.wait_for_unit("multi-user.target")
-                    machine.succeed("""
-                      sshpass -p haras ssh \
-                        -o StrictHostKeyChecking=no \
-                        haras@localhost \
-                        'systemctl --user start --wait sops-nix'
-                    """)
-
-                    machine.succeed("""
-                      [ -f /home/haras/cryl-secret-path ]
-                    """)
-                    machine.succeed("""
-                      [ "$(cat /home/haras/cryl-secret-path)" \
-                        = "Hello from cryl!" ]
-                    """)
-                  '';
-                };
-              };
-          }
-        )
-      ];
-    };
+          };
+      }
+    );
 }
 ```
 

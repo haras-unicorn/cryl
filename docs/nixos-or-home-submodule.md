@@ -63,6 +63,26 @@ _Default:_
 true
 ```
 
+## sops\.age\.keyFile
+
+Where sops-nix finds the private age key on the machine\. It sets
+`sops.age.keyFile` and nothing else, so cryl does not put the key there\. In
+tests, the test module points sops-nix to the key it puts on the node instead\.
+
+_Type:_ null or string
+
+_Default:_
+
+```nix
+null
+```
+
+_Example:_
+
+```nix
+"/var/lib/sops/age.txt"
+```
+
 ## sops\.age\.private
 
 Only in tests: name of the private age key that the steps make, in the working

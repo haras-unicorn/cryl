@@ -90,14 +90,18 @@ let
                 description = "Cryl config for this nixos configuration";
               };
 
-              config = lib.mkIf (cfg.enable && cfg.sops.enable) (
+              config =
                 if !(options ? sops) then
                   { }
                 else
-                  {
-                    sops.defaultSopsFile = "${self}/${cfg.sops.path}";
-                  }
-              );
+                  lib.mkMerge [
+                    {
+                      sops.age.keyFile = lib.mkIf (cfg.sops.age.keyFile != null) cfg.sops.age.keyFile;
+                    }
+                    (lib.mkIf (cfg.enable && cfg.sops.enable) {
+                      sops.defaultSopsFile = "${self}/${cfg.sops.path}";
+                    })
+                  ];
             };
 
           perSystem =
@@ -165,14 +169,18 @@ let
                     description = "Cryl config for this home configuration";
                   };
 
-                  config = lib.mkIf (cfg.enable && cfg.sops.enable) (
+                  config =
                     if !(options ? sops) then
                       { }
                     else
-                      {
-                        sops.defaultSopsFile = "${self}/${cfg.sops.path}";
-                      }
-                  );
+                      lib.mkMerge [
+                        {
+                          sops.age.keyFile = lib.mkIf (cfg.sops.age.keyFile != null) cfg.sops.age.keyFile;
+                        }
+                        (lib.mkIf (cfg.enable && cfg.sops.enable) {
+                          sops.defaultSopsFile = "${self}/${cfg.sops.path}";
+                        })
+                      ];
                 };
             }
         )

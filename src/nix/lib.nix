@@ -134,6 +134,18 @@ in
               SOPS file.
             '';
           };
+
+          age.keyFile = lib.mkOption {
+            type = lib.types.nullOr lib.types.str;
+            default = null;
+            example = "/var/lib/sops/age.txt";
+            description = ''
+              Where sops-nix finds the private age key on the machine. It sets
+              `sops.age.keyFile` and nothing else, so cryl does not put the
+              key there. In tests, the test module points sops-nix to the key
+              it puts on the node instead.
+            '';
+          };
         };
 
         exports = lib.mkOption {

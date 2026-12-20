@@ -132,17 +132,22 @@ let
             };
 
             config = lib.mkMerge [
-              (lib.mkIf (cfg.enable && cfg.sops.enable) (
+              (
                 if !(options ? sops) then
                   { }
                 else
-                  {
-                    sops.validateSopsFiles = false;
-                    sops.defaultSopsFile = "${sopsPackage}/${cfg.sops.path}";
-                    sops.age.keyFile = "/etc/sops/age.txt";
-                    environment.etc."sops/age.txt".source = "${sopsPackage}/${agePath}";
-                  }
-              ))
+                  lib.mkMerge [
+                    {
+                      sops.age.keyFile = lib.mkIf (cfg.sops.age.keyFile != null) cfg.sops.age.keyFile;
+                    }
+                    (lib.mkIf (cfg.enable && cfg.sops.enable) {
+                      sops.validateSopsFiles = false;
+                      sops.defaultSopsFile = "${sopsPackage}/${cfg.sops.path}";
+                      sops.age.keyFile = lib.mkForce "/etc/sops/age.txt";
+                      environment.etc."sops/age.txt".source = "${sopsPackage}/${agePath}";
+                    })
+                  ]
+              )
               (
                 if !(options ? home-manager) then
                   { }
@@ -200,18 +205,22 @@ let
                             description = "Cryl config for this home configuration";
                           };
 
-                          config = lib.mkIf (cfg.enable && cfg.sops.enable) (
+                          config =
                             if !(options ? sops) then
                               { }
                             else
-                              {
-                                sops.validateSopsFiles = false;
-                                sops.defaultSopsFile = "${sopsPackage}/${cfg.sops.path}";
-                                sops.age.keyFile = "${config.xdg.dataHome}/sops/age.txt";
-                                xdg.dataFile."sops/age.txt".source =
-                                  "${sopsPackage}/${agePathFor cfg.sops.path}";
-                              }
-                          );
+                              lib.mkMerge [
+                                {
+                                  sops.age.keyFile = lib.mkIf (cfg.sops.age.keyFile != null) cfg.sops.age.keyFile;
+                                }
+                                (lib.mkIf (cfg.enable && cfg.sops.enable) {
+                                  sops.validateSopsFiles = false;
+                                  sops.defaultSopsFile = "${sopsPackage}/${cfg.sops.path}";
+                                  sops.age.keyFile = lib.mkForce "${config.xdg.dataHome}/sops/age.txt";
+                                  xdg.dataFile."sops/age.txt".source =
+                                    "${sopsPackage}/${agePathFor cfg.sops.path}";
+                                })
+                              ];
                         }
                       )
                     ];

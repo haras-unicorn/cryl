@@ -25,6 +25,10 @@
 
           cryl.enable = true;
 
+          # NOTE: the test points sops-nix to the key it puts on the
+          # node, whatever this says
+          cryl.sops.age.keyFile = "/var/lib/sops/age.txt";
+
           cryl.machineSteps.secrets = [
             {
               step = "text";

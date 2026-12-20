@@ -36,6 +36,7 @@ let
 
   withSopsSteps = {
     cryl.enable = true;
+    cryl.sops.age.keyFile = "/var/lib/sops/age.txt";
     cryl.machineSteps = {
       text = steps;
       sops = lib.mkAfter (selfLib.cryl.tests.sopsSteps { secret = "secret"; });
@@ -55,10 +56,14 @@ let
       };
 
       home-manager.users.alice = {
-        imports = [ config.flake.homeModules.cryl ];
+        imports = [
+          inputs.sops-nix.homeManagerModules.sops
+          config.flake.homeModules.cryl
+        ];
 
         home.stateVersion = "26.11";
         cryl.enable = true;
+        cryl.sops.age.keyFile = "/home/alice/age.txt";
         cryl.userSteps.text = steps;
       };
 
@@ -110,9 +115,11 @@ let
     ];
   };
 
-  homeCrylConfig =
+  homeConfig =
     machine:
-    downstream.nixosConfigurations.${machine}.config.home-manager.users.alice.cryl;
+    downstream.nixosConfigurations.${machine}.config.home-manager.users.alice;
+
+  homeCrylConfig = machine: (homeConfig machine).cryl;
 
   invocationWith =
     crylConfig:
@@ -160,6 +167,16 @@ in
     test-a-machine-reads-its-sops-file-from-the-flake = {
       expr = lib.hasSuffix "/sops/exported.yaml" downstream.nixosConfigurations.exported.config.sops.defaultSopsFile;
       expected = true;
+    };
+
+    test-the-age-key-file-of-cryl-sets-the-one-of-sops = {
+      expr = downstream.nixosConfigurations.exported.config.sops.age.keyFile;
+      expected = "/var/lib/sops/age.txt";
+    };
+
+    test-the-age-key-file-of-cryl-sets-the-one-of-sops-for-home = {
+      expr = (homeConfig "separate").sops.age.keyFile;
+      expected = "/home/alice/age.txt";
     };
 
     test-home-inherits-sops-path-from-enabled-nixos = {
