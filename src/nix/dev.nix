@@ -160,6 +160,8 @@
             "subvol"
             "nosuid"
             "nodev"
+            "cryls"
+            "foldl"
           ];
         };
 
