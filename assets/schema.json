@@ -82,11 +82,11 @@
       ]
     },
     "DataArguments": {
-      "description": "Move a value between a file in the format the step is named after, and\nfiles, in the `direction` it says. Without one it is `export`.\n\nA string in `value`, whole, that is `<<cryl:file:path>>` is a placeholder\nfor the content of the file at `path`, and nothing is trimmed. Keys are\nnever placeholders.\n\nOn `export`, the file at `name` is the value with the content of the files\nin place of the placeholders. The state keeps track of it, and it is made\nfrom the files.\n\nOn `import`, the file at `name` is read, and `value` is the template it is\nread with: what is in the file where `value` has a placeholder is written\nto the file of the placeholder. Everything else in the file is left alone.\nIt has `allow_fail`.",
+      "description": "Move a value between a file in the format the step is named after, and\nfiles, in the `direction` it says. Without one it is `export`.\n\nA string in `value`, whole, that is `<<cryl:file:path>>` is a placeholder\nfor the content of the file at `path`, and nothing is trimmed. Keys are\nnever placeholders.\n\nOn `export`, the file at `name` is the value with the content of the files\nin place of the placeholders. The state keeps track of it, and it is made\nfrom the files.\n\nOn `import`, the file at `name` is read, and `value` is the template it is\nread with: what is in the file where `value` has a placeholder is written\nto the file of the placeholder. Everything else in the file is left alone.\nIt has `allow_fail`.\n\nA step has a `listing` instead of a `value` to move files as a tree: a\nstring is the content of a file and an object is a directory, so the file\n`db/password` is `password` in `db`. On `export`, the file is the files the\nlisting names, and a `flat` or `deep` listing leaves out the file at `name`\nitself. On `import`, the files the listing names in the file are written,\nand anything in it that is not a string or an object is no file.",
       "type": "object",
       "properties": {
         "allow_fail": {
-          "description": "Succeed without writing when the file is missing, or where it has no\nstring for a placeholder. Only for `import`.",
+          "description": "Succeed without writing when the file is missing, or where it has no\nstring for a placeholder or a listed file. Only for `import`.",
           "type": "boolean",
           "default": false
         },
@@ -112,6 +112,17 @@
             }
           ]
         },
+        "listing": {
+          "description": "The files to write as a tree, or to read from the tree in the file. The\nstep has this or a `value`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DirectoryListing"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "name": {
           "description": "Path of the file",
           "type": "string"
@@ -128,12 +139,11 @@
           ]
         },
         "value": {
-          "description": "The value to write, or the template to read the file with"
+          "description": "The value to write, or the template to read the file with. The step has\nthis or a `listing`."
         }
       },
       "required": [
-        "name",
-        "value"
+        "name"
       ]
     },
     "Direction": {

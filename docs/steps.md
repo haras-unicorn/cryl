@@ -58,6 +58,9 @@ Steps that turn files into names make them from the paths: `env` and `mustache`
 join the parts with `_` and upper case them (so `subdir/file1` is
 `SUBDIR_FILE1`). A `map` listing leaves the keys as they are.
 
+A step that makes a secret leaves the secret and its other files out of its
+`flat` and `deep` listings, so that it is not made from itself.
+
 ## Files
 
 ### copy
@@ -158,8 +161,10 @@ Write a value as a file in the format of the step, or read such a file, in the
 - `direction` (`"export"` or `"import"`, `= "export"`): `export` writes the
   file, and `import` reads it.
 - `name` (`path`): The file.
-- `value` (`object`): The content on `export`, and the template the file is read
-  with on `import`.
+- `value` (`object`, optional): The content on `export`, and the template the
+  file is read with on `import`. The step has this or a `listing`.
+- `listing` (`DirectoryListing`, optional): The files to write on `export`, or
+  to read from the file on `import`, as a tree. The step has this or a `value`.
 - `state` (`StateFile`, optional): As in the other steps that make secrets on
   `export`, and as in `sops` on `import`.
 
@@ -178,6 +183,22 @@ password = "<<cryl:file:db/password>>"
 state = "<<cryl:file:state.toml>>"
 ```
 
+With a `listing` instead, the content is the files as a tree: a string is the
+content of a file and an object is a directory, so `db/password` is `password`
+in `db`. The keys of a `map` listing are paths in the tree. That is how a whole
+folder of secrets goes into the `yaml` that `sops` encrypts:
+
+```toml
+[[steps]]
+step = "yaml"
+name = "sops-private"
+listing = { type = "flat" }
+```
+
+A `flat` or `deep` listing takes every file but the step's own, so keep the
+files that do not belong in it, like the private age key, in another folder, or
+name the files with a `list` or a `map`.
+
 #### export
 
 Writes the value with the content of the files in place of the placeholders. It
@@ -192,12 +213,15 @@ has the state file in it has the state as it ends, see
 
 Reads the file with `value` as its template: what is in the file where `value`
 has a placeholder is written to the file of the placeholder, readable only by
-its owner, and nothing else in the file is used. Like `copy`, it writes down the
-files it writes in the `state` as parts of the file, when the state keeps track
-of it.
+its owner, and nothing else in the file is used. With a `listing`, the files it
+names in the tree are written, under their paths or, for a `map` listing, under
+the keys, with the values as the paths in the tree. Anything in the file that is
+not a string or an object is no file. Like `copy`, it writes down the files it
+writes in the `state` as parts of the file, when the state keeps track of it.
 
 - `allow_fail` (`boolean`, `= false`): Succeed without writing when the file is
-  missing, or where it has no string for a placeholder. Useful on the first run.
+  missing, or where it has no string for a placeholder or a listed file. Useful
+  on the first run.
 
 ### env
 

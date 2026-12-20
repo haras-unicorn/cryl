@@ -228,9 +228,7 @@ impl<S: Secret> Step for Tracked<S> {
     if !state.depends_on_state(&key) {
       return Ok(());
     }
-    let own = std::iter::once(secret)
-      .chain(state.parts_of(&key).map(|part| place.path(part)))
-      .collect::<Vec<_>>();
+    let own = Self::own_files(&place, &state, &secret, &key);
     tracing::info!(secret = key, "Settling the secret");
     self.secret.settle(&Recorder::new(context).excluding(own))
   }
@@ -262,11 +260,26 @@ impl<S: Secret> Tracked<S> {
 
     let renewal = self.renewal(context, &place, &state, &key, now)?;
     tracing::info!(secret = key, renewal = ?renewal, "Making the secret");
-    let recorder = Recorder::new(context);
+    let own = Self::own_files(&place, &state, &secret, &key);
+    let recorder = Recorder::new(context).excluding(own);
     self.secret.make(&recorder, renewal)?;
     let recorded = recorder.finish();
 
     self.write_down(context, file, &place, &mut state, renewal, &recorded, now)
+  }
+
+  /// The secret and the parts of it the state knows, which the `flat` and
+  /// `deep` listings of the step leave out, so that it is not made from
+  /// itself
+  fn own_files(
+    place: &Place,
+    state: &State,
+    secret: &Path,
+    key: &str,
+  ) -> Vec<PathBuf> {
+    std::iter::once(secret.to_path_buf())
+      .chain(state.parts_of(key).map(|part| place.path(part)))
+      .collect()
   }
 
   /// Write down in the state what the secret was made from and what it
