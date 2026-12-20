@@ -448,6 +448,13 @@ is only known at the end of the run, see
 made again then, and only if the state changed, so a Git diff of it only shows
 real changes.
 
+The encrypted file says which recipients it was encrypted for, and the step
+compares them with the keys in `keys` every run. When they are not the same, it
+is made again for the keys it has now. So adding a key lets its owner decrypt
+the file, and removing one stops it from decrypting what is encrypted from then
+on. A removed key can still decrypt the older versions of the file, so a key
+that leaked is replaced, and not only removed.
+
 - `lifetime` (`string`, optional): How long the encrypted file lasts before it
   is made again.
 

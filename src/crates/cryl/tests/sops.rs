@@ -262,6 +262,58 @@ fn test_the_state_can_be_kept_in_sops() -> anyhow::Result<()> {
   Ok(())
 }
 
+/// The file is encrypted again for the keys of the step when they change, and
+/// is left alone when they do not, which a run that kept it shows by the same
+/// bytes
+#[test]
+fn test_sops_is_encrypted_again_when_the_keys_change() -> anyhow::Result<()> {
+  let workspace = Workspace::new()?;
+  let run = |name: &str, keys: &[&str]| -> anyhow::Result<String> {
+    let spec = workspace.spec_text(
+      name,
+      &json!({
+        "state": "state.toml",
+        "steps": [
+          { "step": "age-key", "public": "a.pub", "private": "a" },
+          { "step": "age-key", "public": "b.pub", "private": "b" },
+          { "step": "text", "name": "secret", "text": "kept safe" },
+          plain_file("secret"),
+          {
+            "step": "sops",
+            "direction": "export",
+            "keys": keys,
+            "public": "secrets.enc.yaml",
+            "private": "secrets.yaml"
+          }
+        ]
+      })
+      .to_string(),
+    )?;
+    workspace.run(&spec).assert().success();
+    workspace.read("secrets.enc.yaml")
+  };
+  let recipient = |key: &str| -> anyhow::Result<String> {
+    Ok(workspace.read(key)?.trim().to_string())
+  };
+
+  let only_a = run("first.json", &["a.pub"])?;
+  let (a, b) = (recipient("a.pub")?, recipient("b.pub")?);
+  assert!(only_a.contains(&a) && !only_a.contains(&b));
+
+  let kept = run("second.json", &["a.pub"])?;
+  assert_eq!(kept, only_a);
+
+  let both = run("third.json", &["a.pub", "b.pub"])?;
+  assert!(both.contains(&a) && both.contains(&b));
+
+  let kept = run("fourth.json", &["a.pub", "b.pub"])?;
+  assert_eq!(kept, both);
+
+  let only_b = run("fifth.json", &["b.pub"])?;
+  assert!(only_b.contains(&b) && !only_b.contains(&a));
+  Ok(())
+}
+
 /// `cryl step sops` takes the direction, the two files, and the keys as an
 /// option
 #[test]

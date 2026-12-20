@@ -53,6 +53,19 @@ pub trait Secret: Sized {
   /// made with it, like a public key
   fn secret(&self) -> PathBuf;
 
+  /// Whether the secret that is kept is no longer what the step would make,
+  /// in a way the state cannot tell, because it is in the secret itself. For
+  /// example, an encrypted file made for other recipients than the ones the
+  /// step has now. The secret is made again when it is.
+  ///
+  /// By default the state is right, and nothing is outdated. It is asked only
+  /// when the state says to keep the secret, and it reads through the plain
+  /// context, so what it reads is not written down as what the secret is made
+  /// from. What [`Secret::make`] reads then is.
+  fn outdated<C: Context>(&self, _context: &C) -> CrylResult<bool> {
+    Ok(false)
+  }
+
   /// Make the secret in the current working directory, as `renewal` says. A
   /// step without a key never gets [`Renewal::Reissue`].
   fn make<C: Context>(&self, context: &C, renewal: Renewal) -> CrylResult<()>;
@@ -358,9 +371,9 @@ impl<S: Secret> Tracked<S> {
   }
 
   /// What the state says, and also: a secret that is gone is made again,
-  /// one is made again when a file it was made from is gone or a file the
-  /// state keeps track of shows up in a listing it was made with, and one
-  /// without a key to keep can only be replaced
+  /// one is made again when a file it was made from is gone, a file the
+  /// state keeps track of shows up in a listing it was made with, or it is
+  /// outdated, and one without a key to keep can only be replaced
   fn renewal<C: Context>(
     &self,
     context: &C,
@@ -373,7 +386,10 @@ impl<S: Secret> Tracked<S> {
       return Ok(Renewal::Replace);
     }
     let renewal = match state.renewal(key, now) {
-      Renewal::Keep if Self::inputs_moved(context, place, state, key)? => {
+      Renewal::Keep
+        if Self::inputs_moved(context, place, state, key)?
+          || self.secret.outdated(context)? =>
+      {
         Renewal::Reissue
       }
       renewal => renewal,
@@ -493,7 +509,7 @@ impl Place {
 
 #[cfg(test)]
 mod tests {
-  use std::cell::RefCell;
+  use std::cell::{Cell, RefCell};
 
   use tempfile::TempDir;
 
@@ -522,11 +538,13 @@ mod tests {
   }
 
   /// A secret that reads, lists deeply and writes what it is told to, also
-  /// in a scratch directory, and remembers how it was asked to make itself
+  /// in a scratch directory, remembers how it was asked to make itself, and
+  /// is outdated when it is told so
   #[derive(Debug)]
   struct Probe<const KEYED: bool> {
     made: Made,
     renewals: RefCell<Vec<Renewal>>,
+    outdated: Cell<bool>,
   }
 
   impl<const KEYED: bool> Secret for Probe<KEYED> {
@@ -540,11 +558,16 @@ mod tests {
       Self {
         made,
         renewals: RefCell::new(Vec::new()),
+        outdated: Cell::new(false),
       }
     }
 
     fn secret(&self) -> PathBuf {
       self.made.file.clone()
+    }
+
+    fn outdated<C: Context>(&self, _context: &C) -> CrylResult<bool> {
+      Ok(self.outdated.get())
     }
 
     fn make<C: Context>(
@@ -693,6 +716,22 @@ mod tests {
     assert_eq!(renewals(&key), [Replace]);
     assert!(setup.load()?.depends_on_state("later"));
     assert!(!setup.load()?.depends_on_state("key"));
+    Ok(())
+  }
+
+  #[test]
+  fn test_an_outdated_secret_is_made_again() -> anyhow::Result<()> {
+    let setup = Setup::new()?;
+    let step = setup.plain::<true>("key")?;
+    step.run_at(&setup.context, at(0)?)?;
+
+    step.secret.outdated.set(true);
+    step.run_at(&setup.context, at(1)?)?;
+    step.secret.outdated.set(false);
+    step.run_at(&setup.context, at(2)?)?;
+
+    assert_eq!(renewals(&step), [Replace, Reissue, Keep]);
+    assert_eq!(setup.version_of("key")?, Some(2));
     Ok(())
   }
 

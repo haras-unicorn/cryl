@@ -2,6 +2,7 @@
 //! and write the plain file
 
 use std::cell::{OnceCell, RefCell};
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use crate::common::Context;
@@ -23,6 +24,8 @@ use crate::tools;
 /// file, which is made from the plain one, and it has a `lifetime`. When the
 /// plain file depends on the state file, the plain file has changed by the
 /// end of the run, and the encrypted file is made again then, and only then.
+/// The encrypted file is also made again when the keys in `keys` are not the
+/// recipients it was encrypted for, so adding or removing one takes effect.
 ///
 /// On `import`, the SOPS file at `public` is decrypted with the age keys in
 /// `keys`, and written to `private`. The keys are tried one after another, and
@@ -416,6 +419,23 @@ impl Secret for Encrypt {
     self.arguments.public.clone()
   }
 
+  /// The recipients are in the encrypted file, so it is outdated when they
+  /// are not the keys the step has now, or when it does not tell them
+  fn outdated<C: Context>(&self, context: &C) -> CrylResult<bool> {
+    let ExportArguments {
+      keys,
+      public,
+      public_format,
+      ..
+    } = &self.arguments;
+
+    let wanted = key_lines(context, keys)?
+      .into_iter()
+      .collect::<BTreeSet<_>>();
+    let encrypted = context.read(public)?;
+    Ok(recipients_of(&encrypted, *public_format) != Some(wanted))
+  }
+
   fn make<C: Context>(&self, context: &C, renewal: Renewal) -> CrylResult<()> {
     let ExportArguments {
       public, private, ..
@@ -509,6 +529,24 @@ fn same_content(left: &[u8], right: &[u8], format: Format) -> bool {
     (Some(left), Some(right)) => left == right,
     _ => false,
   }
+}
+
+/// The age recipients an encrypted file says it was encrypted for, which
+/// SOPS writes in its own part of the file, or nothing when the file does not
+/// say
+fn recipients_of(encrypted: &[u8], format: Format) -> Option<BTreeSet<String>> {
+  let file = deserialize::<serde_json::Value>(
+    &String::from_utf8_lossy(encrypted),
+    format,
+  )
+  .ok()?;
+  file
+    .get("sops")?
+    .get("age")?
+    .as_array()?
+    .iter()
+    .map(|age| age.get("recipient")?.as_str().map(String::from))
+    .collect()
 }
 
 /// The age keys in the files: every line that is not empty or a comment
@@ -745,6 +783,46 @@ mod tests {
     std::fs::write("plain.yaml", "KEY: second\n")?;
     later.settle(&DiskContext::default())?;
     assert_eq!(decrypted("keys/age")?, "KEY: second\n");
+    Ok(())
+  }
+
+  #[test]
+  #[serial(working_directory)]
+  fn test_sops_is_outdated_when_the_recipients_are_not_the_keys()
+  -> anyhow::Result<()> {
+    let _temp = TempCurrentDir::new()?;
+    age_pair("first")?;
+    age_pair("second")?;
+    let context = DiskContext::default();
+    std::fs::write("plain.yaml", "KEY: shared\n")?;
+    exporting(&["keys/first.pub"], "plain.yaml")
+      .make(&context, Renewal::Replace)?;
+
+    let outdated =
+      |keys: &[&str]| exporting(keys, "plain.yaml").outdated(&context);
+    assert!(!outdated(&["keys/first.pub"])?);
+    assert!(outdated(&["keys/first.pub", "keys/second.pub"])?);
+    assert!(outdated(&["keys/second.pub"])?);
+
+    exporting(&["keys/first.pub", "keys/second.pub"], "plain.yaml")
+      .make(&context, Renewal::Replace)?;
+    assert!(!outdated(&["keys/second.pub", "keys/first.pub"])?);
+    assert!(outdated(&["keys/first.pub"])?);
+    Ok(())
+  }
+
+  #[test]
+  #[serial(working_directory)]
+  fn test_sops_is_outdated_when_the_file_does_not_say_its_recipients()
+  -> anyhow::Result<()> {
+    let _temp = TempCurrentDir::new()?;
+    age_pair("age")?;
+    std::fs::create_dir_all("out")?;
+    std::fs::write("out/secrets.enc.yaml", "KEY: not encrypted\n")?;
+
+    let step = exporting(&["keys/age.pub"], "plain.yaml");
+
+    assert!(step.outdated(&DiskContext::default())?);
     Ok(())
   }
 
