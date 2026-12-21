@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use crate::common::Context;
 use crate::common::Renewal;
 use crate::common::{
-  Access, CrylResult, TlsAlgorithm, build_basic_constraints, build_root_config,
+  Access, CrylResult, TlsAlgorithm, TlsDigest, build_basic_constraints,
+  build_root_config,
 };
 use crate::steps::{Secret, tls};
 
@@ -37,6 +38,12 @@ pub struct Arguments {
   #[serde(default)]
   #[arg(long, value_enum, default_value_t)]
   pub algorithm: TlsAlgorithm,
+  /// Digest of the signature of the certificate. Without it, the one the
+  /// algorithm is usually paired with: `sha384` for `ec-p384` and `rsa`,
+  /// `sha256` for `ec`, and none for `ml-dsa-87`, which signs without one.
+  #[serde(default)]
+  #[arg(long, value_enum)]
+  pub digest: Option<TlsDigest>,
   /// How many CAs may be below this one, any number when negative
   #[serde(default = "default_pathlen")]
   #[arg(long, default_value_t = default_pathlen(), allow_negative_numbers = true)]
@@ -77,15 +84,18 @@ impl Secret for TlsRoot {
       private,
       public,
       algorithm,
+      digest,
       pathlen,
       days,
     } = &self.arguments;
+    let digest = algorithm.digest(*digest);
 
     let certify = |key: &[u8]| -> CrylResult<Vec<u8>> {
       let config_content = build_root_config(
         common_name,
         organization,
         &build_basic_constraints(*pathlen),
+        digest,
       );
       context.write(
         config,
@@ -128,6 +138,16 @@ mod tests {
     pathlen: i32,
     renewal: Renewal,
   ) -> CrylResult<()> {
+    tls_root_with_digest(temp, algorithm, None, pathlen, renewal)
+  }
+
+  fn tls_root_with_digest(
+    temp: &TempDir,
+    algorithm: TlsAlgorithm,
+    digest: Option<TlsDigest>,
+    pathlen: i32,
+    renewal: Renewal,
+  ) -> CrylResult<()> {
     TlsRoot::new(Arguments {
       common_name: "Test Root CA".to_string(),
       organization: "Test Org".to_string(),
@@ -135,6 +155,7 @@ mod tests {
       private: temp.path().join("private/ca.key"),
       public: temp.path().join("public/ca.crt"),
       algorithm,
+      digest,
       pathlen,
       days: 30,
     })
@@ -162,15 +183,15 @@ mod tests {
         TlsAlgorithm::MlDsa87 => assert!(text.contains("ML-DSA-87")),
         TlsAlgorithm::EcP384 => {
           assert!(text.contains("secp384r1"));
-          assert!(text.contains("ecdsa-with-SHA512"));
+          assert!(text.contains("ecdsa-with-SHA384"));
         }
         TlsAlgorithm::Ec => {
           assert!(text.contains("prime256v1"));
-          assert!(text.contains("ecdsa-with-SHA512"));
+          assert!(text.contains("ecdsa-with-SHA256"));
         }
         TlsAlgorithm::Rsa => {
           assert!(text.contains("4096 bit"));
-          assert!(text.contains("sha512WithRSAEncryption"));
+          assert!(text.contains("sha384WithRSAEncryption"));
         }
       }
       assert!(matches(&certificate, &key)?);
@@ -178,6 +199,38 @@ mod tests {
       assert_eq!(mode(&certificate)?, 0o644);
       assert_eq!(mode(&temp.path().join("config/ca.conf"))?, 0o644);
     }
+    Ok(())
+  }
+
+  #[test]
+  fn test_tls_root_digest() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
+    tls_root_with_digest(
+      &temp,
+      TlsAlgorithm::Rsa,
+      Some(TlsDigest::Sha256),
+      1,
+      Renewal::Keep,
+    )?;
+
+    let text = certificate_text(&temp.path().join("public/ca.crt"))?;
+    assert!(text.contains("sha256WithRSAEncryption"));
+    Ok(())
+  }
+
+  #[test]
+  fn test_tls_root_digest_does_not_stop_ml_dsa() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
+    tls_root_with_digest(
+      &temp,
+      TlsAlgorithm::MlDsa87,
+      Some(TlsDigest::Sha256),
+      1,
+      Renewal::Keep,
+    )?;
+
+    let text = certificate_text(&temp.path().join("public/ca.crt"))?;
+    assert!(text.contains("ML-DSA-87"));
     Ok(())
   }
 

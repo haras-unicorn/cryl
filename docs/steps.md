@@ -311,7 +311,8 @@ it.
 The steps that make keys follow the NSA's guidance for national security
 systems: CNSA 2.0, the post-quantum suite, and CNSA 1.0, the classical suite it
 still accepts while systems move. The default of a step is the best algorithm
-that the bundled tools can make. Hashes are SHA-512.
+that the bundled tools can make. Hashes are SHA-512, except the digests of TLS
+signatures, which follow the algorithm of the key.
 
 No algorithm is ever removed, because servers take years to move. One that
 neither suite approves still works, and the step logs a warning with `tracing`,
@@ -326,6 +327,16 @@ what can not use the default.
 | `ceph-key`      | `aes256k`         |                         | `aes` (128 bit)  |
 | `wireguard-key` | Curve25519        |                         | always, no other |
 | `age-key`       | ML-KEM-768 hybrid |                         |                  |
+
+The digest of a TLS signature follows the `algorithm` of the key, unless the
+step sets `digest`:
+
+| `algorithm` | Digest   | Why                                            |
+| ----------- | -------- | ---------------------------------------------- |
+| `ml-dsa-87` | none     | ML-DSA signs without a separate digest         |
+| `ec-p384`   | `sha384` | CNSA 1.0 asks for SHA-384 with P-384           |
+| `rsa`       | `sha384` | CNSA 1.0 asks for SHA-384 with RSA             |
+| `ec`        | `sha256` | In neither suite, so the most widely supported |
 
 OpenSSH has no key type from the post-quantum suite of the NSA yet, so `ssh-key`
 defaults to the classical one that CNSA 1.0 approves. WireGuard only has
@@ -538,7 +549,11 @@ Arguments that all of them have:
   The key algorithm. `ml-dsa-87` is post-quantum, but many TLS clients and
   servers do not know it yet. `ec-p384` is the P-384 curve, `rsa` is 4096 bits,
   and `ec` is the prime256v1 curve, which the NSA does not approve and warns.
-  Certificates are signed with SHA-512.
+- `digest` (`"sha256"`, `"sha384"` or `"sha512"`, optional): The digest of the
+  signatures of the certificate and its request. Without it, the one the
+  `algorithm` is paired with, see [Algorithms](#algorithms). `ml-dsa-87` signs
+  without a digest and ignores it. The CA signs the certificate with this digest
+  too, and not with one that belongs to its own algorithm.
 - `days` (`int`, `= 3650`): The days the certificate is valid.
 
 ### tls-root

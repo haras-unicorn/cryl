@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use crate::common::Context;
 use crate::common::Renewal;
 use crate::common::{
-  Access, CrylResult, TlsAlgorithm, build_leaf_final_config,
+  Access, CrylResult, TlsAlgorithm, TlsDigest, build_leaf_final_config,
   build_leaf_request_config,
 };
 use crate::steps::{Secret, tls};
@@ -53,6 +53,14 @@ pub struct Arguments {
   #[serde(default)]
   #[arg(long, value_enum, default_value_t)]
   pub algorithm: TlsAlgorithm,
+  /// Digest of the signature of the request and of the certificate the CA
+  /// signs, whatever the algorithm of the CA is. Without it, the one the
+  /// algorithm of this key is usually paired with: `sha384` for `ec-p384` and
+  /// `rsa`, `sha256` for `ec`, and none for `ml-dsa-87`. A key that signs
+  /// without a digest, like ML-DSA, ignores it.
+  #[serde(default)]
+  #[arg(long, value_enum)]
+  pub digest: Option<TlsDigest>,
   /// Days the certificate is valid
   #[serde(default = "default_days")]
   #[arg(long, default_value_t = default_days())]
@@ -95,8 +103,10 @@ impl Secret for TlsLeaf {
       public,
       sans,
       algorithm,
+      digest,
       days,
     } = &self.arguments;
+    let digest = algorithm.digest(*digest);
     let authority = tls::Authority {
       public: ca_public,
       private: ca_private,
@@ -109,6 +119,7 @@ impl Secret for TlsLeaf {
         organization,
         sans,
         algorithm.leaf_key_usage(),
+        digest,
       );
       let config_content = build_leaf_final_config(&request_config_content);
       let request_content =
@@ -131,7 +142,14 @@ impl Secret for TlsLeaf {
         Access::Public,
         Renewal::Replace,
       )?;
-      tls::sign(context, &request_content, authority, &config_content, *days)
+      tls::sign(
+        context,
+        &request_content,
+        authority,
+        &config_content,
+        *days,
+        digest,
+      )
     };
     let generate = || -> CrylResult<(Vec<u8>, Vec<u8>)> {
       let key = tls::private_key(context, *algorithm)?;
@@ -171,6 +189,7 @@ mod tests {
       private: path(temp, "ca.key"),
       public: path(temp, "ca.crt"),
       algorithm,
+      digest: None,
       pathlen: 1,
       days: 30,
     })
@@ -187,6 +206,7 @@ mod tests {
       serial: path(temp, "ca.srl"),
       public: path(temp, "inter.crt"),
       algorithm,
+      digest: None,
       pathlen: 0,
       days: 30,
     })
@@ -197,6 +217,16 @@ mod tests {
     temp: &TempDir,
     name: &str,
     algorithm: TlsAlgorithm,
+    renewal: Renewal,
+  ) -> CrylResult<()> {
+    tls_leaf_with_digest(temp, name, algorithm, None, renewal)
+  }
+
+  fn tls_leaf_with_digest(
+    temp: &TempDir,
+    name: &str,
+    algorithm: TlsAlgorithm,
+    digest: Option<TlsDigest>,
     renewal: Renewal,
   ) -> CrylResult<()> {
     TlsLeaf::new(Arguments {
@@ -216,6 +246,7 @@ mod tests {
         "10.0.0.1".to_string(),
       ],
       algorithm,
+      digest,
       days: 30,
     })
     .make(&DiskContext::default(), renewal)
@@ -248,7 +279,36 @@ mod tests {
         text.contains("Key Encipherment"),
         algorithm == TlsAlgorithm::Rsa
       );
+      match algorithm {
+        TlsAlgorithm::MlDsa87 => assert!(!text.contains("SHA")),
+        TlsAlgorithm::EcP384 => assert!(text.contains("ecdsa-with-SHA384")),
+        TlsAlgorithm::Ec => assert!(text.contains("ecdsa-with-SHA256")),
+        TlsAlgorithm::Rsa => {
+          assert!(text.contains("sha384WithRSAEncryption"))
+        }
+      }
     }
+    Ok(())
+  }
+
+  #[test]
+  fn test_tls_leaf_digest() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
+    chain(&temp, TlsAlgorithm::Ec)?;
+
+    tls_leaf_with_digest(
+      &temp,
+      "leaf",
+      TlsAlgorithm::Ec,
+      Some(TlsDigest::Sha384),
+      Renewal::Keep,
+    )?;
+
+    let certificate = path(&temp, "leaf/leaf.crt");
+    assert!(certificate_text(&certificate)?.contains("ecdsa-with-SHA384"));
+    let request =
+      std::fs::read_to_string(path(&temp, "leaf/leaf-request.conf"))?;
+    assert!(request.contains("default_md = sha384"));
     Ok(())
   }
 

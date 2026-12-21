@@ -878,6 +878,26 @@
         }
       ]
     },
+    "TlsDigest": {
+      "description": "Digest of the signatures of a TLS certificate and its request. It has no\neffect on an algorithm that signs without one, like ML-DSA.",
+      "oneOf": [
+        {
+          "description": "SHA-256, which the NSA does not approve for national security systems\nbut every TLS server supports",
+          "type": "string",
+          "const": "sha256"
+        },
+        {
+          "description": "SHA-384, which CNSA 1.0 approves",
+          "type": "string",
+          "const": "sha384"
+        },
+        {
+          "description": "SHA-512, which CNSA 2.0 approves. Some servers do not support it.",
+          "type": "string",
+          "const": "sha512"
+        }
+      ]
+    },
     "TrackedAgeKeyArguments": {
       "description": "Generate an age key pair. The private key is kept as long as the state\nsays so, and the public key is derived from it, so the two always match.\nThe state keeps track of the private key.",
       "type": "object",
@@ -1522,6 +1542,18 @@
           "default": 3650,
           "minimum": 0
         },
+        "digest": {
+          "description": "Digest of the signature of the request and of the certificate the CA\nsigns, whatever the algorithm of the CA is. Without it, the one the\nalgorithm of this key is usually paired with: `sha384` for `ec-p384` and\n`rsa`, `sha256` for `ec`, and none for `ml-dsa-87`. A key that signs\nwithout a digest, like ML-DSA, ignores it.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TlsDigest"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "lifetime": {
           "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`. Without it, the secret does not expire.",
           "anyOf": [
@@ -1620,6 +1652,18 @@
           "default": 3650,
           "minimum": 0
         },
+        "digest": {
+          "description": "Digest of the signature of the request and of the certificate the CA\nsigns, whatever the algorithm of the CA is. Without it, the one the\nalgorithm of this key is usually paired with: `sha384` for `ec-p384` and\n`rsa`, `sha256` for `ec`, and none for `ml-dsa-87`. A key that signs\nwithout a digest, like ML-DSA, ignores it.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TlsDigest"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "lifetime": {
           "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`. Without it, the secret does not expire.",
           "anyOf": [
@@ -1711,6 +1755,18 @@
           "format": "uint32",
           "default": 3650,
           "minimum": 0
+        },
+        "digest": {
+          "description": "Digest of the signature of the certificate. Without it, the one the\nalgorithm is usually paired with: `sha384` for `ec-p384` and `rsa`,\n`sha256` for `ec`, and none for `ml-dsa-87`, which signs without one.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TlsDigest"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "lifetime": {
           "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`. Without it, the secret does not expire.",

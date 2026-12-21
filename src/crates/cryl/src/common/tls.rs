@@ -59,6 +59,23 @@ impl TlsAlgorithm {
     }
   }
 
+  /// The digest that signatures of this algorithm are usually paired with,
+  /// where CNSA 1.0 names one (SHA-384 for P-384 and for RSA). P-256 is in
+  /// neither suite, so it gets SHA-256, the one that is supported the most.
+  /// ML-DSA signs without a separate digest.
+  pub fn default_digest(&self) -> Option<TlsDigest> {
+    match self {
+      TlsAlgorithm::MlDsa87 => None,
+      TlsAlgorithm::EcP384 | TlsAlgorithm::Rsa => Some(TlsDigest::Sha384),
+      TlsAlgorithm::Ec => Some(TlsDigest::Sha256),
+    }
+  }
+
+  /// The digest to sign with: `chosen`, or else the default of the algorithm
+  pub fn digest(&self, chosen: Option<TlsDigest>) -> Option<TlsDigest> {
+    chosen.or_else(|| self.default_digest())
+  }
+
   /// Key usage of leaf certificates
   pub fn leaf_key_usage(&self) -> &'static str {
     match self {
@@ -82,6 +99,47 @@ impl TlsAlgorithm {
   }
 }
 
+/// Digest of the signatures of a TLS certificate and its request. It has no
+/// effect on an algorithm that signs without one, like ML-DSA.
+#[derive(
+  Debug,
+  Clone,
+  Copy,
+  PartialEq,
+  Eq,
+  serde::Serialize,
+  serde::Deserialize,
+  schemars::JsonSchema,
+  clap::ValueEnum,
+)]
+pub enum TlsDigest {
+  /// SHA-256, which the NSA does not approve for national security systems
+  /// but every TLS server supports
+  #[serde(rename = "sha256")]
+  #[value(name = "sha256")]
+  Sha256,
+  /// SHA-384, which CNSA 1.0 approves
+  #[serde(rename = "sha384")]
+  #[value(name = "sha384")]
+  Sha384,
+  /// SHA-512, which CNSA 2.0 approves. Some servers do not support it.
+  #[serde(rename = "sha512")]
+  #[value(name = "sha512")]
+  Sha512,
+}
+
+impl TlsDigest {
+  /// The name `openssl` knows the digest by, which is also its option
+  /// (`-sha384`) and its value of `default_md`
+  pub fn name(&self) -> &'static str {
+    match self {
+      TlsDigest::Sha256 => "sha256",
+      TlsDigest::Sha384 => "sha384",
+      TlsDigest::Sha512 => "sha512",
+    }
+  }
+}
+
 /// `basicConstraints` of a CA certificate. A negative `pathlen` allows any
 /// number of CAs below it.
 pub fn build_basic_constraints(pathlen: i32) -> String {
@@ -92,16 +150,25 @@ pub fn build_basic_constraints(pathlen: i32) -> String {
   }
 }
 
+/// The `default_md` line of the `[req]` section, which is the digest of what
+/// `openssl req` signs. Without a digest it leaves the choice to `openssl`.
+fn build_default_md(digest: Option<TlsDigest>) -> String {
+  digest
+    .map(|digest| format!("default_md = {}\n", digest.name()))
+    .unwrap_or_default()
+}
+
 /// Configuration of a root CA certificate
 pub fn build_root_config(
   common_name: &str,
   organization: &str,
   basic_constraints: &str,
+  digest: Option<TlsDigest>,
 ) -> String {
+  let default_md = build_default_md(digest);
   format!(
     r#"[req]
-default_md = sha512
-distinguished_name = dn
+{default_md}distinguished_name = dn
 x509_extensions = ext
 prompt = no
 
@@ -121,11 +188,12 @@ subjectKeyIdentifier = hash
 pub fn build_intermediary_request_config(
   common_name: &str,
   organization: &str,
+  digest: Option<TlsDigest>,
 ) -> String {
+  let default_md = build_default_md(digest);
   format!(
     r#"[req]
-default_md = sha512
-distinguished_name = dn
+{default_md}distinguished_name = dn
 x509_extensions = ext
 prompt = no
 
@@ -161,7 +229,9 @@ pub fn build_leaf_request_config(
   organization: &str,
   sans: &[String],
   key_usage: &str,
+  digest: Option<TlsDigest>,
 ) -> String {
+  let default_md = build_default_md(digest);
   let (ip_sans, dns_sans): (Vec<&String>, Vec<&String>) = sans
     .iter()
     .filter(|san| !san.trim().is_empty())
@@ -181,8 +251,7 @@ pub fn build_leaf_request_config(
 
   format!(
     r#"[req]
-default_md = sha512
-distinguished_name = dn
+{default_md}distinguished_name = dn
 req_extensions = ext
 prompt = no
 
@@ -228,10 +297,47 @@ mod tests {
   fn test_leaf_request_config_splits_sans() {
     let sans = ["example.com", " 10.0.0.1 ", "www.example.com", "::1", ""]
       .map(String::from);
-    let config = build_leaf_request_config("cn", "org", &sans, "usage");
+    let config = build_leaf_request_config("cn", "org", &sans, "usage", None);
     assert!(config.contains(
       "[sans]\nDNS.1 = example.com\nDNS.2 = www.example.com\nIP.1 = 10.0.0.1\nIP.2 = ::1\n"
     ));
     assert!(config.contains("keyUsage = usage"));
+  }
+
+  #[test]
+  fn test_default_digests() {
+    assert_eq!(TlsAlgorithm::MlDsa87.default_digest(), None);
+    assert_eq!(
+      TlsAlgorithm::EcP384.default_digest(),
+      Some(TlsDigest::Sha384)
+    );
+    assert_eq!(TlsAlgorithm::Rsa.default_digest(), Some(TlsDigest::Sha384));
+    assert_eq!(TlsAlgorithm::Ec.default_digest(), Some(TlsDigest::Sha256));
+  }
+
+  #[test]
+  fn test_chosen_digest_wins() {
+    assert_eq!(
+      TlsAlgorithm::Rsa.digest(Some(TlsDigest::Sha256)),
+      Some(TlsDigest::Sha256)
+    );
+    assert_eq!(
+      TlsAlgorithm::MlDsa87.digest(Some(TlsDigest::Sha512)),
+      Some(TlsDigest::Sha512)
+    );
+    assert_eq!(TlsAlgorithm::Rsa.digest(None), Some(TlsDigest::Sha384));
+  }
+
+  #[test]
+  fn test_default_md_line() {
+    let config = build_root_config("cn", "org", "critical,CA:true", None);
+    assert!(!config.contains("default_md"));
+    let config = build_root_config(
+      "cn",
+      "org",
+      "critical,CA:true",
+      Some(TlsDigest::Sha384),
+    );
+    assert!(config.contains("[req]\ndefault_md = sha384\ndistinguished_name"));
   }
 }
