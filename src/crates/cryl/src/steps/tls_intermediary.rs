@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use crate::common::Context;
 use crate::common::Renewal;
 use crate::common::{
-  Access, CrylResult, TlsAlgorithm, build_basic_constraints,
+  Access, CrylResult, TlsAlgorithm, TlsDigest, build_basic_constraints,
   build_intermediary_final_config, build_intermediary_request_config,
 };
 use crate::steps::{Secret, tls};
@@ -49,6 +49,14 @@ pub struct Arguments {
   #[serde(default)]
   #[arg(long, value_enum, default_value_t)]
   pub algorithm: TlsAlgorithm,
+  /// Digest of the signature of the request and of the certificate the CA
+  /// signs, whatever the algorithm of the CA is. Without it, the one the
+  /// algorithm of this key is usually paired with: `sha384` for `ec-p384` and
+  /// `rsa`, `sha256` for `ec`, and none for `ml-dsa-87`. A key that signs
+  /// without a digest, like ML-DSA, ignores it.
+  #[serde(default)]
+  #[arg(long, value_enum)]
+  pub digest: Option<TlsDigest>,
   /// How many CAs may be below this one, any number when negative
   #[serde(default = "default_pathlen")]
   #[arg(long, default_value_t = default_pathlen(), allow_negative_numbers = true)]
@@ -94,9 +102,11 @@ impl Secret for TlsIntermediary {
       serial,
       public,
       algorithm,
+      digest,
       pathlen,
       days,
     } = &self.arguments;
+    let digest = algorithm.digest(*digest);
     let authority = tls::Authority {
       public: ca_public,
       private: ca_private,
@@ -105,7 +115,7 @@ impl Secret for TlsIntermediary {
 
     let certify = |key: &[u8]| -> CrylResult<Vec<u8>> {
       let request_config_content =
-        build_intermediary_request_config(common_name, organization);
+        build_intermediary_request_config(common_name, organization, digest);
       let config_content = build_intermediary_final_config(
         &request_config_content,
         &build_basic_constraints(*pathlen),
@@ -129,7 +139,14 @@ impl Secret for TlsIntermediary {
         Access::Public,
         Renewal::Replace,
       )?;
-      tls::sign(context, &request_content, authority, &config_content, *days)
+      tls::sign(
+        context,
+        &request_content,
+        authority,
+        &config_content,
+        *days,
+        digest,
+      )
     };
     let generate = || -> CrylResult<(Vec<u8>, Vec<u8>)> {
       let key = tls::private_key(context, *algorithm)?;
@@ -170,6 +187,7 @@ mod tests {
       private: path(temp, "ca.key"),
       public: path(temp, "ca.crt"),
       algorithm: TlsAlgorithm::default(),
+      digest: None,
       pathlen: -1,
       days: 30,
     })
@@ -193,6 +211,7 @@ mod tests {
       serial: path(temp, "serial/ca.srl"),
       public: path(temp, "inter/inter.crt"),
       algorithm,
+      digest: None,
       pathlen: 0,
       days: 30,
     })

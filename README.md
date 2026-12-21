@@ -62,7 +62,7 @@ listing = { type = "list", value = ["id", "state.toml"] }
 [[steps]]
 step = "id"
 name = "id"
-length = 16
+characters = 16
 lifetime = "90 days"
 
 [[steps]]

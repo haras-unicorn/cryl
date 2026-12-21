@@ -24,7 +24,7 @@ pub mod tools;
 
 pub use common::{
   Access, CrylError, CrylResult, Direction, DirectoryListing, Format,
-  MultiCrylError, Name, TlsAlgorithm, deserialize, serialize,
+  MultiCrylError, Name, TlsAlgorithm, TlsDigest, deserialize, serialize,
 };
 pub use common::{context, state};
 

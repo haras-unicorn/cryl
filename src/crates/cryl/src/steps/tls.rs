@@ -6,7 +6,7 @@ use std::path::Path;
 
 use crate::common::Context;
 use crate::common::Renewal;
-use crate::common::{Access, CrylResult, TlsAlgorithm};
+use crate::common::{Access, CrylResult, TlsAlgorithm, TlsDigest};
 use crate::tools;
 
 /// A new private key
@@ -96,13 +96,15 @@ pub struct Authority<'a> {
 }
 
 /// A certificate for `request`, signed by `authority` with the `ext`
-/// section of `config`
+/// section of `config`, and with `digest`, or the one `openssl` picks for the
+/// key of the authority when there is none
 pub fn sign<C: Context>(
   context: &C,
   request: &[u8],
   authority: Authority,
   config: &str,
   days: u32,
+  digest: Option<TlsDigest>,
 ) -> CrylResult<Vec<u8>> {
   let scratch = context.scratch()?;
   let request_path = scratch.path().join("request.pem");
@@ -144,8 +146,10 @@ pub fn sign<C: Context>(
     .arg("-extensions")
     .arg("ext")
     .arg("-days")
-    .arg(days.to_string())
-    .arg("-sha512");
+    .arg(days.to_string());
+  if let Some(digest) = digest {
+    tool = tool.arg(format!("-{}", digest.name()));
+  }
   match context.existing(authority.serial, Renewal::Keep)? {
     Some(next) => {
       context.write(&serial, &next, Access::Private, Renewal::Replace)?

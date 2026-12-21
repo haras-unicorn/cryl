@@ -21,10 +21,10 @@ use crate::steps::Secret;
 pub struct Arguments {
   /// Path of the PIN
   pub name: PathBuf,
-  /// Number of digits
-  #[serde(default = "default_length")]
-  #[arg(long, default_value_t = default_length())]
-  pub length: u32,
+  /// Number of characters, which are all digits
+  #[serde(default = "default_characters")]
+  #[arg(long, default_value_t = default_characters())]
+  pub characters: u32,
 }
 
 /// See [`Arguments`]
@@ -47,18 +47,18 @@ impl Secret for Pin {
   }
 
   fn make<C: Context>(&self, context: &C, renewal: Renewal) -> CrylResult<()> {
-    let Arguments { name, length } = &self.arguments;
-    if *length == 0 {
+    let Arguments { name, characters } = &self.arguments;
+    if *characters == 0 {
       return Err(CrylError::Validation(
         "A PIN needs at least one digit".to_string(),
       ));
     }
-    let pin = context.random(Characters::Digits, *length as usize)?;
+    let pin = context.random(Characters::Digits, *characters as usize)?;
     context.write(name, pin.as_bytes(), Access::Private, renewal)
   }
 }
 
-fn default_length() -> u32 {
+fn default_characters() -> u32 {
   8
 }
 
@@ -71,10 +71,10 @@ mod tests {
   use std::path::Path;
   use tempfile::TempDir;
 
-  fn pin(name: &Path, length: u32, renewal: Renewal) -> CrylResult<()> {
+  fn pin(name: &Path, characters: u32, renewal: Renewal) -> CrylResult<()> {
     Pin::new(Arguments {
       name: name.to_path_buf(),
-      length,
+      characters,
     })
     .make(&DiskContext::default(), renewal)
   }
@@ -84,22 +84,22 @@ mod tests {
   }
 
   #[test]
-  fn test_pin_default_length() -> anyhow::Result<()> {
+  fn test_pin_default_characters() -> anyhow::Result<()> {
     let arguments: Arguments = serde_json::from_str(r#"{ "name": "pin" }"#)?;
-    assert_eq!(arguments.length, 8);
+    assert_eq!(arguments.characters, 8);
     Ok(())
   }
 
   #[test]
-  fn test_pin_lengths() -> anyhow::Result<()> {
+  fn test_pin_characters() -> anyhow::Result<()> {
     let temp = TempDir::new()?;
 
-    for length in [4, 6, 10, 20] {
-      let path = temp.path().join("subdir").join(format!("pin_{length}"));
-      pin(&path, length, Renewal::Keep)?;
+    for characters in [4, 6, 10, 20] {
+      let path = temp.path().join("subdir").join(format!("pin_{characters}"));
+      pin(&path, characters, Renewal::Keep)?;
 
       let content = fs::read_to_string(&path)?;
-      assert_eq!(content.len(), length as usize);
+      assert_eq!(content.len(), characters as usize);
       assert!(is_digits(&content));
       assert_eq!(fs::metadata(&path)?.permissions().mode() & 0o777, 0o600);
     }
@@ -107,7 +107,7 @@ mod tests {
   }
 
   #[test]
-  fn test_pin_zero_length() -> anyhow::Result<()> {
+  fn test_pin_zero_characters() -> anyhow::Result<()> {
     let temp = TempDir::new()?;
     assert!(pin(&temp.path().join("test_pin"), 0, Renewal::Keep).is_err());
     Ok(())
