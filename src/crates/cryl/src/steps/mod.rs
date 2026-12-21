@@ -6,6 +6,7 @@ pub mod ceph_key;
 pub mod copy;
 pub mod data;
 pub mod env;
+pub mod hex;
 pub mod id;
 pub mod key;
 pub mod manifest;
@@ -141,6 +142,7 @@ steps! {
   "mustache" => Mustache(Tracked<mustache::Mustache>),
   "script" => Script(Tracked<script::Script>),
   "id" => Id(Tracked<id::Id>),
+  "hex" => Hex(Tracked<hex::Hex>),
   "key" => Key(Tracked<key::Key>),
   "pin" => Pin(Tracked<pin::Pin>),
   "password" => Password(Tracked<password::Password>),

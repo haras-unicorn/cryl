@@ -271,6 +271,15 @@ Generates an alphanumeric key.
 - `name` (`path`): The file to write.
 - `characters` (`int`, `= 32`): The number of characters.
 
+### hex
+
+Generates random bytes and writes them as lower case hexadecimal, two characters
+for each byte, made with `openssl rand -hex`.
+
+- `name` (`path`): The file to write.
+- `bytes` (`int`, `= 32`): The number of random bytes, so the file has twice as
+  many characters.
+
 ### pin
 
 Generates a numeric PIN.

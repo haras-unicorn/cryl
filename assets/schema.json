@@ -614,6 +614,20 @@
           ]
         },
         {
+          "description": "The `hex` step",
+          "type": "object",
+          "properties": {
+            "step": {
+              "type": "string",
+              "const": "hex"
+            }
+          },
+          "$ref": "#/$defs/TrackedHexArguments",
+          "required": [
+            "step"
+          ]
+        },
+        {
           "description": "The `key` step",
           "type": "object",
           "properties": {
@@ -982,6 +996,48 @@
       "required": [
         "name",
         "variables"
+      ]
+    },
+    "TrackedHexArguments": {
+      "description": "Generate random bytes and write them as lower case hexadecimal, two\ncharacters for each byte, made with `openssl rand -hex`",
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "description": "Number of random bytes, which are twice as many characters",
+          "type": "integer",
+          "format": "uint32",
+          "default": 32,
+          "minimum": 0
+        },
+        "lifetime": {
+          "description": "How long the secret lasts before it is made again, like `30d` or\n`1 year 6 months`. Without it, the secret does not expire.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lifetime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "description": "Path of the hexadecimal string",
+          "type": "string"
+        },
+        "state": {
+          "description": "The state file this secret is kept track of in, which is the `state` of\nthe specification if it has one. One of the two is needed.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StateFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "name"
       ]
     },
     "TrackedIdArguments": {
