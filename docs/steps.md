@@ -262,21 +262,21 @@ These write a random value to a file.
 Generates an alphanumeric id.
 
 - `name` (`path`): The file to write.
-- `length` (`int`, `= 16`): The number of characters.
+- `characters` (`int`, `= 16`): The number of characters.
 
 ### key
 
 Generates an alphanumeric key.
 
 - `name` (`path`): The file to write.
-- `length` (`int`, `= 32`): The number of characters.
+- `characters` (`int`, `= 32`): The number of characters.
 
 ### pin
 
 Generates a numeric PIN.
 
 - `name` (`path`): The file to write.
-- `length` (`int`, `= 8`): The number of digits.
+- `characters` (`int`, `= 8`): The number of characters, which are all digits.
 
 ### password
 
@@ -285,7 +285,7 @@ memory, 2 iterations and 1 thread.
 
 - `private` (`path`): The password.
 - `public` (`path`): The hash.
-- `length` (`int`, `= 16`): The number of characters in the password.
+- `characters` (`int`, `= 16`): The number of characters in the password.
 
 ### password-crypt-3
 
@@ -295,7 +295,7 @@ it.
 
 - `private` (`path`): The password.
 - `public` (`path`): The hash.
-- `length` (`int`, `= 16`): The number of characters in the password.
+- `characters` (`int`, `= 16`): The number of characters in the password.
 
 ## Algorithms
 

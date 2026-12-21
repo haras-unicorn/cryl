@@ -147,12 +147,12 @@ listing = { type = "list", value = ["id", "key", "state.toml"] }
 [[steps]]
 step = "id"
 name = "id"
-length = 16
+characters = 16
 
 [[steps]]
 step = "key"
 name = "key"
-length = 32
+characters = 32
 lifetime = "90 days"
 
 [[steps]]
@@ -174,10 +174,10 @@ This specification will instruct `cryl` to do the following:
    `/state` into the working directory while allowing `cryl` to fail if they do
    not exist (useful when generating secrets for the first time)
 
-2. Generate the `id` file with an alphanumeric identifier of length 16, unless
-   the state says it is already there
+2. Generate the `id` file with an alphanumeric identifier of 16 characters,
+   unless the state says it is already there
 
-3. Generate the `key` file with an alphanumeric key of length 32, unless the
+3. Generate the `key` file with an alphanumeric key of 32 characters, unless the
    state says it is already there and it is less than 90 days old. Both steps
    write down what they made in `state.toml`.
 

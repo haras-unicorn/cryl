@@ -21,7 +21,7 @@ fn test_steps_run_in_order() -> anyhow::Result<()> {
     { "step": "text", "name": "generated.txt", "text": "generated data" },
     { "step": "json", "name": "config.json", "value": { "name": "test" } },
     { "step": "working-directory", "path": "nested" },
-    { "step": "id", "name": "my-id", "length": 12 },
+    { "step": "id", "name": "my-id", "characters": 12 },
     { "step": "working-directory", "path": ".." },
     {
       "step": "copy",
@@ -156,7 +156,7 @@ fn test_step_command() -> anyhow::Result<()> {
     .success();
   workspace
     .cryl()
-    .args(["step", "id", "my-id", "--length", "20"])
+    .args(["step", "id", "my-id", "--characters", "20"])
     .args(["--state", "state", "--state-format", "json"])
     .assert()
     .success();

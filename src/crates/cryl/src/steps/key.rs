@@ -22,9 +22,9 @@ pub struct Arguments {
   /// Path of the key
   pub name: PathBuf,
   /// Number of characters
-  #[serde(default = "default_length")]
-  #[arg(long, default_value_t = default_length())]
-  pub length: u32,
+  #[serde(default = "default_characters")]
+  #[arg(long, default_value_t = default_characters())]
+  pub characters: u32,
 }
 
 /// See [`Arguments`]
@@ -47,18 +47,18 @@ impl Secret for Key {
   }
 
   fn make<C: Context>(&self, context: &C, renewal: Renewal) -> CrylResult<()> {
-    let Arguments { name, length } = &self.arguments;
-    if *length == 0 {
+    let Arguments { name, characters } = &self.arguments;
+    if *characters == 0 {
       return Err(CrylError::Validation(
         "A key needs at least one character".to_string(),
       ));
     }
-    let key = context.random(Characters::Alphanumeric, *length as usize)?;
+    let key = context.random(Characters::Alphanumeric, *characters as usize)?;
     context.write(name, key.as_bytes(), Access::Private, renewal)
   }
 }
 
-fn default_length() -> u32 {
+fn default_characters() -> u32 {
   32
 }
 
@@ -71,10 +71,10 @@ mod tests {
   use std::path::Path;
   use tempfile::TempDir;
 
-  fn key(name: &Path, length: u32, renewal: Renewal) -> CrylResult<()> {
+  fn key(name: &Path, characters: u32, renewal: Renewal) -> CrylResult<()> {
     Key::new(Arguments {
       name: name.to_path_buf(),
-      length,
+      characters,
     })
     .make(&DiskContext::default(), renewal)
   }
@@ -84,14 +84,14 @@ mod tests {
   }
 
   #[test]
-  fn test_key_default_length() -> anyhow::Result<()> {
+  fn test_key_default_characters() -> anyhow::Result<()> {
     let arguments: Arguments = serde_json::from_str(r#"{ "name": "key" }"#)?;
-    assert_eq!(arguments.length, 32);
+    assert_eq!(arguments.characters, 32);
     Ok(())
   }
 
   #[test]
-  fn test_key_length() -> anyhow::Result<()> {
+  fn test_key_characters() -> anyhow::Result<()> {
     let temp = TempDir::new()?;
     let path = temp.path().join("subdir").join("test_key");
 
@@ -105,7 +105,7 @@ mod tests {
   }
 
   #[test]
-  fn test_key_zero_length() -> anyhow::Result<()> {
+  fn test_key_zero_characters() -> anyhow::Result<()> {
     let temp = TempDir::new()?;
     assert!(key(&temp.path().join("test_key"), 0, Renewal::Keep).is_err());
     Ok(())

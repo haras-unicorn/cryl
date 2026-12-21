@@ -27,9 +27,9 @@ pub struct Arguments {
   /// Path of the password, readable only by the owner
   pub private: PathBuf,
   /// Number of characters in the password
-  #[serde(default = "default_length")]
-  #[arg(long, default_value_t = default_length())]
-  pub length: u32,
+  #[serde(default = "default_characters")]
+  #[arg(long, default_value_t = default_characters())]
+  pub characters: u32,
 }
 
 /// See [`Arguments`]
@@ -57,9 +57,9 @@ impl Secret for Password {
     let Arguments {
       public,
       private,
-      length,
+      characters,
     } = &self.arguments;
-    if *length == 0 {
+    if *characters == 0 {
       return Err(CrylError::Validation(
         "A password needs at least one character".to_string(),
       ));
@@ -88,7 +88,7 @@ impl Secret for Password {
     };
     let generate = || -> CrylResult<(Vec<u8>, Vec<u8>)> {
       let password =
-        context.random(Characters::Alphanumeric, *length as usize)?;
+        context.random(Characters::Alphanumeric, *characters as usize)?;
       let hashed = hash(password.as_bytes())?;
       Ok((password.into_bytes(), hashed))
     };
@@ -96,7 +96,7 @@ impl Secret for Password {
   }
 }
 
-fn default_length() -> u32 {
+fn default_characters() -> u32 {
   16
 }
 
@@ -111,13 +111,13 @@ mod tests {
   fn password(
     public: &Path,
     private: &Path,
-    length: u32,
+    characters: u32,
     renewal: Renewal,
   ) -> CrylResult<()> {
     Password::new(Arguments {
       public: public.to_path_buf(),
       private: private.to_path_buf(),
-      length,
+      characters,
     })
     .make(&DiskContext::default(), renewal)
   }
@@ -127,10 +127,10 @@ mod tests {
   }
 
   #[test]
-  fn test_password_default_length() -> anyhow::Result<()> {
+  fn test_password_default_characters() -> anyhow::Result<()> {
     let arguments: Arguments =
       serde_json::from_str(r#"{ "public": "hash", "private": "password" }"#)?;
-    assert_eq!(arguments.length, 16);
+    assert_eq!(arguments.characters, 16);
     Ok(())
   }
 

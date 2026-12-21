@@ -988,7 +988,7 @@
       "description": "Generate a random alphanumeric id",
       "type": "object",
       "properties": {
-        "length": {
+        "characters": {
           "description": "Number of characters",
           "type": "integer",
           "format": "uint32",
@@ -1030,7 +1030,7 @@
       "description": "Generate a random alphanumeric key",
       "type": "object",
       "properties": {
-        "length": {
+        "characters": {
           "description": "Number of characters",
           "type": "integer",
           "format": "uint32",
@@ -1164,7 +1164,7 @@
       "description": "Generate a random alphanumeric password and its argon2id hash, with 19 MiB\nof memory, 2 iterations and 1 thread. The password is kept as long as the\nstate says so, and the hash is made from it, so the two always match. The\nstate keeps track of the password.",
       "type": "object",
       "properties": {
-        "length": {
+        "characters": {
           "description": "Number of characters in the password",
           "type": "integer",
           "format": "uint32",
@@ -1211,7 +1211,7 @@
       "description": "Generate a random alphanumeric password and its yescrypt hash in the\ncrypt(3) format that `/etc/shadow` uses, made with `mkpasswd`. The\npassword is kept as long as the state says so, and the hash is made from\nit, so the two always match. The state keeps track of the password.",
       "type": "object",
       "properties": {
-        "length": {
+        "characters": {
           "description": "Number of characters in the password",
           "type": "integer",
           "format": "uint32",
@@ -1258,8 +1258,8 @@
       "description": "Generate a random numeric PIN",
       "type": "object",
       "properties": {
-        "length": {
-          "description": "Number of digits",
+        "characters": {
+          "description": "Number of characters, which are all digits",
           "type": "integer",
           "format": "uint32",
           "default": 8,
